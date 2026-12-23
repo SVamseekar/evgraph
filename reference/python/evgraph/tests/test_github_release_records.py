@@ -164,6 +164,19 @@ def test_unlinked_coauthor_does_not_set_flag():
     assert pull.commit_authors == ("alice",)
 
 
+def test_who_only_made_merge_commits_is_kept_apart():
+    """Pressing "Update branch" makes a merge commit in the reviewer's name."""
+    commits = [
+        pull_commit("c1", "alice"),
+        pull_commit("c2", "bob", parents=2),
+        pull_commit("c3", "carol", parents=2),
+        pull_commit("head7", "carol"),
+    ]
+    pull = fetch(one_pull(commits=commits)).pulls[0]
+    assert pull.commit_authors == ("alice", "carol")
+    assert pull.merge_authors == ("bob",)
+
+
 def test_reviews_and_commits_past_first_page_are_read():
     routes = one_pull(
         reviews=page([review(n) for n in range(100)], total=101, cursor="r2"),

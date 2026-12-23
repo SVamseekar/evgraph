@@ -90,10 +90,10 @@ def review(number, login="bob", state="APPROVED", at="2026-01-04T00:00:00Z", *, 
     }
 
 
-def pull_commit(name, *logins) -> dict:
+def pull_commit(name, *logins, parents=1) -> dict:
     """A commit of a pull request. The first login is the author, the others are co-authors."""
     users = [{"user": None if login is None else {"login": login}} for login in (logins or ("alice",))]
-    return {"commit": {"oid": sha(name), "author": users[0], "authors": page(users)}}
+    return {"commit": {"oid": sha(name), "parents": {"totalCount": parents}, "author": users[0], "authors": page(users)}}
 
 
 def pull(number, *, author="alice", kind="User", merged=MERGED, merged_by="alice", head=None, reviews=None, commits=None):

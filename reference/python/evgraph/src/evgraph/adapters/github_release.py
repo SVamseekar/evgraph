@@ -155,6 +155,7 @@ class _Builder:
                     "merged_by": pull.merged_by,
                     "head_sha": pull.head_sha,
                     "commit_authors": list(pull.commit_authors),
+                    "merge_authors": list(pull.merge_authors),
                     "has_unknown_author": pull.has_unknown_author,
                 },
             )

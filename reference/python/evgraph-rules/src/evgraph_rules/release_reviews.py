@@ -33,11 +33,21 @@ class ChangeReviewedBySecondPersonRule:
 
     def _judge(self, release: ReleaseGraph, pull: EvidenceNode) -> Finding:
         approvals = release.counting_approvals(pull)
-        if approvals and not pull.attributes["has_unknown_author"]:
+        mergers = {login.lower() for login in pull.attributes["merge_authors"]}
+        uninvolved = [r for r in approvals if r.attributes["reviewer"].lower() not in mergers]
+        if uninvolved and not pull.attributes["has_unknown_author"]:
             return finding(
                 self.id,
                 Outcome.EXPECTATION_MET,
-                f"{pull_name(pull)}: approved before merge by {names(approvals)}",
+                f"{pull_name(pull)}: approved before merge by {names(uninvolved)}",
+                [pull, *uninvolved],
+            )
+        if approvals and not uninvolved:
+            return finding(
+                self.id,
+                Outcome.INCONCLUSIVE,
+                f"{pull_name(pull)}: approved before merge by {names(approvals)}, who also made a merge commit in "
+                "it, and a merge commit can hold changes of its own",
                 [pull, *approvals],
             )
         if approvals:
@@ -79,7 +89,7 @@ class ChangeReviewedBySecondPersonRule:
             elif is_author(pull, who):
                 note = f"{who} approved but is an author"
             else:
-                note = f"{who} approved but cannot push"
+                note = f"{who} approved but has no push access now"
             notes.append(note)
             cited.append(review)
         merged_at = parse_time(pull.attributes["merged_at"])

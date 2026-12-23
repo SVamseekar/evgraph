@@ -72,6 +72,7 @@ def test_node_attributes():
         "merged_by": "alice",
         "head_sha": sha("head7"),
         "commit_authors": ["alice"],
+        "merge_authors": [],
         "has_unknown_author": False,
     }
     assert graph.node("review_1").attributes == {

@@ -241,7 +241,7 @@ _REVIEWS = (
     f"fullDatabaseId state submittedAt authorCanPushToRepository author {_ACTOR} commit {{ oid }}"
 )
 _AUTHORS = "user { login }"
-_COMMITS = f"commit {{ oid author {{ {_AUTHORS} }} authors(first: 20) {{ {_PAGE_INFO} nodes {{ {_AUTHORS} }} }} }}"
+_COMMITS = f"commit {{ oid parents {{ totalCount }} author {{ {_AUTHORS} }} authors(first: 20) {{ {_PAGE_INFO} nodes {{ {_AUTHORS} }} }} }}"
 _PULL = (
     f"number author {_ACTOR} mergedAt mergedBy {_ACTOR} headRefOid "
     f"reviews(first: 100) {{ {_PAGE_INFO} nodes {{ {_REVIEWS} }} }} "
@@ -278,7 +278,8 @@ class PullInfo:
     merged_at: datetime
     merged_by: str | None
     head_sha: str
-    commit_authors: tuple[str, ...]
+    commit_authors: tuple[str, ...]  # of commits that are not merges
+    merge_authors: tuple[str, ...]  # of merge commits only, as the "Update branch" button makes
     has_unknown_author: bool
     reviews: tuple[ReviewInfo, ...]
     checks: tuple[CheckInfo, ...]
@@ -391,6 +392,7 @@ def _pull_info(client: Any, repo: str, data: dict) -> PullInfo:
     reviews = _all_nodes(client, repo, data["reviews"], "reviews", _REVIEWS, on_pull)
     commits = _all_nodes(client, repo, data["commits"], "commits", _COMMITS, on_pull)
     authors: dict[str, None] = {}  # ordered, without repeats
+    mergers: dict[str, None] = {}
     unknown = data["author"] is None
     for commit in (node["commit"] for node in commits):
         unknown = unknown or commit["author"] is None or commit["author"]["user"] is None
@@ -402,7 +404,8 @@ def _pull_info(client: Any, repo: str, data: dict) -> PullInfo:
             _AUTHORS,
             lambda fields, sha=commit["oid"]: _on_commit(sha, fields),
         )
-        authors.update((a["user"]["login"], None) for a in everyone if a["user"] is not None)
+        made = mergers if commit["parents"]["totalCount"] > 1 else authors
+        made.update((a["user"]["login"], None) for a in everyone if a["user"] is not None)
     return PullInfo(
         number=number,
         author=_login(data["author"]),
@@ -411,6 +414,7 @@ def _pull_info(client: Any, repo: str, data: dict) -> PullInfo:
         merged_by=_login(data["mergedBy"]),
         head_sha=data["headRefOid"],
         commit_authors=tuple(authors),
+        merge_authors=tuple(login for login in mergers if login not in authors),
         has_unknown_author=unknown,
         # A review without a time was started but never submitted.
         reviews=tuple(_review_info(r) for r in reviews if r["submittedAt"] is not None),

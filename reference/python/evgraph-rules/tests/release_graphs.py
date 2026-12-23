@@ -112,6 +112,7 @@ def release_graph(
             "merged_by": "alice",
             "head_sha": "head",
             "commit_authors": ["alice"],
+            "merge_authors": [],
             "has_unknown_author": False,
         }
         nodes.append(node(pull_id, "PullRequest", {**attributes, **item["attributes"]}))

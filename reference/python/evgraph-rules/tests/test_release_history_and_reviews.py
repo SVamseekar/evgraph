@@ -98,7 +98,7 @@ def test_second_person_approval_met():
         (review("Alice"), {}, "Alice approved but is an author"),
         (review("Carol"), {"commit_authors": ["carol"]}, "Carol approved but is an author"),
         (review("helper", is_bot=True), {}, "helper approved but is a bot"),
-        (review("bob", can_push=False), {}, "bob approved but cannot push"),
+        (review("bob", can_push=False), {}, "bob approved but has no push access now"),
         (review("bob", "DISMISSED"), {}, "a review by bob was dismissed"),
         (review("bob", at=AFTER_MERGE), {}, "bob approved after the merge"),
     ],
@@ -131,6 +131,15 @@ def test_later_comment_keeps_approval():
 def test_unknown_author_with_approval_inconclusive():
     assert judge(review("bob"), has_unknown_author=True).outcome is INCONCLUSIVE
     assert judge(has_unknown_author=True).outcome is NOT_MET
+
+
+def test_approver_who_only_merged_another_branch_into_it_inconclusive():
+    """A merge commit can hold changes of its own, so it proves neither side."""
+    finding = judge(review("Bob"), merge_authors=["bob"])
+    assert finding.outcome is INCONCLUSIVE
+    assert "Bob, who also made a merge commit in it" in finding.statement
+    assert judge(review("bob"), review("carol"), merge_authors=["bob"]).statement.endswith("by carol")
+    assert judge(review("bob"), merge_authors=["bob"], commit_authors=["alice", "bob"]).outcome is NOT_MET
 
 
 def test_approval_from_a_deleted_account_inconclusive():

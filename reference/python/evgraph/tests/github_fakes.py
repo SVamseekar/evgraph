@@ -132,9 +132,9 @@ def add_tag(routes, tag, name) -> None:
     routes[f"/repos/o/r/git/ref/tags/{tag}"] = {"object": {"type": "commit", "sha": sha(name)}}
 
 
-def add_pull(routes, number, commits, *, runs=(), statuses=(), merged=MERGED, **details) -> None:
-    """One merged pull request that brought in `commits`, with the checks of its last commit."""
-    for name in commits:
+def add_pull(routes, number, brought, *, runs=(), statuses=(), merged=MERGED, **details) -> None:
+    """One merged pull request that `brought` in these commits, with the checks of its last commit."""
+    for name in brought:
         routes[f"object:{sha(name)}"] = {"associatedPullRequests": page([association(number, merged)])}
     routes[f"pullRequest:{number}"] = pull(number, merged=merged, **details)
     add_checks(routes, details.get("head") or f"head{number}", runs, statuses)

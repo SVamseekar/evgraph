@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any
@@ -228,3 +229,261 @@ def fetch_range(client: Any, repo: str, tag: str | None, since: str | None) -> C
     if status == "diverged":
         same_content = _match_content(commits, _compare(client, repo, release, previous)[1])
     return CommitRange(release, previous, status, commits, same_content)
+
+
+# --- Pull requests, reviews and checks ---
+
+COMMITS_PER_QUERY = 50
+PULLS_PER_QUERY = 20
+MAX_CHECK_SUITES = 1000
+PARALLEL_REQUESTS = 8
+
+_ACTOR = "{ login __typename }"
+_PAGE_INFO = "totalCount pageInfo { hasNextPage endCursor }"
+_PULLS_OF_COMMIT = "number mergedAt baseRepository { nameWithOwner }"
+_REVIEWS = (
+    f"fullDatabaseId state submittedAt authorCanPushToRepository author {_ACTOR} commit {{ oid }}"
+)
+_AUTHORS = "user { login }"
+_COMMITS = f"commit {{ oid author {{ {_AUTHORS} }} authors(first: 20) {{ {_PAGE_INFO} nodes {{ {_AUTHORS} }} }} }}"
+_PULL = (
+    f"number author {_ACTOR} mergedAt mergedBy {_ACTOR} headRefOid "
+    f"reviews(first: 100) {{ {_PAGE_INFO} nodes {{ {_REVIEWS} }} }} "
+    f"commits(first: 100) {{ {_PAGE_INFO} nodes {{ {_COMMITS} }} }}"
+)
+
+
+@dataclass(frozen=True)
+class ReviewInfo:
+    id: str
+    reviewer: str | None
+    is_bot: bool
+    can_push: bool
+    state: str
+    submitted_at: datetime
+    commit_sha: str | None
+
+
+@dataclass(frozen=True)
+class CheckInfo:
+    id: str
+    group: str  # the check suite id, or "status" for older commit statuses
+    name: str
+    conclusion: str | None
+    completed_at: datetime | None
+
+
+@dataclass(frozen=True)
+class PullInfo:
+    number: int
+    author: str | None
+    author_is_bot: bool
+    merged_at: datetime
+    merged_by: str | None
+    head_sha: str
+    commit_authors: tuple[str, ...]
+    has_unknown_author: bool
+    reviews: tuple[ReviewInfo, ...]
+    checks: tuple[CheckInfo, ...]
+
+
+@dataclass(frozen=True)
+class ReleaseSnapshot:
+    repo: str
+    range: CommitRange
+    pulls: tuple[PullInfo, ...]
+    pull_for_commit: dict[str, int]
+    release_checks: tuple[CheckInfo, ...]
+
+
+def _on_commit(sha: str, fields: str) -> str:
+    return f'object(oid: "{sha}") {{ ... on Commit {{ {fields} }} }}'
+
+
+def _on_pull(number: int, fields: str) -> str:
+    return f"pullRequest(number: {number}) {{ {fields} }}"
+
+
+def _query(client: Any, repo: str, selections: list[str], after: str | None = None) -> list[dict]:
+    """The answer to each selection, in order."""
+    owner, name = repo.split("/")
+    fields = " ".join(f"q{i}: {selection}" for i, selection in enumerate(selections))
+    declared = "$owner: String!, $name: String!" + (", $after: String" if after else "")
+    variables = {"owner": owner, "name": name, **({"after": after} if after else {})}
+    data = client.graphql(
+        f"query({declared}) {{ repository(owner: $owner, name: $name) {{ {fields} }} }}", variables
+    )["repository"]
+    answers = [data[f"q{i}"] for i in range(len(selections))]
+    if any(answer is None for answer in answers):
+        raise GitHubError(f"GitHub could not find a commit or pull request it listed for {repo}. Run the command again.")
+    return answers
+
+
+def _all_nodes(client: Any, repo: str, connection: dict, field: str, nodes: str, on: Any) -> list[dict]:
+    """Every node of a GraphQL connection whose first page was already read. `on` wraps a field in its owner."""
+    found = list(connection["nodes"])
+    stated = connection["totalCount"]
+    info = connection["pageInfo"]
+    while info["hasNextPage"]:
+        selection = on(f"{field}(first: 100, after: $after) {{ {_PAGE_INFO} nodes {{ {nodes} }} }}")
+        following = _query(client, repo, [selection], after=info["endCursor"])[0][field]
+        found.extend(following["nodes"])
+        info = following["pageInfo"]
+    if len(found) != stated:
+        raise GitHubError(f"GitHub sent {len(found)} of {stated} {field}. Run the command again.")
+    return found
+
+
+def _batches(items: list, size: int) -> list[list]:
+    return [items[i : i + size] for i in range(0, len(items), size)]
+
+
+def _pulls_for_commits(client: Any, repo: str, shas: list[str], published_at: datetime) -> dict[str, int]:
+    found = {}
+    for batch in _batches(shas, COMMITS_PER_QUERY):
+        first = f"associatedPullRequests(first: 10) {{ {_PAGE_INFO} nodes {{ {_PULLS_OF_COMMIT} }} }}"
+        answers = _query(client, repo, [_on_commit(sha, first) for sha in batch])
+        for sha, answer in zip(batch, answers):
+            pulls = _all_nodes(
+                client,
+                repo,
+                answer["associatedPullRequests"],
+                "associatedPullRequests",
+                _PULLS_OF_COMMIT,
+                lambda fields, sha=sha: _on_commit(sha, fields),
+            )
+            merged = [
+                (parse_github_time(p["mergedAt"]), p["number"])
+                for p in pulls
+                if p["mergedAt"] is not None
+                and p["baseRepository"] is not None
+                and p["baseRepository"]["nameWithOwner"].lower() == repo.lower()
+            ]
+            in_time = [pair for pair in merged if pair[0] <= published_at]
+            if in_time:
+                found[sha] = min(in_time)[1]
+    return found
+
+
+def _login(actor: dict | None) -> str | None:
+    return None if actor is None else actor["login"]
+
+
+def _is_bot(actor: dict | None) -> bool:
+    return actor is not None and actor["__typename"] == "Bot"
+
+
+def _review_info(data: dict) -> ReviewInfo:
+    return ReviewInfo(
+        id=str(data["fullDatabaseId"]),
+        reviewer=_login(data["author"]),
+        is_bot=_is_bot(data["author"]),
+        can_push=bool(data["authorCanPushToRepository"]),
+        state=data["state"],
+        submitted_at=parse_github_time(data["submittedAt"]),
+        commit_sha=None if data["commit"] is None else data["commit"]["oid"],
+    )
+
+
+def _pull_info(client: Any, repo: str, data: dict) -> PullInfo:
+    number = data["number"]
+
+    def on_pull(fields: str) -> str:
+        return _on_pull(number, fields)
+
+    reviews = _all_nodes(client, repo, data["reviews"], "reviews", _REVIEWS, on_pull)
+    commits = _all_nodes(client, repo, data["commits"], "commits", _COMMITS, on_pull)
+    authors: dict[str, None] = {}  # ordered, without repeats
+    unknown = data["author"] is None
+    for commit in (node["commit"] for node in commits):
+        unknown = unknown or commit["author"] is None or commit["author"]["user"] is None
+        everyone = _all_nodes(
+            client,
+            repo,
+            commit["authors"],
+            "authors",
+            _AUTHORS,
+            lambda fields, sha=commit["oid"]: _on_commit(sha, fields),
+        )
+        authors.update((a["user"]["login"], None) for a in everyone if a["user"] is not None)
+    return PullInfo(
+        number=number,
+        author=_login(data["author"]),
+        author_is_bot=_is_bot(data["author"]),
+        merged_at=parse_github_time(data["mergedAt"]),
+        merged_by=_login(data["mergedBy"]),
+        head_sha=data["headRefOid"],
+        commit_authors=tuple(authors),
+        has_unknown_author=unknown,
+        # A review without a time was started but never submitted.
+        reviews=tuple(_review_info(r) for r in reviews if r["submittedAt"] is not None),
+        checks=(),
+    )
+
+
+def _status_check(data: dict) -> CheckInfo:
+    conclusion = {"success": "success", "failure": "failure", "error": "failure", "pending": None}[data["state"]]
+    return CheckInfo(
+        id=f"status_{data['id']}",
+        group="status",
+        name=data["context"],
+        conclusion=conclusion,
+        completed_at=None if conclusion is None else parse_github_time(data["created_at"]),
+    )
+
+
+def _checks(client: Any, repo: str, sha: str) -> tuple[CheckInfo, ...]:
+    # filter=all, because the default hides a failure that was later re-run.
+    runs = client.get_all(f"/repos/{repo}/commits/{sha}/check-runs", {"filter": "all"}, key="check_runs")
+    checks = [
+        CheckInfo(
+            id=str(run["id"]),
+            group=str(run["check_suite"]["id"]),
+            name=run["name"],
+            conclusion=run["conclusion"],
+            completed_at=None if run["completed_at"] is None else parse_github_time(run["completed_at"]),
+        )
+        for run in runs
+    ]
+    return tuple(checks) + tuple(_status_check(s) for s in client.get_all(f"/repos/{repo}/commits/{sha}/statuses"))
+
+
+def _read_checks(client: Any, repo: str, shas: set[str]) -> dict[str, tuple[CheckInfo, ...]]:
+    ordered = sorted(shas)
+    pool = ThreadPoolExecutor(max_workers=PARALLEL_REQUESTS)
+    try:
+        return dict(zip(ordered, pool.map(lambda sha: _checks(client, repo, sha), ordered)))
+    finally:
+        pool.shutdown(cancel_futures=True)  # after an error, do not send the requests still waiting
+
+
+def fetch_release(client: Any, repo: str, tag: str | None, since: str | None) -> ReleaseSnapshot:
+    """Everything the rules need about one release."""
+    # GitHub answers to an old or differently cased name; its records carry the real one.
+    repo = client.get(f"/repos/{repo}")["full_name"]
+    found = fetch_range(client, repo, tag, since)
+    released = found.release.commit_sha
+
+    # GitHub lists checks of the newest 1000 suites only, and scheduled jobs can add many after a release.
+    suites = client.get(f"/repos/{repo}/commits/{released}/check-suites", {"per_page": 1})["total_count"]
+    if suites > MAX_CHECK_SUITES:
+        raise GitHubError(
+            f"the released commit has {suites} check suites and GitHub lists only {MAX_CHECK_SUITES}, "
+            "so its checks cannot be read completely."
+        )
+
+    to_look_up = [c.sha for c in found.commits if c.sha not in found.same_content]
+    pull_for_commit = _pulls_for_commits(client, repo, to_look_up, found.release.published_at)
+    pulls = []
+    for batch in _batches(sorted(set(pull_for_commit.values())), PULLS_PER_QUERY):
+        for data in _query(client, repo, [_on_pull(number, _PULL) for number in batch]):
+            pulls.append(_pull_info(client, repo, data))
+
+    checks = _read_checks(client, repo, {released, *(p.head_sha for p in pulls)})
+    return ReleaseSnapshot(
+        repo=repo,
+        range=found,
+        pulls=tuple(replace(p, checks=checks[p.head_sha]) for p in pulls),
+        pull_for_commit=pull_for_commit,
+        release_checks=checks[released],
+    )

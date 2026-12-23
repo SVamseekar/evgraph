@@ -14,6 +14,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from http.client import HTTPException
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode, urljoin, urlsplit
 
@@ -23,6 +24,11 @@ TIMEOUT_SECONDS = 30
 MAX_REDIRECTS = 5
 PAGE_SIZE = 100
 
+_GITHUB_REMOTE = re.compile(
+    r"(?:(?:https?|ssh|git)://(?:[^/@]*@)?(?:www\.|ssh\.)?github\.com(?::\d+)?/|(?:[^/@:]*@)?github\.com:)"
+    r"/*([A-Za-z0-9._-]+/[A-Za-z0-9._-]+?)(?:\.git)?/*",
+    re.IGNORECASE,
+)
 _NEXT_LINK = re.compile(r'<([^>]*)>\s*;[^,<]*\brel="next"')
 
 
@@ -64,6 +70,22 @@ def find_token(explicit: str | None = None) -> str:
     raise GitHubError(
         "no GitHub token found. Set GH_TOKEN to a token with read access, or run `gh auth login`."
     )
+
+
+def repo_from_git_remote(cwd: Path | None = None) -> str:
+    """OWNER/NAME of the `origin` remote. Errors never repeat its address, which can hold a password."""
+    try:
+        result = subprocess.run(
+            ["git", "remote", "get-url", "origin"], cwd=cwd, capture_output=True, text=True, timeout=TIMEOUT_SECONDS
+        )
+    except (OSError, subprocess.SubprocessError):
+        result = None
+    if result is None or result.returncode != 0:
+        raise GitHubError("this folder has no git remote named origin. Name the repository with --repo OWNER/NAME.")
+    match = _GITHUB_REMOTE.fullmatch(result.stdout.strip())
+    if match is None:
+        raise GitHubError("the origin remote is not on github.com. Name the repository with --repo OWNER/NAME.")
+    return match.group(1)
 
 
 def _is_api_url(url: str) -> bool:

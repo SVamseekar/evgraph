@@ -64,16 +64,21 @@ ASSUMPTIONS = [
     ),
 ]
 
+# A character of a domain label: ASCII letters, digits, "_" and "-", and anything beyond ASCII except spaces
+# and general punctuation. "\w" alone misses the combining marks that many scripts are written with.
+_LABEL = r"[^\x00-,./:-@\[-^`{-\x7f\s\u2000-\u206f]"
+_DOMAIN = rf"(?:{_LABEL}+\.)+[^\W\d_]{_LABEL}+"
 # Two unusual forms that hold a separator themselves: "jo bloggs"@example.com and jo@[10.0.0.1].
 _QUOTED_ADDRESS = re.compile(
-    r'"[^"]*"@(?:[\w-]+\.)+[^\W\d_][\w-]+|[^\s@]{1,64}@\[[0-9A-Za-z]{1,45}[.:][0-9A-Za-z.:]{1,255}\]'
+    rf'"[^"]*"@{_DOMAIN}'
+    r'|[^\s@]{1,64}@\[[0-9A-Za-z]{1,45}[.:][0-9A-Za-z.:]{1,255}\]'
 )
 _OTHER_AT_SIGNS = str.maketrans({"\uff20": "@", "\ufe6b": "@"})
 # A word is what stands between spaces, brackets, quotes and separators. A word holding an address is
 # removed whole, so addresses joined by other signs cannot survive.
 _WORD = re.compile(r"[^\s<>()\[\]:;,\"']+")
 # The last label starts with a letter, so package versions such as api@1.4.0 are kept.
-_ADDRESS = re.compile(r"[^@]@(?:[\w-]+\.)+[^\W\d_][\w-]+")
+_ADDRESS = re.compile(rf"[^@]@{_DOMAIN}")
 # Control, invisible formatting (which can reorder text on screen), surrogates, line and paragraph separators.
 _UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 

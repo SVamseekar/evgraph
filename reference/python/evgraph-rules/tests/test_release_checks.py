@@ -203,3 +203,10 @@ def test_a_later_pass_does_not_hide_a_failure_without_a_finish_time():
     outcome, summary = judge(check("a"), check("b", "failure", None), check("b", "success", AFTER_MERGE))
     assert outcome is INCONCLUSIVE
     assert "1 without a finish time: b (failure)" in summary
+
+
+def test_the_order_of_the_graph_does_not_decide_which_run_is_newest():
+    """GitHub lists the newest run first."""
+    newer = node("check_12", "Check", check("pages"))
+    older = node("check_11", "Check", check("pages", None, None, started=EARLIER))
+    assert judge_checks([newer, older], parse_time(MERGED)) == (MET, "1 passed")

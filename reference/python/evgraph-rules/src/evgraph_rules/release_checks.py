@@ -36,11 +36,17 @@ def _age(check: EvidenceNode) -> tuple[datetime, int]:
 
 
 def _still_open(checks: list[EvidenceNode]) -> list[EvidenceNode]:
-    """Runs without a finish time that are the newest of their group and name. An older one was replaced."""
+    """Runs without a result that are the newest of their group and name. An older one was replaced."""
     newest: dict[tuple[str, str], EvidenceNode] = {}
     for check in sorted(checks, key=_number):
         newest[check.attributes["group"], check.attributes["name"]] = check
-    return [c for c in newest.values() if _finished_at(c) is None]
+    return [c for c in newest.values() if _finished_at(c) is None and not _failed_undated(c)]
+
+
+def _failed_undated(check: EvidenceNode) -> bool:
+    """Failed, but GitHub gives no finish time, so it cannot be placed before or after the cutoff."""
+    conclusion = check.attributes["conclusion"]
+    return _finished_at(check) is None and conclusion not in (None, "success", *NOT_JUDGED)
 
 
 def _without_copies(checks: list[EvidenceNode]) -> list[EvidenceNode]:
@@ -93,11 +99,11 @@ def judge_checks(checks: list[EvidenceNode], cutoff: datetime) -> tuple[Outcome,
     timed = [c for c in checks if _finished_at(c) is not None]
     in_time = _latest([c for c in timed if _finished_at(c) <= cutoff])
     late = sum(_finished_at(c) > cutoff for c in timed)
-    unfinished = _still_open(checks)
+    running = len(_still_open(checks))
 
     counts = Counter(c.attributes["conclusion"] for c in in_time)
     failed = [c for c in in_time if c.attributes["conclusion"] not in ("success", *NOT_JUDGED)]
-    undated = [c for c in unfinished if c.attributes["conclusion"] not in (None, "success", *NOT_JUDGED)]
+    undated = [c for c in checks if _failed_undated(c)]
     if failed:
         outcome = Outcome.EXPECTATION_NOT_MET
     elif not counts["success"] or undated:
@@ -109,7 +115,6 @@ def judge_checks(checks: list[EvidenceNode], cutoff: datetime) -> tuple[Outcome,
     parts += [f"{counts[c]} {c}" for c in NOT_JUDGED if counts[c]]
     if late:
         parts.append(f"{late} finished later and {'was' if late == 1 else 'were'} not counted")
-    running = len(unfinished) - len(undated)
     if running:
         parts.append(f"{running} not finished")
     if undated:

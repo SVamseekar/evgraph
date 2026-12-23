@@ -197,3 +197,9 @@ def test_only_equal_runs_are_taken_for_copies():
 
 def test_five_failures_are_all_named():
     assert "more" not in judge(*(check(f"job{i}", "failure") for i in range(5)))[1]
+
+
+def test_a_later_pass_does_not_hide_a_failure_without_a_finish_time():
+    outcome, summary = judge(check("a"), check("b", "failure", None), check("b", "success", AFTER_MERGE))
+    assert outcome is INCONCLUSIVE
+    assert "1 without a finish time: b (failure)" in summary

@@ -28,7 +28,6 @@ class ReleaseInfo:
     commit_sha: str
     published_at: datetime | None  # None only for a --since tag that has no release
     prerelease: bool
-    url: str
 
 
 @dataclass(frozen=True)
@@ -85,14 +84,12 @@ def choose_previous(target: ReleaseInfo, releases: list[ReleaseInfo]) -> Release
     return None
 
 
-def _release_info(repo: str, data: dict) -> ReleaseInfo:
-    tag = data["tag_name"]
+def _release_info(data: dict) -> ReleaseInfo:
     return ReleaseInfo(
-        tag=tag,
+        tag=data["tag_name"],
         commit_sha="",
         published_at=parse_github_time(data["published_at"]),
         prerelease=bool(data["prerelease"]),
-        url=f"https://github.com/{repo}/releases/tag/{quote(tag)}",
     )
 
 
@@ -110,7 +107,7 @@ def _read_release(client: Any, repo: str, tag: str | None) -> ReleaseInfo:
         raise GitHubError(message, status=404) from exc
     if data["draft"] or data["published_at"] is None:
         raise GitHubError(f"{data['tag_name']} is a draft. Publish the release first.")
-    return _release_info(repo, data)
+    return _release_info(data)
 
 
 def _resolve_tag(client: Any, repo: str, tag: str) -> str:
@@ -133,7 +130,7 @@ def _resolve_tag(client: Any, repo: str, tag: str) -> str:
 def _find_previous(client: Any, repo: str, target: ReleaseInfo, since: str | None) -> ReleaseInfo | None:
     if since is None:
         published = [
-            _release_info(repo, data)
+            _release_info(data)
             for data in client.get_all(f"/repos/{repo}/releases")
             if not data["draft"] and data["published_at"] is not None
         ]
@@ -146,8 +143,7 @@ def _find_previous(client: Any, repo: str, target: ReleaseInfo, since: str | Non
         except GitHubError as exc:
             if exc.status != 404:
                 raise
-            url = f"https://github.com/{repo}/tree/{quote(since)}"
-            previous = ReleaseInfo(tag=since, commit_sha="", published_at=None, prerelease=False, url=url)
+            previous = ReleaseInfo(tag=since, commit_sha="", published_at=None, prerelease=False)
     if previous is None:
         return None
     return replace(previous, commit_sha=_resolve_tag(client, repo, previous.tag))

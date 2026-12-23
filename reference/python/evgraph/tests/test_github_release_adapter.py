@@ -1,0 +1,188 @@
+import json
+import re
+from datetime import datetime, timezone
+
+import pytest
+
+from evgraph.adapters._github_client import GitHubError
+from evgraph.adapters.github_release import GitHubReleaseAdapter, GitHubReleaseSource, clean_text
+from evgraph_core import AdapterError, EvidenceLevel, graph_to_dict
+from github_fakes import FakeClient, add_checks, add_pull, check_run, commit, not_found, range_routes, review, sha
+
+
+def scan(routes, tag=None):
+    return GitHubReleaseAdapter().scan(FakeClient(routes), GitHubReleaseSource(repo="o/r", tag=tag))
+
+
+def edges(graph):
+    return {(e.source_id, e.type, e.target_id) for e in graph.edges}
+
+
+def small_release():
+    routes = range_routes([commit("a"), commit("d", "direct change")])
+    add_pull(routes, 7, ["a"], reviews=[review(1)], runs=[check_run(11)])
+    add_checks(routes, "new", [check_run(12, "publish")])
+    return routes
+
+
+def test_graph_shape():
+    graph = scan(small_release())
+    assert {n.id: n.type for n in graph.nodes} == {
+        "release_v1.1.0": "Release",
+        "release_v1.0.0": "Release",
+        f"commit_{sha('a')}": "Commit",
+        f"commit_{sha('d')}": "Commit",
+        "pull_7": "PullRequest",
+        "review_1": "Review",
+        "check_11": "Check",
+        "check_12": "Check",
+    }
+    assert edges(graph) == {
+        ("release_v1.1.0", "PRECEDED_BY", "release_v1.0.0"),
+        ("release_v1.1.0", "INCLUDES", f"commit_{sha('a')}"),
+        ("release_v1.1.0", "INCLUDES", f"commit_{sha('d')}"),
+        (f"commit_{sha('a')}", "MERGED_THROUGH", "pull_7"),
+        ("pull_7", "REVIEWED_BY", "review_1"),
+        ("pull_7", "CHECKED_BY", "check_11"),
+        ("release_v1.1.0", "CHECKED_BY", "check_12"),
+    }
+    assert len(graph.edges) == 7
+
+
+def test_node_attributes():
+    graph = scan(small_release())
+    assert graph.node("release_v1.1.0").attributes == {
+        "repo": "o/r",
+        "tag": "v1.1.0",
+        "published_at": "2026-01-10T00:00:00Z",
+        "commit_sha": sha("new"),
+        "is_target": True,
+        "compare_status": "ahead",
+    }
+    previous = graph.node("release_v1.0.0").attributes
+    assert previous["is_target"] is False
+    assert "compare_status" not in previous
+    assert graph.node(f"commit_{sha('d')}").attributes == {"sha": sha("d"), "subject": "direct change"}
+    assert graph.node("pull_7").attributes == {
+        "number": 7,
+        "author": "alice",
+        "author_is_bot": False,
+        "merged_at": "2026-01-05T00:00:00Z",
+        "merged_by": "alice",
+        "head_sha": sha("head7"),
+        "commit_authors": ["alice"],
+        "has_unknown_author": False,
+    }
+    assert graph.node("review_1").attributes == {
+        "reviewer": "bob",
+        "is_bot": False,
+        "can_push": True,
+        "state": "APPROVED",
+        "submitted_at": "2026-01-04T00:00:00Z",
+        "commit_sha": sha("head7"),
+    }
+    assert graph.node("check_11").attributes == {
+        "group": "1",
+        "name": "test",
+        "conclusion": "success",
+        "completed_at": "2026-01-04T00:00:00Z",
+    }
+
+
+def test_every_node_is_structural_and_names_its_github_page():
+    for node in scan(small_release()).nodes:
+        assert node.evidence_level is EvidenceLevel.STRUCTURAL
+        assert node.source["repo"] == "o/r"
+        assert node.source["url"].startswith("https://github.com/o/r/")
+
+
+def test_check_shared_by_pull_and_release_is_one_node():
+    routes = range_routes([commit("new")])
+    add_pull(routes, 7, ["new"], head="new", runs=[check_run(11)])
+    graph = scan(routes)
+    assert [n.id for n in graph.nodes if n.type == "Check"] == ["check_11"]
+    assert {e[0] for e in edges(graph) if e[1] == "CHECKED_BY"} == {"pull_7", "release_v1.1.0"}
+
+
+def test_rewritten_commit_links_to_old_commit():
+    graph = scan(range_routes([commit("a2", "fix", "x")], [commit("a1", "fix", "x")], status="diverged"))
+    new, old = f"commit_{sha('a2')}", f"commit_{sha('a1')}"
+    assert (new, "SAME_CONTENT_AS", old) in edges(graph)
+    assert ("release_v1.1.0", "INCLUDES", new) in edges(graph)
+    assert not any(e[1] == "INCLUDES" and e[2] == old for e in edges(graph))
+    assert graph.node(old).attributes["subject"] == "fix"
+
+
+def test_clean_text():
+    cleaned = clean_text("fix \x1b[31mred a@b.co\nbody")
+    assert "\x1b" not in cleaned and "a@b.co" not in cleaned and "body" not in cleaned
+    assert cleaned == "fix [31mred [email removed]"
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("by <Jo.Doe+x@mail.example.com>", "by <[email removed]>"),
+        ("hidden a\x00@b.co", "hidden [email removed]"),
+        ("jürgen@bücher.de", "[email removed]"),
+        ("bump actions/checkout@v4.1.0", "bump actions/checkout@v4.1.0"),
+        ("bump api@1.4.0 by @alice", "bump api@1.4.0 by @alice"),
+        ("a\u202eb\u200bc\x9b2J\x07", "abc2J"),
+        ("one\rtwo", "one"),
+        ("one\u2028two", "one"),
+        ("\n\n late", "late"),
+        ("", ""),
+        ("日本語 – ok ✅", "日本語 – ok ✅"),
+    ],
+)
+def test_clean_text_cases(text, expected):
+    assert clean_text(text) == expected
+
+
+def test_no_email_in_graph():
+    routes = range_routes([commit("a", "fix for jo@corp.example")])
+    add_pull(routes, 7, ["a"], runs=[check_run(11, "notify ops@corp.example")])
+    text = json.dumps(graph_to_dict(scan(routes)))
+    assert re.search(r"@[\w-]+\.[A-Za-z]", text) is None
+
+
+def test_first_release_has_no_previous():
+    routes = range_routes([])
+    routes["/repos/o/r/releases"] = []
+    routes["/repos/o/r/commits"] = []
+    routes[f"object:{sha('new')}"] = {"history": {"totalCount": 0}}
+    graph = scan(routes)
+    assert [n.id for n in graph.nodes] == ["release_v1.1.0"]
+    assert graph.node("release_v1.1.0").attributes["compare_status"] == "first"
+
+
+def test_client_error_becomes_adapter_error():
+    with pytest.raises(AdapterError) as error:
+        scan({"/repos/o/r": not_found()})
+    assert isinstance(error.value.__cause__, GitHubError)
+    assert "missing" in str(error.value)
+
+
+def test_unexpected_answer_becomes_adapter_error():
+    routes = small_release()
+    del routes["pullRequest:7"]["headRefOid"]
+    with pytest.raises(AdapterError, match="unexpected answer"):
+        scan(routes)
+
+
+def test_adapter_declares_assumptions():
+    assert [a.id for a in GitHubReleaseAdapter.assumptions] == ["GHR-001", "GHR-002", "GHR-003", "GHR-004"]
+
+
+def test_graph_names_the_adapter_and_scan_time():
+    graph = scan(small_release())
+    assert graph.adapter_manifest[0].adapter == "evgraph-adapter-github-release"
+    assert (datetime.now(timezone.utc) - graph.created_at).total_seconds() < 60
+
+
+def test_invisible_characters_in_a_tag_are_removed():
+    routes = range_routes([commit("a")], tag="v1.1.0\u202e")
+    routes["/repos/o/r/git/ref/tags/v1.1.0%E2%80%AE"] = routes.pop("/repos/o/r/git/ref/tags/v1.1.0\u202e")
+    release = scan(routes).node("release_v1.1.0")
+    assert release.attributes["tag"] == "v1.1.0"
+    assert release.source["url"].endswith("/v1.1.0%E2%80%AE")

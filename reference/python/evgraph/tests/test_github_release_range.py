@@ -11,7 +11,7 @@ DAY = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
 def info(tag, day=0, prerelease=False):
     return ReleaseInfo(
-        tag=tag, commit_sha="", published_at=DAY + timedelta(days=day), prerelease=prerelease, url="u"
+        tag=tag, commit_sha="", published_at=DAY + timedelta(days=day), prerelease=prerelease
     )
 
 
@@ -220,5 +220,3 @@ def test_diverged_without_matches():
     )
     assert found.status == "diverged"
     assert found.same_content == {}
-
-

@@ -135,9 +135,11 @@ def test_release_checks_are_those_of_the_released_commit():
     assert [c.name for c in fetch(routes).release_checks] == ["publish"]
 
 
-def test_too_many_check_suites_on_the_released_commit_raise():
+@pytest.mark.parametrize("name", ["new", "head7"])
+def test_too_many_check_suites_raise(name):
+    """GitHub lists the checks of the newest 1000 suites only."""
     routes = one_pull()
-    routes[f"/repos/o/r/commits/{sha('new')}/check-suites"] = {"total_count": 1001}
+    routes[f"/repos/o/r/commits/{sha(name)}/check-suites"] = {"total_count": 1001}
     with pytest.raises(GitHubError, match="1001 check suites"):
         fetch(routes)
 

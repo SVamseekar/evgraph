@@ -1,5 +1,6 @@
 import json
 import re
+import time
 from datetime import datetime, timezone
 
 import pytest
@@ -7,7 +8,7 @@ import pytest
 from evgraph.adapters._github_client import GitHubError
 from evgraph.adapters.github_release import GitHubReleaseAdapter, GitHubReleaseSource, clean_text
 from evgraph_core import AdapterError, EvidenceLevel, graph_to_dict
-from github_fakes import FakeClient, add_checks, add_pull, check_run, commit, not_found, range_routes, review, sha
+from github_fakes import FakeClient, add_checks, add_pull, check_run, commit, not_found, range_routes, release, review, sha
 
 
 def scan(routes, tag=None):
@@ -180,9 +181,19 @@ def test_graph_names_the_adapter_and_scan_time():
     assert (datetime.now(timezone.utc) - graph.created_at).total_seconds() < 60
 
 
-def test_invisible_characters_in_a_tag_are_removed():
-    routes = range_routes([commit("a")], tag="v1.1.0\u202e")
+def test_invisible_characters_in_a_tag_are_spelled_out():
+    """Two tags that look alike must stay two releases."""
+    routes = range_routes([commit("a")], previous="v1.1.0\u202e")
     routes["/repos/o/r/git/ref/tags/v1.1.0%E2%80%AE"] = routes.pop("/repos/o/r/git/ref/tags/v1.1.0\u202e")
-    release = scan(routes).node("release_v1.1.0")
-    assert release.attributes["tag"] == "v1.1.0"
-    assert release.source["url"].endswith("/v1.1.0%E2%80%AE")
+    routes["/repos/o/r/releases/tags/v1.1.0%E2%80%AE"] = release("v1.1.0\u202e")
+    source = GitHubReleaseSource(repo="o/r", since="v1.1.0\u202e")
+    graph = GitHubReleaseAdapter().scan(FakeClient(routes), source)
+    assert graph.node("release_v1.1.0").attributes["is_target"] is True
+    assert graph.node("release_v1.1.0%E2%80%AE").attributes["tag"] == "v1.1.0%E2%80%AE"
+
+
+def test_a_very_long_first_line_is_cleaned_quickly():
+    started = time.perf_counter()
+    assert clean_text("a" * 200_000) == "a" * 200_000
+    assert clean_text("a.b@" * 50_000 + "c.de").endswith("[email removed]")
+    assert time.perf_counter() - started < 2

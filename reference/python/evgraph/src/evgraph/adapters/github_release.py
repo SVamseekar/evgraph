@@ -65,7 +65,8 @@ ASSUMPTIONS = [
 ]
 
 # The last label starts with a letter, so package versions such as api@1.4.0 are kept.
-_EMAIL = re.compile(r"[^\s@<>()\[\]:;,\"']+@(?:[\w-]+\.)+[^\W\d_][\w-]+")
+# The lookbehind starts a match only at the start of a word, which keeps long lines fast.
+_EMAIL = re.compile(r"(?<![^\s@<>()\[\]:;,\"'])[^\s@<>()\[\]:;,\"']+@(?:[\w-]+\.)+[^\W\d_][\w-]+")
 # Control, invisible formatting (which can reorder text on screen), surrogates, line and paragraph separators.
 _UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 
@@ -197,7 +198,8 @@ class _Builder:
         )
 
     def _release(self, release: ReleaseInfo, *, is_target: bool) -> str:
-        tag = _visible(release.tag)
+        # A tag with invisible characters is shown percent-encoded, so it cannot pass for another tag.
+        tag = release.tag if _visible(release.tag) == release.tag else quote(release.tag)
         attributes = {
             "repo": self.snapshot.repo,
             "tag": tag,

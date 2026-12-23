@@ -429,6 +429,13 @@ def _status_check(data: dict) -> CheckInfo:
 
 
 def _checks(client: Any, repo: str, sha: str) -> tuple[CheckInfo, ...]:
+    # GitHub lists the checks of the newest 1000 suites only, and scheduled jobs can add many to one commit.
+    suites = client.get(f"/repos/{repo}/commits/{sha}/check-suites", {"per_page": 1})["total_count"]
+    if suites > MAX_CHECK_SUITES:
+        raise GitHubError(
+            f"commit {sha[:7]} has {suites} check suites and GitHub lists only {MAX_CHECK_SUITES}, "
+            "so its checks cannot be read completely."
+        )
     # filter=all, because the default hides a failure that was later re-run.
     runs = client.get_all(f"/repos/{repo}/commits/{sha}/check-runs", {"filter": "all"}, key="check_runs")
     checks = [
@@ -459,14 +466,6 @@ def fetch_release(client: Any, repo: str, tag: str | None, since: str | None) ->
     repo = client.get(f"/repos/{repo}")["full_name"]
     found = fetch_range(client, repo, tag, since)
     released = found.release.commit_sha
-
-    # GitHub lists checks of the newest 1000 suites only, and scheduled jobs can add many after a release.
-    suites = client.get(f"/repos/{repo}/commits/{released}/check-suites", {"per_page": 1})["total_count"]
-    if suites > MAX_CHECK_SUITES:
-        raise GitHubError(
-            f"the released commit has {suites} check suites and GitHub lists only {MAX_CHECK_SUITES}, "
-            "so its checks cannot be read completely."
-        )
 
     to_look_up = [c.sha for c in found.commits if c.sha not in found.same_content]
     pull_for_commit = _pulls_for_commits(client, repo, to_look_up, found.release.published_at)

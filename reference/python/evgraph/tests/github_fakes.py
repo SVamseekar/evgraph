@@ -126,6 +126,7 @@ def check_run(number, name="test", conclusion="success", at="2026-01-04T00:00:00
 def add_checks(routes, name, runs=(), statuses=()) -> None:
     routes[f"/repos/o/r/commits/{sha(name)}/check-runs"] = {"total_count": len(runs), "check_runs": list(runs)}
     routes[f"/repos/o/r/commits/{sha(name)}/statuses"] = list(statuses)
+    routes[f"/repos/o/r/commits/{sha(name)}/check-suites"] = {"total_count": len({r["check_suite"]["id"] for r in runs})}
 
 
 def add_tag(routes, tag, name) -> None:
@@ -157,7 +158,6 @@ def range_routes(new, old=(), *, status="ahead", tag="v1.1.0", previous="v1.0.0"
             "total_commits": len(old),
             "commits": list(old),
         },
-        f"/repos/o/r/commits/{sha('new')}/check-suites": {"total_count": 0},
     }
     add_tag(routes, tag, "new")
     add_tag(routes, previous, "old")

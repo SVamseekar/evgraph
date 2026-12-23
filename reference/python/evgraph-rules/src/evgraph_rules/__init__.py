@@ -3,9 +3,16 @@ from evgraph_rules.dataset_manifest_complete import DatasetManifestCompleteRule
 from evgraph_rules.model_version_has_training_provenance import (
     ModelVersionHasTrainingProvenanceRule,
 )
+from evgraph_rules.release_changes import ChangeHasPullRequestRule
+from evgraph_rules.release_history import ReleaseHistoryContinuousRule
+from evgraph_rules.release_reviews import ApprovalCoversMergedCodeRule, ChangeReviewedBySecondPersonRule
 
 __all__ = [
+    "ApprovalCoversMergedCodeRule",
     "ApprovalPrecedesDeploymentRule",
+    "ChangeHasPullRequestRule",
+    "ChangeReviewedBySecondPersonRule",
     "DatasetManifestCompleteRule",
     "ModelVersionHasTrainingProvenanceRule",
+    "ReleaseHistoryContinuousRule",
 ]

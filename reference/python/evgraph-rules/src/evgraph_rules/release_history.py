@@ -1,0 +1,47 @@
+"""The release-history-continuous rule: the previous release is an ancestor of this one."""
+
+from __future__ import annotations
+
+from evgraph_core import EvidenceGraph, Finding, Outcome
+
+from evgraph_rules._release_graph import REASONING_CLASS, ReleaseGraph, finding
+
+
+class ReleaseHistoryContinuousRule:
+    """RES §3.1 Rule: evaluate(graph) -> list[Finding]. Pure; no graph mutation."""
+
+    id = "release-history-continuous"
+    name = "Release history is continuous"
+    reasoning_class = REASONING_CLASS
+
+    def evaluate(self, graph: EvidenceGraph) -> list[Finding]:
+        release = ReleaseGraph(graph)
+        if release.target is None:
+            return []
+        previous = next(iter(release.linked(release.target.id, "PRECEDED_BY")), None)
+        status = release.target.attributes.get("compare_status")
+        if previous is None or status not in ("ahead", "identical", "behind", "diverged"):
+            return []
+
+        new, old = release.target.attributes["tag"], previous.attributes["tag"]
+        if status in ("ahead", "identical"):
+            return [
+                finding(self.id, Outcome.EXPECTATION_MET, f"{old} is part of {new}'s history", [release.target, previous])
+            ]
+        rewritten = release.rewritten_commits()
+        if status == "behind":
+            detail = f"{new} is an earlier point in {old}'s history"
+        elif rewritten:
+            count = "1 commit matches" if len(rewritten) == 1 else f"{len(rewritten)} commits match"
+            detail = f"{count} {old} commits by content (likely rewritten)"
+        else:
+            # Maintenance branches diverge in normal use, so this claims no rewrite.
+            detail = "the releases are on separate lines of history"
+        return [
+            finding(
+                self.id,
+                Outcome.EXPECTATION_NOT_MET,
+                f"{old} is not part of {new}'s history; {detail}",
+                [release.target, previous, *rewritten],
+            )
+        ]

@@ -17,6 +17,7 @@ from evgraph_rules._release_graph import (
     names,
     parse_time,
     pull_name,
+    without_merge_authors,
 )
 
 
@@ -33,8 +34,7 @@ class ChangeReviewedBySecondPersonRule:
 
     def _judge(self, release: ReleaseGraph, pull: EvidenceNode) -> Finding:
         approvals = release.counting_approvals(pull)
-        mergers = {login.lower() for login in pull.attributes["merge_authors"]}
-        uninvolved = [r for r in approvals if r.attributes["reviewer"].lower() not in mergers]
+        uninvolved = without_merge_authors(pull, approvals)
         if uninvolved and not pull.attributes["has_unknown_author"]:
             return finding(
                 self.id,
@@ -87,7 +87,7 @@ class ChangeReviewedBySecondPersonRule:
             elif review.attributes["is_bot"]:
                 note = f"{who} approved but is a bot"
             elif is_author(pull, who):
-                note = f"{who} approved but is an author"
+                note = f"{who} approved but is listed as an author"
             else:
                 note = f"{who} approved but has no push access now"
             notes.append(note)
@@ -118,8 +118,13 @@ class ApprovalCoversMergedCodeRule:
             approvals = release.counting_approvals(pull)
             if not approvals:
                 continue
+            uninvolved = without_merge_authors(pull, approvals)
+            approvals = uninvolved or approvals
             on_last = [r for r in approvals if r.attributes["commit_sha"] == pull.attributes["head_sha"]]
-            if on_last:
+            if on_last and not uninvolved:
+                outcome = Outcome.INCONCLUSIVE
+                detail = f"its last commit was approved by {names(on_last)}, who also made a merge commit in it"
+            elif on_last:
                 outcome, detail = Outcome.EXPECTATION_MET, f"its last commit was approved by {names(on_last)}"
             elif any(r.attributes["commit_sha"] is None for r in approvals):
                 outcome, detail = Outcome.INCONCLUSIVE, "GitHub no longer shows which commit was approved"

@@ -93,10 +93,10 @@ def test_second_person_approval_met():
 @pytest.mark.parametrize(
     "given, attributes, reason",
     [
-        (review("alice"), {}, "alice approved but is an author"),
-        (review("carol"), {"commit_authors": ["alice", "carol"]}, "carol approved but is an author"),
-        (review("Alice"), {}, "Alice approved but is an author"),
-        (review("Carol"), {"commit_authors": ["carol"]}, "Carol approved but is an author"),
+        (review("alice"), {}, "alice approved but is listed as an author"),
+        (review("carol"), {"commit_authors": ["alice", "carol"]}, "carol approved but is listed as an author"),
+        (review("Alice"), {}, "Alice approved but is listed as an author"),
+        (review("Carol"), {"commit_authors": ["carol"]}, "Carol approved but is listed as an author"),
         (review("helper", is_bot=True), {}, "helper approved but is a bot"),
         (review("bob", can_push=False), {}, "bob approved but has no push access now"),
         (review("bob", "DISMISSED"), {}, "a review by bob was dismissed"),
@@ -170,6 +170,17 @@ def test_approval_covers_last_commit():
     assert outcome(review(on=None)) is INCONCLUSIVE
     assert rule.evaluate(release_graph([pull()])) == []
     assert rule.evaluate(release_graph([pull(reviews=[review("alice")])])) == []
+
+
+def test_merge_commit_authors_do_not_vouch_for_the_merged_code():
+    def outcome(*reviews):
+        graph = release_graph([pull(reviews=reviews, merge_authors=["bob"])])
+        return only(ApprovalCoversMergedCodeRule(), graph).outcome
+
+    assert outcome(review("carol", on="older"), review("bob", on="head")) is NOT_MET
+    assert outcome(review("carol", on="head"), review("bob", on="older")) is MET
+    assert outcome(review("bob", on="head")) is INCONCLUSIVE
+    assert outcome(review("bob", on="older")) is NOT_MET
 
 
 def test_rules_silent_on_other_graphs():

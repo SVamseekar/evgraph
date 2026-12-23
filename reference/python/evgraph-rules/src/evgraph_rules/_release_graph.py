@@ -110,5 +110,11 @@ def is_author(pull: EvidenceNode, login: str) -> bool:
     return login.lower() in {a.lower() for a in authors if a is not None}
 
 
+def without_merge_authors(pull: EvidenceNode, approvals: list[EvidenceNode]) -> list[EvidenceNode]:
+    """Approvals by people who made no merge commit in the pull request. A merge commit can hold hand-made changes."""
+    mergers = {login.lower() for login in pull.attributes["merge_authors"]}
+    return [r for r in approvals if r.attributes["reviewer"].lower() not in mergers]
+
+
 def names(reviews: Iterable[EvidenceNode]) -> str:
     return ", ".join(r.attributes["reviewer"] for r in reviews)

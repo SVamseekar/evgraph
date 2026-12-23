@@ -27,13 +27,19 @@ def _latest(checks: list[EvidenceNode]) -> list[EvidenceNode]:
     """The last run of each check.
 
     A run replaces an earlier one of the same group and name only when it started after that one
-    finished. Runs that overlap are separate jobs that share a name.
+    finished. Runs that overlap are separate jobs that share a name. A skipped or neutral run says
+    nothing about a check, so it replaces neither a pass nor a failure.
     """
     latest: dict[tuple[str, str], list[EvidenceNode]] = defaultdict(list)
     for check in sorted(checks, key=_finished_at):
         jobs = latest[check.attributes["group"], check.attributes["name"]]
         started = parse_time(check.attributes.get("started_at")) or _finished_at(check)
-        replaceable = [i for i, job in enumerate(jobs) if _finished_at(job) <= started]
+        silent = check.attributes["conclusion"] in NOT_JUDGED
+        replaceable = [
+            i
+            for i, job in enumerate(jobs)
+            if _finished_at(job) <= started and (not silent or job.attributes["conclusion"] in NOT_JUDGED)
+        ]
         if replaceable:
             # A re-run is most often of the job that failed.
             jobs[min(replaceable, key=lambda i: jobs[i].attributes["conclusion"] == "success")] = check

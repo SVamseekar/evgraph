@@ -89,6 +89,14 @@ def test_skipped_and_neutral_counted_separately():
     assert judge(check("a"), check("b", "neutral")) == (MET, "1 passed, 1 neutral")
 
 
+@pytest.mark.parametrize("conclusion", ["skipped", "neutral"])
+def test_skipped_rerun_does_not_hide_a_failure(conclusion):
+    outcome, summary = judge(check("a", "failure", EARLIER), check("a", conclusion), check("b"))
+    assert outcome is NOT_MET
+    assert "a (failure)" in summary
+    assert judge(check("a", conclusion, EARLIER), check("a")) == (MET, "1 passed")
+
+
 def test_only_skipped_or_none_inconclusive():
     assert judge(check("a", "skipped")) == (INCONCLUSIVE, "1 skipped")
     assert judge()[0] is INCONCLUSIVE

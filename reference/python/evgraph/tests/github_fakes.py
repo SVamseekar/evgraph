@@ -1,0 +1,167 @@
+"""A stand-in for GitHubClient, and small builders for the GitHub answers the adapter reads."""
+
+from __future__ import annotations
+
+import re
+
+from evgraph.adapters._github_client import GitHubError
+
+_ALIAS = re.compile(r'(\w+): (object|pullRequest)\((?:oid|number): "?(\w+)"?\)')
+PUBLISHED = "2026-01-10T00:00:00Z"
+MERGED = "2026-01-05T00:00:00Z"
+
+
+class FakeClient:
+    """Answers from `routes`; a route that is an exception is raised, an unknown one fails the test.
+
+    REST routes are keyed by path. GraphQL routes are keyed by "object:<sha>" or "pullRequest:<number>",
+    with ":after:<cursor>" added for a later page.
+    """
+
+    def __init__(self, routes: dict) -> None:
+        self.routes = routes
+        self.requests: list[str] = []
+
+    def _answer(self, route: str):
+        self.requests.append(route)
+        if route not in self.routes:
+            raise AssertionError(f"unexpected request: {route}")
+        answer = self.routes[route]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def get(self, path, params=None):
+        return self._answer(path)
+
+    def get_all(self, path, params=None, key=None):
+        answer = self._answer(path)
+        return list(answer[key] if key is not None else answer)
+
+    def graphql(self, query, variables):
+        suffix = f":after:{variables['after']}" if variables.get("after") else ""
+        found = {
+            alias: self._answer(f"{kind}:{name}{suffix}") for alias, kind, name in _ALIAS.findall(query)
+        }
+        assert found, "query asks for no known object"
+        return {"repository": found}
+
+
+def not_found() -> GitHubError:
+    return GitHubError("missing", status=404)
+
+
+def sha(name) -> str:
+    """A 40-character commit id that starts with something readable."""
+    return str(name).encode().hex().ljust(40, "0")[:40]
+
+
+def release(tag, published=PUBLISHED, *, prerelease=False, draft=False) -> dict:
+    return {"tag_name": tag, "published_at": published, "prerelease": prerelease, "draft": draft}
+
+
+def commit(name, subject=None, tree=None) -> dict:
+    return {
+        "sha": sha(name),
+        "commit": {"tree": {"sha": sha(f"t{tree or name}")}, "message": subject or f"change {name}"},
+    }
+
+
+def page(nodes, *, total=None, cursor=None) -> dict:
+    return {
+        "totalCount": len(nodes) if total is None else total,
+        "pageInfo": {"hasNextPage": cursor is not None, "endCursor": cursor},
+        "nodes": nodes,
+    }
+
+
+def actor(login, kind="User"):
+    return None if login is None else {"login": login, "__typename": kind}
+
+
+def review(number, login="bob", state="APPROVED", at="2026-01-04T00:00:00Z", *, on="head7", can_push=True, kind="User"):
+    return {
+        "fullDatabaseId": str(number),
+        "state": state,
+        "submittedAt": at,
+        "authorCanPushToRepository": can_push,
+        "author": actor(login, kind),
+        "commit": None if on is None else {"oid": sha(on)},
+    }
+
+
+def pull_commit(name, *logins) -> dict:
+    """A commit of a pull request. The first login is the author, the others are co-authors."""
+    users = [{"user": None if login is None else {"login": login}} for login in (logins or ("alice",))]
+    return {"commit": {"oid": sha(name), "author": users[0], "authors": page(users)}}
+
+
+def pull(number, *, author="alice", kind="User", merged=MERGED, merged_by="alice", head=None, reviews=None, commits=None):
+    head = head or f"head{number}"
+    return {
+        "number": number,
+        "author": actor(author, kind),
+        "mergedAt": merged,
+        "mergedBy": actor(merged_by),
+        "headRefOid": sha(head),
+        "reviews": reviews if isinstance(reviews, dict) else page(reviews or []),
+        "commits": commits if isinstance(commits, dict) else page(commits or [pull_commit(head)]),
+    }
+
+
+def association(number, merged=MERGED, repo="o/r") -> dict:
+    return {"number": number, "mergedAt": merged, "baseRepository": {"nameWithOwner": repo}}
+
+
+def check_run(number, name="test", conclusion="success", at="2026-01-04T00:00:00Z", *, suite=1) -> dict:
+    return {
+        "id": number,
+        "name": name,
+        "conclusion": conclusion,
+        "completed_at": at,
+        "check_suite": {"id": suite},
+    }
+
+
+def add_checks(routes, name, runs=(), statuses=()) -> None:
+    routes[f"/repos/o/r/commits/{sha(name)}/check-runs"] = {"total_count": len(runs), "check_runs": list(runs)}
+    routes[f"/repos/o/r/commits/{sha(name)}/statuses"] = list(statuses)
+
+
+def add_tag(routes, tag, name) -> None:
+    routes[f"/repos/o/r/git/ref/tags/{tag}"] = {"object": {"type": "commit", "sha": sha(name)}}
+
+
+def add_pull(routes, number, commits, *, runs=(), statuses=(), merged=MERGED, **details) -> None:
+    """One merged pull request that brought in `commits`, with the checks of its last commit."""
+    for name in commits:
+        routes[f"object:{sha(name)}"] = {"associatedPullRequests": page([association(number, merged)])}
+    routes[f"pullRequest:{number}"] = pull(number, merged=merged, **details)
+    add_checks(routes, details.get("head") or f"head{number}", runs, statuses)
+
+
+def range_routes(new, old=(), *, status="ahead", tag="v1.1.0", previous="v1.0.0") -> dict:
+    """Two releases of o/r with `new` commits between them, and `old` ones only in the previous."""
+    routes = {
+        "/repos/o/r": {"full_name": "o/r"},
+        "/repos/o/r/releases/latest": release(tag),
+        "/repos/o/r/releases": [release(tag), release(previous, "2026-01-01T00:00:00Z")],
+        f"/repos/o/r/releases/tags/{tag}": release(tag),
+        f"/repos/o/r/compare/{sha('old')}...{sha('new')}": {
+            "status": status,
+            "total_commits": len(new),
+            "commits": list(new),
+        },
+        f"/repos/o/r/compare/{sha('new')}...{sha('old')}": {
+            "status": status,
+            "total_commits": len(old),
+            "commits": list(old),
+        },
+        f"/repos/o/r/commits/{sha('new')}/check-suites": {"total_count": 0},
+    }
+    add_tag(routes, tag, "new")
+    add_tag(routes, previous, "old")
+    add_checks(routes, "new")
+    for item in new:
+        routes.setdefault(f"object:{item['sha']}", {"associatedPullRequests": page([])})
+    return routes

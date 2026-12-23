@@ -7,16 +7,16 @@
 
 **Python libraries for executable governance evidence.**
 
-Evgraph turns the artifacts you already produce—Model Cards, approvals,
-deployment records, dataset manifests, model-registry metadata—into a single
-**Evidence Graph**, then runs clear, deterministic rules over that graph and
+Evgraph turns the records you already have—GitHub releases, Model Cards,
+approvals, deployment records, dataset manifests, model-registry metadata—into
+a single **Evidence Graph**, then runs clear, deterministic rules over that graph and
 returns findings you can explain, export, and audit.
 
 It is a library stack, not a hosted product:
 
 - installable Python packages
 - a small CLI for local and CI use
-- adapters that read real systems (including MLflow)
+- adapters that read real systems (GitHub and MLflow)
 - reporters for JSON, Markdown, SARIF, and OSCAL
 
 Evgraph reports what the evidence shows. It does **not** certify legal or
@@ -26,8 +26,8 @@ regulatory compliance.
 
 ## Why Evgraph exists
 
-AI governance work is full of files and systems that do not talk to each other:
-a Model Card here, an approval ticket there, a registry entry somewhere else.
+Governance work is full of files and systems that do not talk to each other: a
+review here, an approval ticket there, a registry entry somewhere else.
 Reviewers still stitch those pieces together by hand.
 
 Evgraph makes that work programmatic:
@@ -36,7 +36,8 @@ Evgraph makes that work programmatic:
 2. **Rules** evaluate the graph and emit leveled findings.
 3. **Reporters** format those findings for people, pipelines, or standards tools.
 
-You keep ownership of policy and judgment. Evgraph owns the graph, the checks,
+Evgraph is not tied to one governance framework, and it is not only for AI
+systems. You keep ownership of policy and judgment. Evgraph owns the graph, the checks,
 and the trail of what was checked.
 
 ---
@@ -128,6 +129,52 @@ evgraph scan-dataset-manifest \
 
 Output formats: `json`, `markdown`, `sarif`, `oscal`.
 
+### The evidence behind a GitHub release (not yet released)
+
+> This command is on `main` but not in version 0.2.0 on PyPI. Install from
+> source to try it.
+
+```bash
+evgraph release            # the latest release of the repository you are in
+evgraph release v0.1.3 --repo SVamseekar/evgraph
+```
+
+```text
+SVamseekar/evgraph  v0.1.3  published 2026-10-04
+Compared with v0.1.2
+
+History
+  Not met       v0.1.2 is not part of v0.1.3's history; 5 commits match v0.1.2 commits by content (likely rewritten)
+
+Changes: 9
+  Met           8 came through a pull request
+  Not met       1 commit: no pull request linked by GitHub and merged before the release
+                93354c2 "chore: snapshot local working tree for Dell sync"
+  Not met       8 pull requests: no approval before merge from a second person who can push
+                #2, #3, #4, #5, #6, #7, #8, #9
+
+Checks
+  Met           8 of 8 pull requests: every check that finished before merge had passed by then
+  Met           v0.1.3: every check that finished before release had passed by then (13 passed, 1 skipped, 3 finished later and were not counted)
+
+This reports what GitHub recorded. It is not a compliance verdict.
+```
+
+It needs a GitHub token with read access: `GH_TOKEN`, `GITHUB_TOKEN`, or a
+login with `gh auth login`. The token is sent only to `api.github.com`, and
+evgraph writes nothing to GitHub.
+
+- `--since TAG` chooses what to compare with. Without it, evgraph takes the
+  release before.
+- `--format` also accepts `json`, `markdown`, `sarif` and `oscal`.
+- `--gate` returns exit code `1` for unmet expectations. If you work alone,
+  nobody else can approve your changes, so add
+  `--ignore change-reviewed-by-second-person`. The finding stays in the report.
+
+**A report on a private repository contains private information**: usernames,
+first lines of commit messages, and check names. Treat it like the
+repository itself. Email addresses are never recorded.
+
 ### CI Promotion Gate
 
 Promotion scans are report-only by default, so CI can collect Markdown, SARIF,
@@ -207,7 +254,8 @@ only a green or red badge.
 | Model Card + approval + deployment (JSON) | JSON |
 | Dataset manifest (CSV) | Markdown |
 | MLflow model registry | SARIF |
-| | OSCAL Assessment Results |
+| GitHub release (not yet released) | OSCAL Assessment Results |
+| | Text (not yet released) |
 
 ### Extensible rules
 
@@ -218,6 +266,7 @@ Install a pack; `scan()` picks it up—no changes to core packages required.
 
 ## Who it is for
 
+- **Developers** who want to see what the record shows about their releases
 - **ML / platform engineers** who want governance checks in CI and local tooling
 - **Model risk and governance teams** who need machine-readable evidence trails
 - **Tool authors** who want to plug new artifact types (adapters) or policies (rules)

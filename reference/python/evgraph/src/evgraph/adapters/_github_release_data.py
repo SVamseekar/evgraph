@@ -20,6 +20,8 @@ MAX_COMMITS = 1000
 # A version that starts the tag or follows a separator ("api@1.4.0", "log4j-2.1"), else the first number ("go1.21").
 _VERSION = re.compile(r"^(|.*?[^A-Za-z0-9])[vV]?(\d+(?:\.\d+)*)(.*)$", re.DOTALL)
 _ANY_NUMBER = re.compile(r"^(.*?)[vV]?(\d+(?:\.\d+)*)(.*)$", re.DOTALL)
+# "1.0.post1" and "9.2p1" come after the plain version; any other suffix, such as "rc1", comes before it.
+_AFTER_PLAIN = re.compile(r"[._+-]?(?:post|patch|hotfix|sp|rev|r|p)[._-]?[0-9]", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -61,7 +63,8 @@ def _version_key(tag: str) -> tuple[str, tuple] | None:
         parts.pop()
     # Digits inside a suffix compare as numbers, so rc10 follows rc9.
     pieces = tuple((1, int(p), "") if p.isdigit() else (0, 0, p) for p in re.findall(r"[0-9]+|[^0-9]+", suffix))
-    return prefix, (tuple(parts), not suffix, pieces)
+    rank = 0 if not suffix else 1 if _AFTER_PLAIN.match(suffix) else -1
+    return prefix, (tuple(parts), rank, pieces)
 
 
 def choose_previous(target: ReleaseInfo, releases: list[ReleaseInfo]) -> ReleaseInfo | None:
@@ -232,6 +235,7 @@ def fetch_range(client: Any, repo: str, tag: str | None, since: str | None) -> C
 COMMITS_PER_QUERY = 50
 PULLS_PER_QUERY = 20
 MAX_CHECK_SUITES = 1000
+MAX_LISTED_PULL_COMMITS = 250
 PARALLEL_REQUESTS = 8
 
 _ACTOR = "{ login __typename }"
@@ -241,9 +245,10 @@ _REVIEWS = (
     f"fullDatabaseId state submittedAt authorCanPushToRepository author {_ACTOR} commit {{ oid }}"
 )
 _AUTHORS = "user { login }"
-_COMMITS = f"commit {{ oid parents {{ totalCount }} author {{ {_AUTHORS} }} authors(first: 20) {{ {_PAGE_INFO} nodes {{ {_AUTHORS} }} }} }}"
+_COMMIT = f"oid parents {{ totalCount }} author {{ {_AUTHORS} }} authors(first: 20) {{ {_PAGE_INFO} nodes {{ {_AUTHORS} }} }}"
+_COMMITS = f"commit {{ {_COMMIT} }}"
 _PULL = (
-    f"number author {_ACTOR} mergedAt mergedBy {_ACTOR} headRefOid "
+    f"number author {_ACTOR} mergedAt mergedBy {_ACTOR} baseRefOid headRefOid "
     f"reviews(first: 100) {{ {_PAGE_INFO} nodes {{ {_REVIEWS} }} }} "
     f"commits(first: 100) {{ {_PAGE_INFO} nodes {{ {_COMMITS} }} }}"
 )
@@ -383,6 +388,20 @@ def _review_info(data: dict) -> ReviewInfo:
     )
 
 
+def _commits_of_large_pull(client: Any, repo: str, data: dict) -> list[dict]:
+    """GitHub lists at most 250 commits of a pull request, but compares any two points in full."""
+    path = f"/repos/{repo}/compare/{data['baseRefOid']}...{data['headRefOid']}"
+    shas = [commit["sha"] for commit in client.get_all(path, key="commits")]
+    stated = data["commits"]["totalCount"]
+    if len(shas) != stated:
+        raise GitHubError(
+            f"pull request #{data['number']} has {stated} commits. GitHub lists only {MAX_LISTED_PULL_COMMITS} "
+            "of them, so its authors cannot be read completely. Choose a later starting point with --since TAG."
+        )
+    batches = _batches(shas, COMMITS_PER_QUERY)
+    return [c for batch in batches for c in _query(client, repo, [_on_commit(sha, _COMMIT) for sha in batch])]
+
+
 def _pull_info(client: Any, repo: str, data: dict) -> PullInfo:
     number = data["number"]
 
@@ -390,11 +409,15 @@ def _pull_info(client: Any, repo: str, data: dict) -> PullInfo:
         return _on_pull(number, fields)
 
     reviews = _all_nodes(client, repo, data["reviews"], "reviews", _REVIEWS, on_pull)
-    commits = _all_nodes(client, repo, data["commits"], "commits", _COMMITS, on_pull)
+    if data["commits"]["totalCount"] > MAX_LISTED_PULL_COMMITS:
+        commits = _commits_of_large_pull(client, repo, data)
+    else:
+        nodes = _all_nodes(client, repo, data["commits"], "commits", _COMMITS, on_pull)
+        commits = [node["commit"] for node in nodes]
     authors: dict[str, None] = {}  # ordered, without repeats
     mergers: dict[str, None] = {}
     unknown = data["author"] is None
-    for commit in (node["commit"] for node in commits):
+    for commit in commits:
         unknown = unknown or commit["author"] is None or commit["author"]["user"] is None
         everyone = _all_nodes(
             client,
@@ -434,6 +457,17 @@ def _status_check(data: dict) -> CheckInfo:
     )
 
 
+def _statuses(client: Any, repo: str, sha: str) -> list[CheckInfo]:
+    """Commit statuses, without each "pending" that a later record of the same name replaced."""
+    kept, seen = [], set()
+    newest_first = sorted(client.get_all(f"/repos/{repo}/commits/{sha}/statuses"), key=lambda s: -s["id"])
+    for status in newest_first:
+        if status["state"] != "pending" or status["context"] not in seen:
+            kept.append(_status_check(status))
+        seen.add(status["context"])
+    return sorted(kept, key=lambda check: int(check.id.rpartition("_")[2]))
+
+
 def _checks(client: Any, repo: str, sha: str) -> tuple[CheckInfo, ...]:
     # GitHub lists the checks of the newest 1000 suites only, and scheduled jobs can add many to one commit.
     suites = client.get(f"/repos/{repo}/commits/{sha}/check-suites", {"per_page": 1})["total_count"]
@@ -455,7 +489,7 @@ def _checks(client: Any, repo: str, sha: str) -> tuple[CheckInfo, ...]:
         )
         for run in runs
     ]
-    return tuple(checks) + tuple(_status_check(s) for s in client.get_all(f"/repos/{repo}/commits/{sha}/statuses"))
+    return (*checks, *_statuses(client, repo, sha))
 
 
 def _read_checks(client: Any, repo: str, shas: set[str]) -> dict[str, tuple[CheckInfo, ...]]:

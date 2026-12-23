@@ -17,10 +17,31 @@ from evgraph_core import EvidenceGraph, EvidenceNode, Finding, Outcome
 from evgraph_rules._release_graph import REASONING_CLASS, ReleaseGraph, finding, parse_time, pull_name
 
 NOT_JUDGED = ("skipped", "neutral")
+MAX_NAMED = 5
 
 
 def _finished_at(check: EvidenceNode) -> datetime | None:
     return parse_time(check.attributes["completed_at"])
+
+
+def _age(check: EvidenceNode) -> tuple[datetime, int]:
+    """Sorts older runs first. GitHub's ids grow, so they order runs that finished in the same second."""
+    number = check.id.rpartition("_")[2]
+    return _finished_at(check), int(number) if number.isdigit() else 0
+
+
+def _without_copies(checks: list[EvidenceNode]) -> list[EvidenceNode]:
+    """Each finished run once.
+
+    Re-running some jobs of a workflow copies its other jobs into the new attempt, with a new id and
+    unchanged times.
+    """
+    once: dict[object, EvidenceNode] = {}
+    for check in checks:
+        a = check.attributes
+        same = (a["group"], a["name"], a["conclusion"], a.get("started_at"), a["completed_at"])
+        once.setdefault(check.id if a["completed_at"] is None else same, check)
+    return list(once.values())
 
 
 def _latest(checks: list[EvidenceNode]) -> list[EvidenceNode]:
@@ -31,7 +52,7 @@ def _latest(checks: list[EvidenceNode]) -> list[EvidenceNode]:
     nothing about a check, so it replaces neither a pass nor a failure.
     """
     latest: dict[tuple[str, str], list[EvidenceNode]] = defaultdict(list)
-    for check in sorted(checks, key=_finished_at):
+    for check in sorted(checks, key=_age):
         jobs = latest[check.attributes["group"], check.attributes["name"]]
         started = parse_time(check.attributes.get("started_at")) or _finished_at(check)
         silent = check.attributes["conclusion"] in NOT_JUDGED
@@ -49,11 +70,13 @@ def _latest(checks: list[EvidenceNode]) -> list[EvidenceNode]:
 
 
 def _named(checks: list[EvidenceNode]) -> str:
-    return ", ".join(f"{c.attributes['name']} ({c.attributes['conclusion']})" for c in checks)
+    named = ", ".join(f"{c.attributes['name']} ({c.attributes['conclusion']})" for c in checks[:MAX_NAMED])
+    return named + (f" and {len(checks) - MAX_NAMED} more" if len(checks) > MAX_NAMED else "")
 
 
 def judge_checks(checks: list[EvidenceNode], cutoff: datetime) -> tuple[Outcome, str]:
     """The outcome at the cutoff, and a summary of what was counted."""
+    checks = _without_copies(checks)
     timed = [c for c in checks if _finished_at(c) is not None]
     in_time = _latest([c for c in timed if _finished_at(c) <= cutoff])
     late = sum(_finished_at(c) > cutoff for c in timed)

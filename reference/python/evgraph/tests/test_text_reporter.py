@@ -99,8 +99,8 @@ def test_first_release_says_so():
     routes["/repos/o/r/commits"] = []
     routes[f"object:{sha('new')}"] = {"history": {"totalCount": 0}}
     text = report(routes).to_text()
-    assert "No earlier release was found, so this covers the whole history" in text
-    assert "Compared with" not in text
+    assert "Not compared with an earlier release (choose one with --since TAG), so this covers the whole history" in text
+    assert "Compared with v" not in text
     assert "Changes: 0" in text
 
 

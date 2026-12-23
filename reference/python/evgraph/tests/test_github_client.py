@@ -287,3 +287,16 @@ def test_control_characters_from_github_are_removed_from_errors():
     with pytest.raises(GitHubError) as error:
         github.get("/x")
     assert "\x1b" not in str(error.value) and "\n" not in str(error.value)
+
+
+def test_graphql_rate_limit_names_reset_time():
+    body = {"errors": [{"type": "RATE_LIMITED", "message": "API rate limit exceeded"}]}
+    github, _ = client(Response(body, {"x-ratelimit-reset": "1790000000"}))
+    with pytest.raises(GitHubError, match="2026-09-21 14:13:20 UTC"):
+        github.graphql("query", {})
+
+
+def test_graphql_errors_say_what_to_do_next():
+    github, _ = client(Response({"errors": [{"message": "Something went wrong"}]}))
+    with pytest.raises(GitHubError, match="Check the token's access"):
+        github.graphql("query", {})

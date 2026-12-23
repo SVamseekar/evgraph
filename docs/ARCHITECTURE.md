@@ -219,7 +219,7 @@ Architectural decisions are recorded here as they're made, so debates aren't re-
 
 **Reasoning:** The release rules ask general questions: did a change have a pull request, did a second person approve it, had the checks passed. Secure development, audit and AI governance frameworks all ask versions of them. Building one framework into the engine would make the others exceptions.
 
-**Consequences:** Built-in rules describe evidence in their own words and name no framework. Reports never say that a requirement is satisfied. Packages for frameworks do not exist yet; their design still has to meet the Grounding Discipline (§2) and ADR-0006.
+**Consequences:** Built-in rules describe evidence in their own words and name no framework. Reports never say that a framework's requirement is met. (OSCAL output uses that format's own word, `satisfied`, for a rule's expectation.) Packages for frameworks do not exist yet; their design still has to meet the Grounding Discipline (§2) and ADR-0006.
 
 **Alternatives considered:** Staying with AI governance only (rejected: the graph, the rules and the release evidence are not specific to AI). Building the first framework into the core (rejected for the reason above).
 

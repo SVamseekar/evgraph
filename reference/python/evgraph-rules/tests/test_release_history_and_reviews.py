@@ -197,3 +197,13 @@ def test_rules_silent_on_other_graphs():
         ApprovalCoversMergedCodeRule(),
     ):
         assert rule.evaluate(graph) == []
+
+
+def test_pull_author_without_commits_of_their_own_is_no_second_person():
+    """A backport can hold only other people's commits."""
+    assert judge(review("alice"), commit_authors=["carol"]).outcome is NOT_MET
+
+
+def test_rewritten_commits_are_cited():
+    finding = only(ReleaseHistoryContinuousRule(), release_graph(compare_status="diverged", rewritten=[("r", "s")]))
+    assert "commit_r" in finding.cited_node_ids

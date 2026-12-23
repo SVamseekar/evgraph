@@ -1,4 +1,7 @@
-"""evgraph's own v0.1.3, from recorded GitHub answers. The expected values were checked by hand on GitHub."""
+"""evgraph's own v0.1.3, from recorded GitHub answers. The expected values were checked by hand on GitHub.
+
+The fixture holds only the fields the adapter reads. Co-author logins are replaced by neutral ones.
+"""
 
 import json
 import re

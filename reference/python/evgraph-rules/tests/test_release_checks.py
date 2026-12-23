@@ -136,3 +136,41 @@ def test_check_rules_silent_without_a_release():
     empty = type(graph)(graph_id="g", created_at=graph.created_at, nodes=(), edges=())
     assert ChecksPassedBeforeMergeRule().evaluate(empty) == []
     assert ReleaseChecksPassedRule().evaluate(empty) == []
+
+
+def test_jobs_copied_into_a_later_attempt_are_one_run():
+    """Re-running only some jobs copies the others: a new id, but the same times. From sigstore/cosign #5254."""
+    day = "2025-12-31T"
+    first = dict(started=day + "20:36:48Z", at=day + "20:43:26Z")
+    runs = [
+        check("windows", "failure", day + "20:43:18Z", started=day + "20:36:47Z"),
+        check("macos", "cancelled", **first),
+        check("ubuntu", "cancelled", **first),
+        check("windows", "success", day + "21:21:26Z", started=day + "21:11:48Z"),
+        check("macos", "cancelled", **first),
+        check("ubuntu", "cancelled", **first),
+        check("macos", "success", day + "21:41:32Z", started=day + "21:34:22Z"),
+        check("ubuntu", "success", day + "21:38:42Z", started=day + "21:34:22Z"),
+        check("windows", "success", day + "21:21:26Z", started=day + "21:11:48Z"),
+    ]
+    assert judge(*runs) == (MET, "3 passed")
+
+
+def test_of_two_records_at_the_same_second_the_newer_counts():
+    assert judge(check("a", "failure"), check("a", "success")) == (MET, "1 passed")
+    nodes = [node("check_status_10", "Check", check("a")), node("check_status_9", "Check", check("a", "failure"))]
+    assert judge_checks(nodes, parse_time(MERGED)) == (MET, "1 passed")
+
+
+def test_merge_rule_does_not_wait_for_the_release():
+    def outcome(*checks):
+        return ChecksPassedBeforeMergeRule().evaluate(release_graph([pull(checks=checks)]))[0].outcome
+
+    assert outcome(check("a", "failure"), check("a", "success", AFTER_MERGE)) is NOT_MET
+    assert outcome(check("a"), check("b", "failure", AFTER_MERGE)) is MET
+
+
+def test_a_long_list_of_failures_is_shortened():
+    summary = judge(*(check(f"job{i}", "failure") for i in range(30)))[1]
+    assert summary.startswith("30 did not pass: job0 (failure), ")
+    assert summary.endswith("job4 (failure) and 25 more")

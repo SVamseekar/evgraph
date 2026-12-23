@@ -139,13 +139,20 @@ class GitHubClient:
         return items
 
     def graphql(self, query: str, variables: dict) -> dict:
-        body, _ = self._request(f"{API_URL}/graphql", {"query": query, "variables": variables})
+        body, headers = self._request(f"{API_URL}/graphql", {"query": query, "variables": variables})
         if not isinstance(body, dict):
             raise self._unexpected("/graphql")
         errors = body.get("errors")
         if errors:
+            if any(isinstance(e, dict) and e.get("type") == "RATE_LIMITED" for e in errors):
+                raise GitHubError(_rate_limit_message(headers))
             messages = [str(e.get("message", e)) if isinstance(e, dict) else str(e) for e in errors]
-            raise GitHubError(self._safe(f"GitHub could not answer the query: {'; '.join(messages[:3])}"))
+            raise GitHubError(
+                self._safe(
+                    f"GitHub could not answer the query: {'; '.join(messages[:3])}. "
+                    "Check the token's access, or run the command again later."
+                )
+            )
         if not isinstance(body.get("data"), dict):
             raise self._unexpected("/graphql")
         return body["data"]
@@ -201,7 +208,7 @@ class GitHubClient:
         said = f" GitHub said: {detail}" if detail else ""
 
         if code in (403, 429) and headers.get("x-ratelimit-remaining") == "0":
-            message = f"GitHub's rate limit is used up. It resets at {_reset_time(headers)}. Run the command again then."
+            message = _rate_limit_message(headers)
         elif code == 429 or (code == 403 and headers.get("retry-after")):
             wait = headers.get("retry-after")
             when = f"in {wait} seconds" if wait else "in a few minutes"
@@ -224,6 +231,10 @@ class GitHubClient:
     def _safe(self, text: str) -> str:
         """Text from GitHub, on one line, without control characters or the token."""
         return "".join(c if c.isprintable() else " " for c in text.replace(self._token, "[token]"))
+
+
+def _rate_limit_message(headers: Any) -> str:
+    return f"GitHub's rate limit is used up. It resets at {_reset_time(headers)}. Run the command again then."
 
 
 def _reset_time(headers: Any) -> str:

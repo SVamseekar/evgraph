@@ -64,6 +64,9 @@ ASSUMPTIONS = [
     ),
 ]
 
+# Two unusual forms that hold a separator themselves: "jo bloggs"@example.com and jo@[10.0.0.1].
+_QUOTED_ADDRESS = re.compile(r'"[^"]*"@(?:[\w-]+\.)+[\w-]+|[^\s@]{1,64}@\[[^\]\s]*\]')
+_OTHER_AT_SIGNS = str.maketrans({"\uff20": "@", "\ufe6b": "@"})
 # A word is what stands between spaces, brackets, quotes and separators. A word holding an address is
 # removed whole, so addresses joined by other signs cannot survive.
 _WORD = re.compile(r"[^\s<>()\[\]:;,\"']+")
@@ -89,7 +92,8 @@ def _visible(value: str) -> str:
 def clean_text(value: str) -> str:
     """The first line of a text from GitHub, without control characters or email addresses."""
     lines = value.lstrip().splitlines()
-    line = _visible(lines[0]) if lines else ""
+    line = _visible(lines[0]).translate(_OTHER_AT_SIGNS) if lines else ""
+    line = _QUOTED_ADDRESS.sub("[email removed]", line)
     return _WORD.sub(lambda word: "[email removed]" if _ADDRESS.search(word[0]) else word[0], line)
 
 

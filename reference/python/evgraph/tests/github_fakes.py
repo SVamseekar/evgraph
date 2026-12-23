@@ -103,6 +103,7 @@ def pull(number, *, author="alice", kind="User", merged=MERGED, merged_by="alice
         "author": actor(author, kind),
         "mergedAt": merged,
         "mergedBy": actor(merged_by),
+        "baseRefOid": sha("base"),
         "headRefOid": sha(head),
         "reviews": reviews if isinstance(reviews, dict) else page(reviews or []),
         "commits": commits if isinstance(commits, dict) else page(commits or [pull_commit(head)]),

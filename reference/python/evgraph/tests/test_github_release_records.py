@@ -121,7 +121,7 @@ def test_check_runs_are_requested_with_every_attempt():
 
 
 def test_commit_statuses_become_checks():
-    statuses = [status(1, "error"), status(2, "failure"), status(3, "pending"), status(4, "success")]
+    statuses = [status(1, "error"), status(2, "failure"), status(3, "pending", context="slow"), status(4, "success")]
     checks = fetch(one_pull(statuses=statuses)).pulls[0].checks
     assert [c.conclusion for c in checks] == ["failure", "failure", None, "success"]
     assert {c.group for c in checks} == {"status"}
@@ -222,3 +222,39 @@ def test_more_commits_and_pulls_than_one_query_holds():
         add_pull(routes, i + 1, [name])
     snapshot = fetch(routes)
     assert [p.number for p in snapshot.pulls] == list(range(1, 121))
+
+
+def test_a_bot_or_someone_without_push_access_is_recorded_as_such():
+    reviews = [review(1, "helper", kind="Bot"), review(2, "eve", can_push=False)]
+    bot, outsider = fetch(one_pull(author="app", kind="Bot", reviews=reviews)).pulls[0].reviews
+    assert (bot.is_bot, bot.can_push) == (True, True)
+    assert (outsider.is_bot, outsider.can_push) == (False, False)
+    assert fetch(one_pull(author="app", kind="Bot")).pulls[0].author_is_bot is True
+
+
+def test_a_pending_status_that_was_replaced_is_left_out():
+    """A service posts "pending" and then the result as separate records. GitHub lists the newest first."""
+    replaced = [status(3, "success"), status(2, "pending"), status(1, "pending"), status(4, "pending", context="slow")]
+    checks = fetch(one_pull(statuses=replaced)).pulls[0].checks
+    assert [(c.id, c.conclusion) for c in checks] == [("status_3", "success"), ("status_4", None)]
+
+
+def many_commits(stated=251, listed=251):
+    names = [f"m{i}" for i in range(listed)]
+    routes = one_pull(commits=page([pull_commit(n) for n in names[:100]], total=stated, cursor="c2"))
+    routes["pullRequest:7"]["baseRefOid"] = sha("base")
+    path = f"/repos/o/r/compare/{sha('base')}...{sha('head7')}"
+    routes[path] = {"total_commits": listed, "commits": [commit(n) for n in names]}
+    for name in names:
+        routes[f"object:{sha(name)}"] = pull_commit(name, "zoe" if name == "m250" else "alice")["commit"]
+    return routes
+
+
+def test_more_commits_than_a_pull_request_lists_are_read_another_way():
+    """GitHub lists at most 250 commits of a pull request."""
+    assert fetch(many_commits()).pulls[0].commit_authors == ("alice", "zoe")
+
+
+def test_a_large_pull_request_that_cannot_be_read_completely_raises():
+    with pytest.raises(GitHubError, match="#7 has 300 commits"):
+        fetch(many_commits(stated=300))

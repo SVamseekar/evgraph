@@ -90,7 +90,9 @@ def _heading(graph: EvidenceGraph, release: EvidenceNode | None) -> list[str]:
     lines = [f"{about['repo']}  {about['tag']}  published {about['published_at'][:10]}"]
     previous = next((n for n in graph.nodes if n.type == "Release" and not n.attributes["is_target"]), None)
     if previous is None:
-        lines.append("No earlier release was found, so this covers the whole history")
+        lines.append(
+            "Not compared with an earlier release (choose one with --since TAG), so this covers the whole history"
+        )
     else:
         lines.append(f"Compared with {previous.attributes['tag']}")
     return lines

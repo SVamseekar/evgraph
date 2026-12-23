@@ -24,17 +24,30 @@ def _finished_at(check: EvidenceNode) -> datetime | None:
     return parse_time(check.attributes["completed_at"])
 
 
-def _age(check: EvidenceNode) -> tuple[datetime, int]:
-    """Sorts older runs first. GitHub's ids grow, so they order runs that finished in the same second."""
+def _number(check: EvidenceNode) -> int:
+    """GitHub's ids grow, so a newer run has the higher number."""
     number = check.id.rpartition("_")[2]
-    return _finished_at(check), int(number) if number.isdigit() else 0
+    return int(number) if number.isdigit() else 0
+
+
+def _age(check: EvidenceNode) -> tuple[datetime, int]:
+    """Sorts older runs first, also when two finished in the same second."""
+    return _finished_at(check), _number(check)
+
+
+def _still_open(checks: list[EvidenceNode]) -> list[EvidenceNode]:
+    """Runs without a finish time that are the newest of their group and name. An older one was replaced."""
+    newest: dict[tuple[str, str], EvidenceNode] = {}
+    for check in sorted(checks, key=_number):
+        newest[check.attributes["group"], check.attributes["name"]] = check
+    return [c for c in newest.values() if _finished_at(c) is None]
 
 
 def _without_copies(checks: list[EvidenceNode]) -> list[EvidenceNode]:
     """Each finished run once.
 
-    Re-running some jobs of a workflow copies its other jobs into the new attempt, with a new id and
-    unchanged times.
+    Re-running some jobs of a workflow copies its other finished jobs into the new attempt, with a new
+    id and the same times.
     """
     once: dict[object, EvidenceNode] = {}
     for check in checks:
@@ -80,7 +93,7 @@ def judge_checks(checks: list[EvidenceNode], cutoff: datetime) -> tuple[Outcome,
     timed = [c for c in checks if _finished_at(c) is not None]
     in_time = _latest([c for c in timed if _finished_at(c) <= cutoff])
     late = sum(_finished_at(c) > cutoff for c in timed)
-    unfinished = [c for c in checks if _finished_at(c) is None]
+    unfinished = _still_open(checks)
 
     counts = Counter(c.attributes["conclusion"] for c in in_time)
     failed = [c for c in in_time if c.attributes["conclusion"] not in ("success", *NOT_JUDGED)]

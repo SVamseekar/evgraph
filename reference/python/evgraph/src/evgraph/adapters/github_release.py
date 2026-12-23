@@ -65,7 +65,9 @@ ASSUMPTIONS = [
 ]
 
 # Two unusual forms that hold a separator themselves: "jo bloggs"@example.com and jo@[10.0.0.1].
-_QUOTED_ADDRESS = re.compile(r'"[^"]*"@(?:[\w-]+\.)+[\w-]+|[^\s@]{1,64}@\[[^\]\s]*\]')
+_QUOTED_ADDRESS = re.compile(
+    r'"[^"]*"@(?:[\w-]+\.)+[^\W\d_][\w-]+|[^\s@]{1,64}@\[[0-9A-Za-z]{1,45}[.:][0-9A-Za-z.:]{1,255}\]'
+)
 _OTHER_AT_SIGNS = str.maketrans({"\uff20": "@", "\ufe6b": "@"})
 # A word is what stands between spaces, brackets, quotes and separators. A word holding an address is
 # removed whole, so addresses joined by other signs cannot survive.

@@ -174,3 +174,26 @@ def test_a_long_list_of_failures_is_shortened():
     summary = judge(*(check(f"job{i}", "failure") for i in range(30)))[1]
     assert summary.startswith("30 did not pass: job0 (failure), ")
     assert summary.endswith("job4 (failure) and 25 more")
+
+
+def test_an_unfinished_run_that_was_replaced_is_not_mentioned():
+    """A run can stay "in progress" for ever after its app started a newer one. From goreleaser #7402."""
+    left = check("pages", None, None, started=EARLIER)
+    assert judge(left, check("pages")) == (MET, "1 passed")
+    assert judge(check("pages"), left) == (MET, "1 passed, 1 not finished")
+    assert judge(left, check("pages", group="2")) == (MET, "1 passed, 1 not finished")
+    assert judge(left, check("other")) == (MET, "1 passed, 1 not finished")
+    assert judge(check("a"), left, left) == (MET, "1 passed, 1 not finished")
+
+
+def test_only_equal_runs_are_taken_for_copies():
+    end = "2026-01-04T00:09:00Z"
+    first = check("a", at=end, started="2026-01-04T00:00:00Z")
+    assert judge(first, first) == (MET, "1 passed")
+    assert judge(first, check("a", at=end, started="2026-01-04T00:01:00Z")) == (MET, "2 passed")
+    assert judge(first, check("a", at="2026-01-04T00:08:00Z", started="2026-01-04T00:00:00Z")) == (MET, "2 passed")
+    assert judge(first, {**first, "group": "2"}) == (MET, "2 passed")
+
+
+def test_five_failures_are_all_named():
+    assert "more" not in judge(*(check(f"job{i}", "failure") for i in range(5)))[1]

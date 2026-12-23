@@ -235,8 +235,9 @@ def test_a_bot_or_someone_without_push_access_is_recorded_as_such():
 def test_a_pending_status_that_was_replaced_is_left_out():
     """A service posts "pending" and then the result as separate records. GitHub lists the newest first."""
     replaced = [status(3, "success"), status(2, "pending"), status(1, "pending"), status(4, "pending", context="slow")]
-    checks = fetch(one_pull(statuses=replaced)).pulls[0].checks
-    assert [(c.id, c.conclusion) for c in checks] == [("status_3", "success"), ("status_4", None)]
+    for statuses in (replaced, replaced[::-1]):
+        checks = fetch(one_pull(statuses=statuses)).pulls[0].checks
+        assert [(c.id, c.conclusion) for c in checks] == [("status_3", "success"), ("status_4", None)]
 
 
 def many_commits(stated=251, listed=251):

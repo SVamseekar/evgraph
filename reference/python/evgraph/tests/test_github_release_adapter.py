@@ -133,6 +133,9 @@ def test_clean_text():
         ('by "jo bloggs"@x.com now', "by [email removed] now"),
         ("jo\uff20x.com", "[email removed]"),
         ("jo@[10.0.0.1] and jo@[IPv6:2001:db8::1]", "[email removed] and [email removed]"),
+        ("jo\ufe6bx.com", "[email removed]"),
+        ("fix arr@[0] and x@[i]", "fix arr@[0] and x@[i]"),
+        ('bump "@scope/p"@1.2.3', 'bump "@scope/p"@1.2.3'),
         ('say "hi" @alice', 'say "hi" @alice'),
         ("jürgen@bücher.de", "[email removed]"),
         ("bump actions/checkout@v4.1.0", "bump actions/checkout@v4.1.0"),
@@ -205,4 +208,6 @@ def test_a_very_long_first_line_is_cleaned_quickly():
     started = time.perf_counter()
     assert clean_text("a" * 200_000) == "a" * 200_000
     assert clean_text("a.b@" * 50_000 + "c.de").endswith("[email removed]")
+    for part in ("a@[", "a@[x", "a@[1.", '"', '"@', "a@b."):
+        clean_text(part * 50_000)
     assert time.perf_counter() - started < 2

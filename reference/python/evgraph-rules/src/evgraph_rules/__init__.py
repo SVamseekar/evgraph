@@ -4,6 +4,7 @@ from evgraph_rules.model_version_has_training_provenance import (
     ModelVersionHasTrainingProvenanceRule,
 )
 from evgraph_rules.release_changes import ChangeHasPullRequestRule
+from evgraph_rules.release_checks import ChecksPassedBeforeMergeRule, ReleaseChecksPassedRule
 from evgraph_rules.release_history import ReleaseHistoryContinuousRule
 from evgraph_rules.release_reviews import ApprovalCoversMergedCodeRule, ChangeReviewedBySecondPersonRule
 
@@ -12,7 +13,9 @@ __all__ = [
     "ApprovalPrecedesDeploymentRule",
     "ChangeHasPullRequestRule",
     "ChangeReviewedBySecondPersonRule",
+    "ChecksPassedBeforeMergeRule",
     "DatasetManifestCompleteRule",
     "ModelVersionHasTrainingProvenanceRule",
+    "ReleaseChecksPassedRule",
     "ReleaseHistoryContinuousRule",
 ]

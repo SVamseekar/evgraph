@@ -266,6 +266,7 @@ class CheckInfo:
     group: str  # the check suite id, or "status" for older commit statuses
     name: str
     conclusion: str | None
+    started_at: datetime | None  # tells a re-run from a second job with the same name
     completed_at: datetime | None
 
 
@@ -424,6 +425,7 @@ def _status_check(data: dict) -> CheckInfo:
         group="status",
         name=data["context"],
         conclusion=conclusion,
+        started_at=None,
         completed_at=None if conclusion is None else parse_github_time(data["created_at"]),
     )
 
@@ -444,6 +446,7 @@ def _checks(client: Any, repo: str, sha: str) -> tuple[CheckInfo, ...]:
             group=str(run["check_suite"]["id"]),
             name=run["name"],
             conclusion=run["conclusion"],
+            started_at=None if run["started_at"] is None else parse_github_time(run["started_at"]),
             completed_at=None if run["completed_at"] is None else parse_github_time(run["completed_at"]),
         )
         for run in runs

@@ -39,8 +39,14 @@ def review(reviewer="bob", state="APPROVED", at=BEFORE_MERGE, *, on="head", can_
     }
 
 
-def check(name="test", conclusion="success", at=BEFORE_MERGE, *, group="1") -> dict:
-    return {"group": group, "name": name, "conclusion": conclusion, "completed_at": at}
+def check(name="test", conclusion="success", at=BEFORE_MERGE, *, group="1", started=None) -> dict:
+    return {
+        "group": group,
+        "name": name,
+        "conclusion": conclusion,
+        "started_at": started or at,
+        "completed_at": at,
+    }
 
 
 def pull(number=7, *, reviews=(), checks=(), commits=1, **attributes) -> dict:

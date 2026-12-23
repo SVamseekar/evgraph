@@ -113,11 +113,12 @@ def association(number, merged=MERGED, repo="o/r") -> dict:
     return {"number": number, "mergedAt": merged, "baseRepository": {"nameWithOwner": repo}}
 
 
-def check_run(number, name="test", conclusion="success", at="2026-01-04T00:00:00Z", *, suite=1) -> dict:
+def check_run(number, name="test", conclusion="success", at="2026-01-04T00:00:00Z", *, suite=1, started=None) -> dict:
     return {
         "id": number,
         "name": name,
         "conclusion": conclusion,
+        "started_at": started or at,
         "completed_at": at,
         "check_suite": {"id": suite},
     }

@@ -21,7 +21,7 @@ def edges(graph):
 
 def small_release():
     routes = range_routes([commit("a"), commit("d", "direct change")])
-    add_pull(routes, 7, ["a"], reviews=[review(1)], runs=[check_run(11)])
+    add_pull(routes, 7, ["a"], reviews=[review(1)], runs=[check_run(11, started="2026-01-03T00:00:00Z")])
     add_checks(routes, "new", [check_run(12, "publish")])
     return routes
 
@@ -86,6 +86,7 @@ def test_node_attributes():
         "group": "1",
         "name": "test",
         "conclusion": "success",
+        "started_at": "2026-01-03T00:00:00Z",
         "completed_at": "2026-01-04T00:00:00Z",
     }
 
@@ -125,6 +126,9 @@ def test_clean_text():
     [
         ("by <Jo.Doe+x@mail.example.com>", "by <[email removed]>"),
         ("hidden a\x00@b.co", "hidden [email removed]"),
+        ("a@b.com/c@d.com or a@b.com|c@d.com&e@f.com", "[email removed] or [email removed]"),
+        ("https://user:key@example.com/x", "https://user:[email removed]"),
+        ("@scope/pkg@1.2.3 and @team.name", "@scope/pkg@1.2.3 and @team.name"),
         ("jürgen@bücher.de", "[email removed]"),
         ("bump actions/checkout@v4.1.0", "bump actions/checkout@v4.1.0"),
         ("bump api@1.4.0 by @alice", "bump api@1.4.0 by @alice"),

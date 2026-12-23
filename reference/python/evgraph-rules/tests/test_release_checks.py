@@ -1,0 +1,130 @@
+import pytest
+
+from evgraph_core import Outcome
+from evgraph_rules import ChecksPassedBeforeMergeRule, ReleaseChecksPassedRule
+from evgraph_rules._release_graph import parse_time
+from evgraph_rules.release_checks import judge_checks
+from release_graphs import AFTER_MERGE, AFTER_RELEASE, BEFORE_MERGE, MERGED, check, node, pull, release_graph
+
+MET = Outcome.EXPECTATION_MET
+NOT_MET = Outcome.EXPECTATION_NOT_MET
+INCONCLUSIVE = Outcome.INCONCLUSIVE
+EARLIER = "2026-01-03T00:00:00Z"
+
+
+def judge(*checks):
+    nodes = [node(f"check_{i}", "Check", attributes) for i, attributes in enumerate(checks)]
+    return judge_checks(nodes, parse_time(MERGED))
+
+
+def test_all_passed_met():
+    assert judge(*(check(name) for name in "abcd")) == (MET, "4 passed")
+
+
+@pytest.mark.parametrize(
+    "conclusion", ["failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"]
+)
+def test_failure_not_met(conclusion):
+    outcome, summary = judge(check("a"), check("lint", conclusion))
+    assert outcome is NOT_MET
+    assert summary == f"1 did not pass: lint ({conclusion}); 1 passed"
+
+
+def test_rerun_after_cutoff_does_not_hide_failure():
+    outcome, summary = judge(check("a", "failure"), check("a", "success", AFTER_MERGE))
+    assert outcome is NOT_MET
+    assert "1 finished later and was not counted" in summary
+
+
+def test_rerun_before_cutoff_replaces_failure():
+    assert judge(check("a", "failure", EARLIER), check("a")) == (MET, "1 passed")
+    assert judge(check("a"), check("a", "failure", EARLIER)) == (MET, "1 passed")
+
+
+def test_later_failure_replaces_a_pass():
+    assert judge(check("a", "success", EARLIER), check("a", "failure"))[0] is NOT_MET
+
+
+def test_same_name_in_two_groups_are_two_checks():
+    outcome, summary = judge(check("a", "failure", EARLIER, group="1"), check("a", group="2"))
+    assert outcome is NOT_MET
+    assert summary.endswith("1 passed")
+
+
+def test_parallel_jobs_with_one_name_are_two_checks():
+    """Matrix jobs can share a name. The one that finished last must not hide the other."""
+    failed = check("a", "failure", "2026-01-04T00:05:00Z", started="2026-01-04T00:00:00Z")
+    passed = check("a", "success", "2026-01-04T00:09:00Z", started="2026-01-04T00:00:00Z")
+    assert judge(failed, passed) == (NOT_MET, "1 did not pass: a (failure); 1 passed")
+    rerun = check("a", "success", "2026-01-04T00:20:00Z", started="2026-01-04T00:15:00Z")
+    assert judge(failed, passed, rerun) == (MET, "2 passed")
+
+
+def test_late_check_never_changes_result():
+    assert judge(check("a"), check("b", "failure", AFTER_MERGE)) == (
+        MET,
+        "1 passed, 1 finished later and was not counted",
+    )
+    late = [check(name, "success", AFTER_MERGE) for name in "bc"]
+    assert judge(check("a"), *late)[1] == "1 passed, 2 finished later and were not counted"
+    assert judge(*late)[0] is INCONCLUSIVE
+
+
+def test_check_that_finished_at_the_cutoff_counts():
+    assert judge(check("a", "failure", MERGED))[0] is NOT_MET
+
+
+def test_unfinished_check_is_stated():
+    assert judge(check("a"), check("b", None, None)) == (MET, "1 passed, 1 not finished")
+
+
+def test_failure_without_a_finish_time_inconclusive():
+    outcome, summary = judge(check("a"), check("b", "failure", None))
+    assert outcome is INCONCLUSIVE
+    assert "b (failure)" in summary
+
+
+def test_skipped_and_neutral_counted_separately():
+    assert judge(check("a"), check("b"), check("c"), check("d", "skipped")) == (MET, "3 passed, 1 skipped")
+    assert judge(check("a"), check("b", "neutral")) == (MET, "1 passed, 1 neutral")
+
+
+def test_only_skipped_or_none_inconclusive():
+    assert judge(check("a", "skipped")) == (INCONCLUSIVE, "1 skipped")
+    assert judge()[0] is INCONCLUSIVE
+
+
+def test_merge_rule_judges_each_pull_request_at_its_merge():
+    graph = release_graph([pull(7, checks=[check()]), pull(8, checks=[check("lint", "failure")]), pull(9)])
+    findings = ChecksPassedBeforeMergeRule().evaluate(graph)
+    assert [f.outcome for f in findings] == [MET, NOT_MET, INCONCLUSIVE]
+    assert findings[0].statement == (
+        "Pull request #7: every check that finished before merge had passed by then (1 passed)"
+    )
+    assert "lint (failure)" in findings[1].statement
+    assert len(findings[0].cited_node_ids) == 2
+
+
+def test_no_recorded_check_is_not_called_no_check():
+    """GitHub removes old check records, so their absence does not prove that nothing ran."""
+    finding = ChecksPassedBeforeMergeRule().evaluate(release_graph([pull()]))[0]
+    assert "GitHub shows no" in finding.statement
+    assert "removes old check records" in finding.statement
+
+
+def test_release_rule_uses_publish_time():
+    def result(*checks):
+        return ReleaseChecksPassedRule().evaluate(release_graph(release_checks=checks))[0]
+
+    assert result(check("a", "success", AFTER_MERGE)).outcome is MET
+    assert result(check("a"), check("b", "failure", AFTER_MERGE)).outcome is NOT_MET
+    late = result(check("a", at=BEFORE_MERGE), check("b", "failure", AFTER_RELEASE))
+    assert late.outcome is MET
+    assert late.statement.startswith("v1.1.0: every check that finished before release")
+
+
+def test_check_rules_silent_without_a_release():
+    graph = release_graph()
+    empty = type(graph)(graph_id="g", created_at=graph.created_at, nodes=(), edges=())
+    assert ChecksPassedBeforeMergeRule().evaluate(empty) == []
+    assert ReleaseChecksPassedRule().evaluate(empty) == []

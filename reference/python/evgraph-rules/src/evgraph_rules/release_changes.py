@@ -30,7 +30,7 @@ class ChangeHasPullRequestRule:
                 finding(
                     self.id,
                     Outcome.EXPECTATION_NOT_MET,
-                    f"{name}: GitHub links it to no pull request merged before the release",
+                    f"{name}: no pull request linked by GitHub and merged before the release",
                     [commit],
                 )
             )

@@ -64,9 +64,11 @@ ASSUMPTIONS = [
     ),
 ]
 
+# A word is what stands between spaces, brackets, quotes and separators. A word holding an address is
+# removed whole, so addresses joined by other signs cannot survive.
+_WORD = re.compile(r"[^\s<>()\[\]:;,\"']+")
 # The last label starts with a letter, so package versions such as api@1.4.0 are kept.
-# The lookbehind starts a match only at the start of a word, which keeps long lines fast.
-_EMAIL = re.compile(r"(?<![^\s@<>()\[\]:;,\"'])[^\s@<>()\[\]:;,\"']+@(?:[\w-]+\.)+[^\W\d_][\w-]+")
+_ADDRESS = re.compile(r"[^@]@(?:[\w-]+\.)+[^\W\d_][\w-]+")
 # Control, invisible formatting (which can reorder text on screen), surrogates, line and paragraph separators.
 _UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 
@@ -87,7 +89,8 @@ def _visible(value: str) -> str:
 def clean_text(value: str) -> str:
     """The first line of a text from GitHub, without control characters or email addresses."""
     lines = value.lstrip().splitlines()
-    return _EMAIL.sub("[email removed]", _visible(lines[0]) if lines else "")
+    line = _visible(lines[0]) if lines else ""
+    return _WORD.sub(lambda word: "[email removed]" if _ADDRESS.search(word[0]) else word[0], line)
 
 
 def _iso(moment: datetime | None) -> str | None:
@@ -222,6 +225,7 @@ class _Builder:
                 "group": check.group,
                 "name": clean_text(check.name),
                 "conclusion": check.conclusion,
+                "started_at": _iso(check.started_at),
                 "completed_at": _iso(check.completed_at),
             }
             self._edge(owner_id, "CHECKED_BY", self._node(f"check_{check.id}", "Check", page, attributes))

@@ -9,8 +9,10 @@ from evgraph_rules import (
     ApprovalPrecedesDeploymentRule,
     ChangeHasPullRequestRule,
     ChangeReviewedBySecondPersonRule,
+    ChecksPassedBeforeMergeRule,
     DatasetManifestCompleteRule,
     ModelVersionHasTrainingProvenanceRule,
+    ReleaseChecksPassedRule,
     ReleaseHistoryContinuousRule,
 )
 from release_graphs import pull, release_graph, review
@@ -57,6 +59,8 @@ def test_every_release_rule_produces_the_same_ids_twice():
         ChangeHasPullRequestRule(),
         ChangeReviewedBySecondPersonRule(),
         ApprovalCoversMergedCodeRule(),
+        ChecksPassedBeforeMergeRule(),
+        ReleaseChecksPassedRule(),
     ):
         first = rule.evaluate(graph)
         assert first, rule.id

@@ -42,7 +42,7 @@ def test_report_to_dict_matches_serialization_versions():
     )
     d = report.to_dict()
     assert d["graph"]["egs_version"] == "0.1"
-    assert d["findings"][0]["res_version"] == "0.1"
+    assert d["findings"][0]["res_version"] == "0.2"
 
 
 def test_scan_refuses_to_run_without_any_rule(monkeypatch):

@@ -15,6 +15,15 @@ class Outcome(Enum):
     INCONCLUSIVE = "INCONCLUSIVE"
 
 
+class Reason(Enum):
+    """Why a finding could not rest on the evidence it looked for."""
+
+    NOT_THERE = "NOT_THERE"
+    NOT_ALLOWED_TO_LOOK = "NOT_ALLOWED_TO_LOOK"
+    DID_NOT_LOOK = "DID_NOT_LOOK"
+    MAY_BE_DELETED = "MAY_BE_DELETED"
+
+
 @dataclass(frozen=True)
 class Finding:
     """RES §4.1.
@@ -30,6 +39,7 @@ class Finding:
     statement: str
     cited_node_ids: tuple[str, ...]
     trace: tuple[EvidenceEdge, ...] = field(default_factory=tuple)
+    reason: Reason | None = None
 
     def __post_init__(self) -> None:
         if not self.cited_node_ids:

@@ -15,6 +15,10 @@ class Rule(Protocol):
     the input graph, no shared-state side effects), evidentiary closure (every
     Finding.cited_node_ids entry must be a node id present in the input graph),
     order independence, and reproducibility.
+
+    A rule MAY also set `evidence_strength` to an `EvidenceStrength`, saying how the
+    evidence it reads is known. It is not a protocol member, so rules without it stay
+    valid; read it with `rule_strength`.
     """
 
     id: str

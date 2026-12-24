@@ -7,7 +7,7 @@ from evgraph_core.finding import Finding
 from evgraph_core.graph import AdapterInvocation, EvidenceEdge, EvidenceGraph, EvidenceNode
 
 EGS_VERSION = "0.1"
-RES_VERSION = "0.1"
+RES_VERSION = "0.2"
 
 
 def _iso(dt: datetime) -> str:
@@ -55,7 +55,7 @@ def graph_to_dict(graph: EvidenceGraph) -> dict[str, Any]:
 
 def finding_to_dict(finding: Finding) -> dict[str, Any]:
     """RES §6 canonical JSON serialization."""
-    return {
+    data: dict[str, Any] = {
         "res_version": RES_VERSION,
         "id": finding.id,
         "rule_id": finding.rule_id,
@@ -65,3 +65,6 @@ def finding_to_dict(finding: Finding) -> dict[str, Any]:
         "cited_node_ids": list(finding.cited_node_ids),
         "trace": [edge_to_dict(e) for e in finding.trace],
     }
+    if finding.reason is not None:
+        data["reason"] = finding.reason.value
+    return data

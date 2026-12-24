@@ -68,6 +68,10 @@ def test_link_can_lower_the_strength():
     assert (result.strength, result.results[0].strength) == (X, X)
 
 
+def test_link_cannot_raise_the_strength():
+    assert grouped(link("a", strength=R), found("a", MET), strengths={"a": F}).results[0].strength is F
+
+
 def test_related_rule_never_counts():
     result = grouped(
         link("a"),

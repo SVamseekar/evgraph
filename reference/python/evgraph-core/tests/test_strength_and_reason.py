@@ -65,10 +65,9 @@ def test_wrong_strength_names_the_rule(strength):
 
 
 def test_weakest():
-    assert (
-        weakest(EvidenceStrength.RECORDED_BY_PLATFORM, EvidenceStrength.FOUND_ONLY)
-        is EvidenceStrength.FOUND_ONLY
-    )
+    strong, weak = EvidenceStrength.RECORDED_BY_PLATFORM, EvidenceStrength.FOUND_ONLY
+    assert weakest(strong, weak) is weak
+    assert weakest(weak, strong) is weak
 
 
 def test_weakest_needs_a_strength():

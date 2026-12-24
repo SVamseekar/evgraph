@@ -26,9 +26,53 @@ PACKAGES = Path(__file__).resolve().parents[2]
 ENGINE = ("evgraph-core", "evgraph-rules", "evgraph", "evgraph-cli")
 
 
-def ids_under(question_id):
-    tasks = [task for task in PACK.tasks if task.question_id == question_id]
-    return [task.id for task in sorted(tasks, key=lambda task: task.position)]
+# The agreed mapping: the strongest evidence a repository can show for each task, the question it is
+# shown under, and its place there. Written by hand from the mapping, never from the pack. A task that
+# cannot be seen in a repository has none of the three.
+MAPPING = {
+    "PO.1.1": (None, None, None),
+    "PO.1.2": (F, "decisions-written-down", 2),
+    "PO.1.3": (None, None, None),
+    "PO.2.1": (R, "who-changed-the-code", 4),
+    "PO.2.2": (None, None, None),
+    "PO.2.3": (None, None, None),
+    "PO.3.1": (R, "scanned-and-tested", 4),
+    "PO.3.2": (R, "how-it-was-built", 2),
+    "PO.3.3": (R, "scanned-and-tested", 1),
+    "PO.4.1": (R, "scanned-and-tested", 5),
+    "PO.4.2": (R, "scanned-and-tested", 6),
+    "PO.5.1": (R, "how-it-was-built", 3),
+    "PO.5.2": (None, None, None),
+    "PS.1.1": (R, "who-changed-the-code", 1),
+    "PS.2.1": (R, "users-can-check", 1),
+    "PS.3.1": (R, "users-can-check", 2),
+    "PS.3.2": (R, "users-can-check", 3),
+    "PW.1.1": (F, "decisions-written-down", 3),
+    "PW.1.2": (X, "decisions-written-down", 4),
+    "PW.1.3": (None, None, None),
+    "PW.2.1": (R, "decisions-written-down", 1),
+    "PW.4.1": (R, "how-it-was-built", 1),
+    "PW.4.2": (None, None, None),
+    "PW.4.4": (R, "scanned-and-tested", 2),
+    "PW.5.1": (X, "scanned-and-tested", 8),
+    "PW.6.1": (F, "how-it-was-built", 4),
+    "PW.6.2": (F, "how-it-was-built", 5),
+    "PW.7.1": (R, "who-changed-the-code", 3),
+    "PW.7.2": (R, "who-changed-the-code", 2),
+    "PW.8.1": (R, "scanned-and-tested", 7),
+    "PW.8.2": (R, "scanned-and-tested", 3),
+    "PW.9.1": (None, None, None),
+    "PW.9.2": (F, "decisions-written-down", 5),
+    "RV.1.1": (R, "vulnerability-found", 2),
+    "RV.1.2": (R, "vulnerability-found", 3),
+    "RV.1.3": (X, "vulnerability-found", 1),
+    "RV.2.1": (X, "vulnerability-found", 4),
+    "RV.2.2": (R, "vulnerability-found", 5),
+    "RV.3.1": (None, None, None),
+    "RV.3.2": (None, None, None),
+    "RV.3.3": (None, None, None),
+    "RV.3.4": (None, None, None),
+}
 
 
 def controls(holder):
@@ -51,29 +95,9 @@ def test_statements_are_nists_own_words():
     assert len(PACK.tasks) == 42
 
 
-def test_strengths_match_the_agreed_mapping():
-    assert Counter(t.strongest for t in PACK.tasks) == {R: 21, X: 4, F: 5, None: 12}
-
-
-def test_unseen_tasks():
-    assert {t.id for t in PACK.tasks if t.strongest is None} == {
-        "PO.1.1",
-        "PO.1.3",
-        "PO.2.2",
-        "PO.2.3",
-        "PO.5.2",
-        "PW.1.3",
-        "PW.4.2",
-        "PW.9.1",
-        "RV.3.1",
-        "RV.3.2",
-        "RV.3.3",
-        "RV.3.4",
-    }
-
-
-def test_order_under_the_first_question():
-    assert ids_under("who-changed-the-code") == ["PS.1.1", "PW.7.2", "PW.7.1", "PO.2.1"]
+def test_tasks_match_the_agreed_mapping():
+    assert {t.id: (t.strongest, t.question_id, t.position) for t in PACK.tasks} == MAPPING
+    assert Counter(strongest for strongest, _, _ in MAPPING.values()) == {R: 21, X: 4, F: 5, None: 12}
 
 
 def test_only_the_review_task_has_linked_rules():
@@ -143,5 +167,7 @@ def test_engine_names_no_framework():
         if path.is_file() and path.suffix != ".pyc" and ".egg-info" not in str(path)
     ]
     assert {path.relative_to(PACKAGES).parts[0] for path in files} == set(ENGINE)
-    named = re.compile(r"\b(ssdf|nist)\b", re.IGNORECASE)
+    named = re.compile(r"(?<![a-z])(ssdf|nist)(?![a-z])", re.IGNORECASE)
+    assert named.search("import evgraph_ssdf") and named.search("NIST SP 800-218")
+    assert not named.search("deterministic")
     assert [str(path) for path in files if named.search(path.read_text(encoding="utf-8"))] == []

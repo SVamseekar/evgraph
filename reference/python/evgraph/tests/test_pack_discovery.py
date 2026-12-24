@@ -73,6 +73,46 @@ def test_broken_file_of_another_framework_does_not_matter_when_one_is_named():
     assert choose_pack("demo", [*files("1.0"), ("q/x.json", b"{")]).framework == "demo"
 
 
+def broken(change):
+    """A 2.0 pack of demo with a header that cannot be read, although its framework can."""
+    content = catalog(task("D.1"), version="2.0")
+    change(content["catalog"]["metadata"]["props"])
+    return ("q/broken.json", raw(content))
+
+
+def drop_version(props):
+    props[:] = [entry for entry in props if entry["name"] != "framework-version"]
+
+
+def add_unknown(props):
+    props.append(prop("frame-work", "x"))
+
+
+def unmark_framework(props):
+    del props[1]["ns"]
+
+
+@pytest.mark.parametrize("change", [drop_version, add_unknown, unmark_framework])
+def test_broken_file_of_the_named_framework_is_an_error(change):
+    for name in ("demo", "DEMO"):
+        with pytest.raises(PackError, match="the pack q/broken.json is broken"):
+            choose_pack(name, [*files("1.0"), broken(change)])
+
+
+def test_asked_version_is_used_beside_a_broken_file_of_the_framework():
+    assert choose_pack("demo@1.0", [broken(drop_version), *files("1.0")]).version == "1.0"
+
+
+def test_version_that_is_not_found_reports_the_broken_file_of_the_framework():
+    with pytest.raises(PackError, match="the pack q/broken.json is broken"):
+        choose_pack("demo@2.0", [*files("1.0"), broken(drop_version)])
+
+
+def test_broken_file_of_another_named_framework_does_not_matter():
+    installed = [*files("1.0", framework="other"), broken(drop_version)]
+    assert choose_pack("other", installed).framework == "other"
+
+
 def test_named_framework_and_version():
     installed = [*files("1.0", "1.1"), *files("2.0", framework="other")]
     assert choose_pack("demo", installed).version == "1.1"
@@ -83,6 +123,7 @@ def test_named_framework_and_version():
 def test_case_does_not_matter():
     assert choose_pack("DEMO@1.0", files("1.0")).version == "1.0"
     assert choose_pack("demo@1.0-RC", files("1.0-rc")).version == "1.0-rc"
+    assert choose_pack("demo@1.0-rc", files("1.0-RC")).version == "1.0-RC"
 
 
 @pytest.mark.parametrize(
@@ -92,7 +133,11 @@ def test_case_does_not_matter():
         ("demo@2", files("1.0"), 'no framework "demo@2" is installed. Installed: demo 1.0.'),
         ("demo@1", files("1.0"), 'no framework "demo@1" is installed. Installed: demo 1.0.'),
         ("x", [], 'no framework "x" is installed. Installed: none.'),
-        ("x", [("q/x.json", b"{")], 'no framework "x" is installed. Installed: none.'),
+        (
+            "x",
+            [("q/x.json", b"{"), *files("1.0"), ("r/y.json", b"[]")],
+            'no framework "x" is installed. Installed: demo 1.0. Could not be read: q/x.json, r/y.json.',
+        ),
     ],
 )
 def test_framework_that_is_not_installed(name, installed, message):

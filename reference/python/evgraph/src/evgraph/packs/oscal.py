@@ -69,6 +69,20 @@ def read_header(raw: bytes, origin: str) -> tuple[str, str, str]:
         raise _broken(origin, error) from error
 
 
+def read_framework(raw: bytes) -> str | None:
+    """The framework a file says it is for, however broken the rest of it is; None if it says none.
+
+    Only for telling whose a broken file is. A property without a namespace counts here.
+    """
+    try:
+        for prop in _entries(_metadata(_catalog(raw)), "props"):
+            if prop.get("name") == "framework" and prop.get("ns", NAMESPACE) == NAMESPACE:
+                return _text(prop.get("value"), "the value of framework")
+    except _UNREADABLE:
+        pass
+    return None
+
+
 def read_pack(raw: bytes, origin: str) -> Pack:
     try:
         catalog = _catalog(raw)

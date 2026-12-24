@@ -12,7 +12,7 @@ from importlib.metadata import EntryPoint, entry_points
 
 from evgraph.discovery import discover_rules
 from evgraph.packs.model import Pack, PackError
-from evgraph.packs.oscal import read_header, read_pack
+from evgraph.packs.oscal import read_framework, read_header, read_pack
 from evgraph_core import Rule, rule_strength
 
 PACK_GROUP = "evgraph.packs"
@@ -66,7 +66,9 @@ def choose_pack(framework: str | None, files: list[tuple[str, bytes]]) -> Pack |
         name, at, version = framework.casefold().partition("@")
         if not name or (at and not version) or "@" in version:
             raise PackError(_WRITE_IT_SO)
-    installed = _headers(files, skip_unreadable=name is not None)
+    installed, unreadable = _headers(files)
+    if name is None and unreadable:
+        raise unreadable[0][2]
 
     if name is None:
         frameworks = sorted({found for found, _, _, _ in installed})
@@ -84,8 +86,16 @@ def choose_pack(framework: str | None, files: list[tuple[str, bytes]]) -> Pack |
         for found, found_version, origin, content in installed
         if found == name and (not version or found_version.casefold() == version)
     ]
+    # A broken file of this framework may be the newest one, or the asked version.
+    for found, _, error in unreadable:
+        if found == name and not (version and matching):
+            raise error
     if not matching:
-        raise PackError(f'no framework "{framework}" is installed. Installed: {_listed(installed)}.')
+        message = f'no framework "{framework}" is installed. Installed: {_listed(installed)}.'
+        nameless = ", ".join(origin for found, origin, _ in unreadable if found is None)
+        if nameless:
+            message += f" Could not be read: {nameless}."
+        raise PackError(message)
 
     newest = max(_version_key(found_version) for found_version, _, _ in matching)
     chosen = sorted(entry for entry in matching if _version_key(entry[0]) == newest)
@@ -100,18 +110,24 @@ def _is_none(framework: str | None) -> bool:
     return framework is not None and framework.casefold() == "none"
 
 
-def _headers(files: list[tuple[str, bytes]], *, skip_unreadable: bool) -> list[tuple[str, str, str, bytes]]:
-    """Framework, version, origin and content of each file."""
+def _headers(
+    files: list[tuple[str, bytes]],
+) -> tuple[list[tuple[str, str, str, bytes]], list[tuple[str | None, str, PackError]]]:
+    """Framework, version, origin and content of each readable file.
+
+    For each other file: the framework it says it is for, if any, its origin and what is wrong with it.
+    """
     headers = []
+    unreadable = []
     for origin, content in files:
         try:
             framework, version, _ = read_header(content, origin)
-        except PackError:
-            if skip_unreadable:
-                continue
-            raise
-        headers.append((framework, version, origin, content))
-    return headers
+        except PackError as error:
+            named = read_framework(content)
+            unreadable.append((None if named is None else named.casefold(), origin, error))
+        else:
+            headers.append((framework, version, origin, content))
+    return headers, unreadable
 
 
 def _version_key(version: str) -> tuple[tuple[int, int, str], ...]:

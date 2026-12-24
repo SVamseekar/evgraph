@@ -61,8 +61,9 @@ OSCAL_VERSION = "1.1.2"
 
 # OSCAL prop `ns` (namespace) for Evgraph's own non-standard property
 # extensions, so a consumer can distinguish them from OSCAL's own vocabulary.
-_EVGRAPH_PROP_NAMESPACE = "https://github.com/SVamseekar/evgraph/ns/oscal"
-_UUID_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, _EVGRAPH_PROP_NAMESPACE)
+# Framework packs use the same one.
+NAMESPACE = "https://github.com/SVamseekar/evgraph/ns/oscal"
+_UUID_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, NAMESPACE)
 
 # OSCAL observation.method is a closed enum: EXAMINE, INTERVIEW, TEST, UNKNOWN.
 # Every Evgraph finding is produced by automated Rule evaluation over a graph,
@@ -89,7 +90,7 @@ def _iso(dt: datetime) -> str:
 
 
 def _prop(name: str, value: str) -> dict[str, str]:
-    return {"name": name, "ns": _EVGRAPH_PROP_NAMESPACE, "value": value}
+    return {"name": name, "ns": NAMESPACE, "value": value}
 
 
 def _node_to_resource(node: EvidenceNode, resource_uuid: str) -> dict[str, Any]:

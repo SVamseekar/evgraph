@@ -199,12 +199,49 @@ With `evgraph-ssdf` installed, `evgraph release` reports by the tasks of
 for secure software development:
 
 ```bash
-evgraph release v1.2.0 --repo OWNER/REPO
+evgraph release v0.2.0 --repo SVamseekar/evgraph
 ```
 
-<!-- output -->
+```text
+SVamseekar/evgraph  v0.2.0  published 2026-12-23
+Compared with v0.1.3
+NIST SSDF 1.1. The mapping was not reviewed by an expert.
 
-Each task shows the strongest evidence that was found, which changes it covers
+Who changed the code, and did someone else look?
+  Not visible from here:
+  PW.7.2  No second person who can push approved any of 3 changes before merge: #10, #11, #12.
+          Evgraph did not look for a code analysis tool.
+          Reason: not there; did not look.
+  PS.1.1, PW.7.1, PO.2.1  Did not look: evgraph does not check this yet.
+
+Was it scanned and tested for security?
+  Not visible from here:
+  PO.3.3, PW.4.4, PW.8.2, PO.3.1, PO.4.1, PO.4.2, PW.8.1, PW.5.1  Did not look: evgraph does not
+    check this yet.
+
+Can users check what they download?
+  Not visible from here:
+  PS.2.1, PS.3.1, PS.3.2  Did not look: evgraph does not check this yet.
+
+How was it built, and from what?
+  Not visible from here:
+  PW.4.1, PO.3.2, PO.5.1, PW.6.1, PW.6.2  Did not look: evgraph does not check this yet.
+
+What happens when someone finds a vulnerability?
+  Not visible from here:
+  RV.1.3, RV.1.1, RV.1.2, RV.2.1, RV.2.2  Did not look: evgraph does not check this yet.
+
+Are the security decisions written down?
+  Not visible from here:
+  PW.2.1, PO.1.2, PW.1.1, PW.1.2, PW.9.2  Did not look: evgraph does not check this yet.
+
+Cannot be seen in a repository: 12 tasks
+  PO.1.1, PO.1.3, PO.2.2, PO.2.3, PO.5.2, PW.1.3, PW.4.2, PW.9.1, RV.3.1, RV.3.2, RV.3.3, RV.3.4
+
+This reports what evgraph could see. It is not a compliance verdict.
+```
+
+A task with evidence shows the strongest that was found, which changes it covers
 and what it does not show. "Recorded by GitHub" means that GitHub itself recorded
 it, "Found and cross-checked" that something was found and an independent record
 agrees with it, and "Found only" that nothing else confirms it. A task without

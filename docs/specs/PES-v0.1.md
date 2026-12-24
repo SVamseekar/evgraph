@@ -132,9 +132,11 @@ Packs are registered under the entry_point group name `"evgraph.packs"`. An entr
 
 - Case does not matter in what is asked for.
 - Versions are compared part by part, split at the dots. Numbers are compared as numbers, so `1.10` is newer than `1.9`. At the same place a number is above text, so `1.1` is newer than `1.draft`.
-- The same framework and version installed twice is an error that names both files.
+- When the version that would be chosen is installed twice, that is an error that names both files. Two copies of a version that is not chosen are not an error.
 - Only the chosen file is read in full. Of the others, evgraph reads the metadata, and *broken* below means that this fails.
-- When a framework is named, a broken file **of that framework** is an error, because it could be the newest version. The exception is `NAME@VERSION` when that version was found in a readable file. A broken file of another framework is not an error. When no framework is named, any broken file is an error.
+- When a framework is named, a broken file **of that framework** is an error, because it could be the newest version. The exception is `NAME@VERSION` when that version was found in a readable file. A broken file of another framework is not an error.
+- When a framework is named, a broken file that does not say which framework it is for is not an error if the named framework is found. If it is not found, the message lists the file under "Could not be read".
+- When no framework is named, any broken file is an error.
 - An entry whose package cannot be imported or read is always an error, unless `none` is asked for.
 
 #### Rules and strength
@@ -210,18 +212,18 @@ This is pack format `1`. In the tables, every property needs this namespace, exc
 
 **Mistakes.** Evgraph refuses a pack rather than guess, because a property that is ignored could make a pack claim more than its author wrote. Besides a missing or unknown value, these are errors:
 
-- One of evgraph's property names without a namespace
-- An unknown property name in evgraph's namespace
+- In the catalog's metadata, on a task or on a linked rule: a property in evgraph's namespace with a name that the table for that place does not have
+- In the same three places: a property with a name from that table and no namespace
 - A property given twice where one is expected
 - A key given twice in one JSON object
 - A question id, a task id or a position within a question given twice
 - A pack without any task
 
-Properties in any other namespace belong to somebody else and are ignored. Properties without a namespace that are not evgraph's, such as `label`, are ignored too.
+Properties in any other namespace belong to somebody else and are ignored. Properties without a namespace that are not evgraph's, such as `label`, are ignored too. So are parts with a name that is not in the tables: a misspelled `assessment-method` is not reported, and its rule is not linked.
 
 The message has the form `the pack <package>/<file> is broken: <task id>: <problem>`. The task id is left out when the problem is not in a task.
 
-**Format numbers.** Since unknown names are errors, a new property name needs a new format number. An evgraph that meets a newer number says `the pack <package>/<file> needs a newer evgraph (pack format 2, this evgraph reads 1)`.
+**Format numbers.** Since unknown property names are errors, a new property name needs a new format number. An evgraph that meets a newer number says `the pack <package>/<file> needs a newer evgraph (pack format 2, this evgraph reads 1)`.
 
 ---
 

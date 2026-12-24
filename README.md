@@ -195,7 +195,7 @@ repository itself. Email addresses are never recorded.
 > source to try it.
 
 With `evgraph-ssdf` installed, `evgraph release` reports by the tasks of
-[NIST SSDF 1.1](https://doi.org/10.6028/NIST.SP.800-218), a list of 42 practices
+[NIST SSDF 1.1](https://doi.org/10.6028/NIST.SP.800-218), a list of 42 tasks
 for secure software development:
 
 ```bash
@@ -205,7 +205,10 @@ evgraph release v1.2.0 --repo OWNER/REPO
 <!-- output -->
 
 Each task shows the strongest evidence that was found, which changes it covers
-and what it does not show. A task without evidence says why.
+and what it does not show. "Recorded by GitHub" means that GitHub itself recorded
+it, "Found and cross-checked" that something was found and an independent record
+agrees with it, and "Found only" that nothing else confirms it. A task without
+evidence says why.
 
 - **Most tasks are not checked yet.** Only PW.7.2, code review and code
   analysis, has rules so far, and evgraph does not look for code analysis tools

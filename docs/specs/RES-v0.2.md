@@ -3,7 +3,7 @@
 **Version:** 0.2 (Proposed)
 **Status:** Draft — not an industry standard. This is a proposed specification for the `evgraph` open-source Python ecosystem. It is expected to change based on findings from the reference implementation.
 
-**Changes from 0.1:** a rule may declare an evidence strength (§3.1), a rule always answers for its subject (§3.2), and a finding may carry a reason (§4.1, §4.2). A rule or finding without the two new fields stays valid. ADR-0010 and ADR-0011 in `docs/ARCHITECTURE.md` give the reasons for these changes.
+**Changes from 0.1:** a rule may declare an evidence strength (§3.1), a rule should answer whenever the graph holds its subject (§3.2), and a finding may carry a reason (§4.1, §4.2). Rules and findings that are valid under 0.1 stay valid. ADR-0010 and ADR-0011 in `docs/ARCHITECTURE.md` give the reasons for these changes.
 
 ---
 
@@ -84,7 +84,7 @@ EvidenceStrength (enum, strongest first):
     FOUND_ONLY               # something was found, and nothing else confirms it
 ```
 
-- A rule without `evidence_strength` is valid and is evaluated like any other. A framework pack cannot link to it (PES §3.4). A value that is not an `EvidenceStrength` is an error. In `evgraph-core`, `rule_strength(rule)` reads the field and returns nothing when the rule does not declare it.
+- A rule without `evidence_strength` is valid and is evaluated like any other. A framework pack cannot link to it (PES §3.4). In `evgraph-core`, `rule_strength(rule)` reads the field. It returns `None` when the rule does not declare it, and raises an error when the value is not an `EvidenceStrength`. Evgraph reads the field only when a pack links the rule, so a wrong value has no effect before that.
 - Nothing can check whether a rule declares its strength honestly, just as nothing can check `reasoning_class`.
 
 ### 3.2 Rule Invariants
@@ -95,7 +95,10 @@ A conforming `Rule` implementation MUST satisfy:
 2. **Evgraphiary closure** — every `cited_node_ids` entry in every `Finding` a rule returns must be the `id` of a node present in the input graph. A rule must not cite evidence that does not exist in the graph it was given.
 3. **Order independence** — the result of evaluating a set of independent rules must not depend on the order in which they are run.
 4. **Reproducibility** — given the same `EvidenceGraph` and the same rule implementation, `evaluate` must produce identical `Finding`s. This follows from purity but is stated separately because it is the property that makes rules testable, cacheable, and auditable: a `Finding` must be re-derivable from its cited evidence at any later time, not merely produced once.
-5. **An answer for its subject** — a rule must return at least one `Finding` whenever the graph holds the subject the rule is about, and none when it does not. The rule's author defines the subject and should document it. For the release rules it is the release being reported on, so they stay silent about a model card, and they answer for a release that has no changes at all. For `code-analysis-ran-on-release` it is the adapter's record of whether it looked for code analysis. When the subject is there and the evidence is not, the rule says so with an outcome and, where it applies, a reason (§4.2). Silence would leave a reader unable to tell "nothing found" from "nothing checked".
+
+**An answer for its subject.** A rule SHOULD return at least one `Finding` whenever the graph holds its subject, which is the kind of evidence the rule is about. When the subject is there and the evidence is not, the finding says so with an outcome and, where it applies, a reason (§4.2). Silence leaves a reader unable to tell "nothing found" from "nothing checked". A rule that stays silent remains valid. A report by framework then says that the check gave no answer.
+
+Six built-in rules are about a release: `release-history-continuous`, `change-has-pull-request`, `change-reviewed-by-second-person`, `approval-covers-merged-code`, `checks-passed-before-merge` and `release-checks-passed`. They always answer for a release, also for one without any changes, and stay silent about a graph without one, such as that of a model card. The subject of `code-analysis-ran-on-release` is the adapter's record that it did not look for code analysis. Without that record the rule is silent.
 
 ---
 
@@ -132,7 +135,7 @@ Outcome (enum):
 ```
 
 - "Expectation" belongs to the rule, not to any external legal or regulatory standard. A rule's expectation is whatever it was written to check (e.g., "approval should precede deployment"); RES makes no claim about whether that expectation is itself correct, complete, or legally required.
-- `INCONCLUSIVE` exists so that a rule facing insufficient evidence produces a `Finding` saying so, rather than either fabricating a match/deviation or silently returning nothing. A rule returns no `Finding` only when the graph does not hold its subject (§3.2.5).
+- `INCONCLUSIVE` exists so that a rule facing insufficient evidence produces a `Finding` saying so, rather than either fabricating a match/deviation or silently returning nothing. A rule MAY return no `Finding` at all, but it SHOULD do so only when the graph does not hold its subject (§3.2).
 
 ```
 Reason (enum):

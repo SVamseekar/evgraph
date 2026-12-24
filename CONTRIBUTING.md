@@ -47,11 +47,15 @@ cd reference/python/evgraph-cli && pytest -q
 cd reference/python/evgraph-ssdf && pytest -q
 ```
 
-Or from the repository root after editable installs:
+Or from the repository root after editable installs, one package at a time. The
+test setup of one package affects the others when they share a run:
 
 ```bash
-pytest reference/python/evgraph-core reference/python/evgraph-rules \
-       reference/python/evgraph reference/python/evgraph-cli -q
+pytest reference/python/evgraph-core -q
+pytest reference/python/evgraph-rules -q
+pytest reference/python/evgraph -q
+pytest reference/python/evgraph-cli -q
+pytest reference/python/evgraph-ssdf -q
 ```
 
 ## Project layout and dependency rule

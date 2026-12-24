@@ -36,7 +36,8 @@ One tag publishes five PyPI projects. Versions must be identical.
 | `evgraph-ssdf` (not uploaded yet) | `pip install evgraph-ssdf` | `reference/python/evgraph-ssdf` |
 
 `evgraph` depends on `evgraph-core` and `evgraph-rules`. `evgraph-cli` depends
-on `evgraph`, and `evgraph-ssdf` on `evgraph-cli`. Users of the Python API normally only need `pip install evgraph`.
+on `evgraph`, and `evgraph-ssdf` on `evgraph-cli`. Users of the Python API
+normally only need `pip install evgraph`.
 
 Each package's `README.md` is the long description shown on PyPI. Keep those
 files self-contained and use **absolute** GitHub URLs for documentation links
@@ -58,8 +59,9 @@ feature patch deliberately. Stay on `0.x` until you are ready to freeze the
 public API as `1.0.0`.
 
 Set `version = "X.Y.Z"` in **all five** `pyproject.toml` files in the same
-commit, and in the `==X.Y.Z` pins between the packages. The publish workflow runs `scripts/check_release_version.py` and
-refuses to upload if the Git tag (without the leading `v`) does not match.
+commit, and in the `==X.Y.Z` pins between the packages. The publish workflow runs
+`scripts/check_release_version.py` and refuses to upload if the Git tag (without
+the leading `v`) does not match.
 
 ## One-time setup (Trusted Publishing)
 
@@ -203,7 +205,8 @@ order. A bare `pip install dist/evgraph/*.whl` will pull `evgraph-core` /
 2. Configure TestPyPI trusted / pending publishers (section above).
 3. GitHub → **Actions** → **Publish** → **Run workflow**.
 4. If using pending publishers, wave 1 may leave `evgraph-cli` and
-   `evgraph-ssdf` failing until you register them and re-run (`fail-fast: false`, `skip-existing: true`).
+   `evgraph-ssdf` failing until you register them and re-run
+   (`fail-fast: false`, `skip-existing: true`).
 5. Confirm the TestPyPI project pages.
 
 The workflow tests, builds, and uploads to TestPyPI. It does **not**

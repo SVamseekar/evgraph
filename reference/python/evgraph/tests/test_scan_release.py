@@ -5,8 +5,10 @@ import pytest
 
 from evgraph import scan_release
 from evgraph.adapters._github_client import GitHubError, repo_from_git_remote
+from evgraph.packs import PackError, read_pack
 from evgraph_core import AdapterError
 from github_fakes import FakeClient, add_pull, check_run, commit, range_routes, review
+from pack_files import catalog, raw, rule, task
 
 
 # `evgraph.scan` is also the name of a function, so the module is looked up by its path.
@@ -92,3 +94,49 @@ def test_missing_token_is_an_adapter_error(monkeypatch):
     monkeypatch.setattr(scan_module, "find_token", none)
     with pytest.raises(AdapterError, match="no GitHub token"):
         scan_release(repo="o/r")
+
+
+def install(monkeypatch, *contents):
+    files = [(f"demo/{number}.json", raw(content)) for number, content in enumerate(contents)]
+    monkeypatch.setattr("evgraph.packs.discovery.installed_files", lambda: files)
+
+
+def lookups(report):
+    return {node.attributes["place"] for node in report.graph.nodes if node.type == "Lookup"}
+
+
+DEMO = catalog(task("D.1", rule("change-reviewed-by-second-person")))
+BROKEN = catalog(task("D.1", rule("no-such-rule")))
+
+
+def test_broken_pack_stops_before_github_is_asked(fake_github, monkeypatch):
+    install(monkeypatch, BROKEN)
+    for framework in (None, "demo", read_pack(raw(BROKEN), "demo/demo.json")):
+        with pytest.raises(PackError, match="no-such-rule"):
+            scan_release(repo="o/r", token="t", framework=framework)
+    assert fake_github.requests == []
+
+
+@pytest.mark.parametrize("none", ["none", "None"])
+def test_framework_none_gives_the_plain_report(fake_github, monkeypatch, none):
+    install(monkeypatch, DEMO)
+    report = scan_release(repo="o/r", token="t", framework=none)
+    assert report.framework is None
+    assert "code-analysis" not in lookups(report)
+    assert "It is not a compliance verdict." in report.to_text()
+    assert report.to_dict()
+
+
+@pytest.mark.parametrize("framework", [None, "demo", "demo@1.0", read_pack(raw(DEMO), "demo/demo.json")])
+def test_chosen_framework_gives_the_framework_report(fake_github, monkeypatch, framework):
+    install(monkeypatch, DEMO)
+    report = scan_release(repo="o/r", token="t", framework=framework)
+    assert report.framework.pack.framework == "demo"
+    assert "code-analysis" in lookups(report)
+    assert "Demo Rules 1.0. The mapping was not reviewed by an expert." in report.to_text()
+
+
+def test_without_an_installed_pack_the_report_is_plain(fake_github):
+    report = scan_release(repo="o/r", token="t")
+    assert report.framework is None
+    assert "code-analysis" not in lookups(report)

@@ -68,6 +68,8 @@ Every conforming reporter accepts exactly two logical inputs:
 
 RPS does not standardize the output type. The reference implementation demonstrates two: a `dict` (JSON, SARIF — useful for further programmatic processing) and a `str` (Markdown, and JSON/SARIF's own string-serialization convenience wrappers).
 
+A reporter may also take the findings already grouped by the requirements of a framework (PES §3.4), as the reference framework text reporter does. It adds no meaning to that grouping: it shows the strengths, reasons and limits that the grouping holds, and gives no verdict on a requirement.
+
 ### 3.2 Behavioral Requirements
 
 A conforming reporter MUST:
@@ -93,7 +95,7 @@ RPS v0.1 does not require a reporter to: render every field of `Finding`, produc
 
 An implementation conforms to RPS v0.1 only if it:
 
-1. Accepts `(EvidenceGraph, list[Finding])` as its two logical inputs (§3.1).
+1. Accepts `(EvidenceGraph, list[Finding])` as its two logical inputs, or the same findings already grouped by a framework (§3.1).
 2. Does not infer meaning from `findings` list order (§3.2.1).
 3. Does not mutate `graph` or `findings` (§3.2.2).
 4. Does not introduce governance semantics (severity, risk, compliance judgment) absent from the `Finding`s it renders (§3.2.3).
@@ -118,5 +120,5 @@ See §1.2's table — this document's own grounding is the illustrative example.
 
 - `docs/ARCHITECTURE.md` — ADR-0002 (Type A vs. Type B specification timing), which RPS's extraction directly follows.
 - `docs/ROADMAP.md` — Stage 3 defines what RPS is scoped to extract from.
-- `docs/specs/RES-v0.1.md` — `Finding`/`Outcome`/`EvidenceLevel`, the structures every reporter renders.
+- `docs/specs/RES-v0.2.md` — `Finding`/`Outcome`/`EvidenceLevel`, the structures every reporter renders.
 - `reference/python/evgraph/src/evgraph/reporters/` — the three reporters this specification was extracted from.

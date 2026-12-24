@@ -5,6 +5,10 @@ commits were merged through, and the reviews and checks GitHub recorded for
 them. It reads GitHub only, never writes, and raises AdapterError instead of
 returning a graph built from an incomplete read.
 
+The target release is linked by LOOKED_AT to one Lookup node per place, whose
+result is "looked" or "did-not-look", so that missing evidence can name where
+it was searched for.
+
 Usernames are recorded; email addresses never are. The graph of a private
 repository contains private information.
 """
@@ -85,11 +89,15 @@ _UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 
 @dataclass(frozen=True)
 class GitHubReleaseSource:
-    """Which release to scan. `tag` defaults to the latest one, `since` to the release before it."""
+    """Which release to scan. `tag` defaults to the latest one, `since` to the release before it.
+
+    `extended` also records the places a framework report asks about.
+    """
 
     repo: str
     tag: str | None = None
     since: str | None = None
+    extended: bool = False
 
 
 def _visible(value: str) -> str:
@@ -128,12 +136,13 @@ class GitHubReleaseAdapter:
             raise AdapterError(
                 self.name, self.version, "GitHub sent an unexpected answer. Run the command again later."
             ) from exc
-        return _Builder(snapshot).build()
+        return _Builder(snapshot, source.extended).build()
 
 
 class _Builder:
-    def __init__(self, snapshot: ReleaseSnapshot) -> None:
+    def __init__(self, snapshot: ReleaseSnapshot, extended: bool) -> None:
         self.snapshot = snapshot
+        self.extended = extended
         self.observed_at = datetime.now(timezone.utc)
         self.nodes: dict[str, EvidenceNode] = {}
         self.edges: list[EvidenceEdge] = []
@@ -183,6 +192,7 @@ class _Builder:
                 self._edge(node, "REVIEWED_BY", self._node(f"review_{review.id}", "Review", page, attributes))
             self._checks(node, pull.checks, pull.head_sha)
         self._checks(target, self.snapshot.release_checks, found.release.commit_sha)
+        self._lookups(target, found.release.commit_sha)
 
         return EvidenceGraph(
             graph_id=f"scan_{self.observed_at.isoformat()}_{uuid.uuid4().hex[:6]}",
@@ -229,6 +239,15 @@ class _Builder:
 
     def _commit(self, sha: str, subject: str) -> str:
         return self._node(f"commit_{sha}", "Commit", f"commit/{sha}", {"sha": sha, "subject": clean_text(subject)})
+
+    def _lookups(self, release_id: str, sha: str) -> None:
+        results = {place: "looked" for place in ("changes", "reviews", "checks")}
+        if self.extended:
+            results["code-analysis"] = "did-not-look"
+        for place, result in results.items():
+            attributes = {"place": place, "result": result}
+            node = self._node(f"lookup_{place}", "Lookup", f"commits/{sha}", attributes)
+            self._edge(release_id, "LOOKED_AT", node)
 
     def _checks(self, owner_id: str, checks: tuple[CheckInfo, ...], sha: str) -> None:
         for check in checks:

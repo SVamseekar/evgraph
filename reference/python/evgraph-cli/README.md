@@ -22,6 +22,15 @@ and the library can never drift in behavior. A missing approval timestamp stays 
   adapter across the three linked artifacts and prints a `Report`.
 - **`evgraph scan-dataset-manifest MANIFEST`** — runs the dataset-manifest
   adapter over a CSV file and prints a `Report`.
+- **`evgraph release [TAG]`** — *not yet released.* Reports what GitHub recorded
+  about one release: changes, reviews and checks. It reads GitHub only and needs a
+  token with read access (`GH_TOKEN`, `GITHUB_TOKEN` or `gh auth login`). Its
+  default format is `text`.
+- **`--framework NAME`** (`release` only) — reports by the tasks of an installed
+  framework pack, such as `evgraph-ssdf`. `NAME@VERSION` chooses a version, and
+  `none` gives the plain report. Without the option, the installed framework is
+  used, if there is one. With several installed, you have to choose. A report by
+  framework is text only; use `--framework none` for the other formats.
 - **`--format {json,markdown,sarif,oscal}`** — selects how the report is
   rendered (default `json`); `sarif` for CI annotations, `markdown` for a
   human-readable review, `oscal` for compliance tooling.
@@ -30,6 +39,25 @@ and the library can never drift in behavior. A missing approval timestamp stays 
   findings at all (nothing was checked, so nothing can pass).
 - **`--gate --strict`** — also return exit code `1` when gate evaluation finds
   inconclusive evidence.
+- **`--ignore RULE_ID`** (`release` only, with `--gate`) — leaves a rule out of
+  the gate decision. Repeat it for more rules.
+
+For `evgraph release`, the gate counts every rule, also ones that a report by
+framework does not show. When the gate fails with a framework, up to five reasons
+are printed to stderr, each on a line that starts with `evgraph: gate: `.
+
+With a framework, `--gate --strict` fails for every release for now: evgraph does
+not look for code analysis tools yet, so `code-analysis-ran-on-release` always
+answers "could not tell". To leave that rule out, add
+`--ignore code-analysis-ran-on-release` or use `--framework none`, where the rule
+says nothing.
+
+A release without changes fails `--gate`, and a first release fails
+`--gate --strict`. If you work alone, nobody else can approve your changes, so add
+`--ignore change-reviewed-by-second-person --ignore approval-covers-merged-code`.
+Without `--strict`, the gate lets "could not tell" pass. An approval by an account
+that no longer exists is such a case, also when you ignore only
+`change-reviewed-by-second-person`.
 
 ## Exit codes
 

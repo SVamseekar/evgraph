@@ -46,6 +46,12 @@ has a bug.
   the node ids that justify it. `compute_finding_level()` is the *only*
   sanctioned way to derive `Finding.level` — rule authors never assign it
   directly, which is what keeps findings honest about their own certainty.
+- **`EvidenceStrength` / `Reason`** — *not yet released.* Two optional
+  statements. A rule may say how the evidence it reads is known
+  (`RECORDED_BY_PLATFORM`, `CROSS_CHECKED` or `FOUND_ONLY`), and a finding may say
+  why it lacks evidence (`NOT_THERE`, `NOT_ALLOWED_TO_LOOK`, `DID_NOT_LOOK` or
+  `MAY_BE_DELETED`). Strength is separate from `EvidenceLevel` and has no effect
+  on it.
 - **`Adapter` (Protocol) / `AdapterError` / `Assumption`** — the minimal
   surface an extractor declares (name, version, evidence level, extraction
   method, its assumptions) without standardizing how extraction itself is

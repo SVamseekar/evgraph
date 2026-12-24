@@ -24,6 +24,7 @@ pip install -e reference/python/evgraph-core
 pip install -e reference/python/evgraph-rules
 pip install -e reference/python/evgraph
 pip install -e reference/python/evgraph-cli
+pip install -e "reference/python/evgraph-ssdf[test]"
 pip install pytest
 ```
 
@@ -43,13 +44,18 @@ cd reference/python/evgraph-core && pytest -q
 cd reference/python/evgraph-rules && pytest -q
 cd reference/python/evgraph && pytest -q
 cd reference/python/evgraph-cli && pytest -q
+cd reference/python/evgraph-ssdf && pytest -q
 ```
 
-Or from the repository root after editable installs:
+Or from the repository root after editable installs, one package at a time. The
+test setup of one package affects the others when they share a run:
 
 ```bash
-pytest reference/python/evgraph-core reference/python/evgraph-rules \
-       reference/python/evgraph reference/python/evgraph-cli -q
+pytest reference/python/evgraph-core -q
+pytest reference/python/evgraph-rules -q
+pytest reference/python/evgraph -q
+pytest reference/python/evgraph-cli -q
+pytest reference/python/evgraph-ssdf -q
 ```
 
 ## Project layout and dependency rule
@@ -74,6 +80,9 @@ Useful contributions include:
 
 - Adapters for additional artifact formats
 - Rules and rule packs (via the `evgraph.rules` entry-point group)
+- Framework packs: data files that link the tasks of a framework to rules (via
+  the `evgraph.packs` entry-point group; see `docs/specs/PES-v0.1.md`)
+- Corrections to the mapping in `evgraph-ssdf`
 - Reporters for additional output formats
 - Bug fixes and test coverage
 - Clarifications to specifications grounded in implementation experience

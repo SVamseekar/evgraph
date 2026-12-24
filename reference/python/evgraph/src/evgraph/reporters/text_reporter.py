@@ -2,7 +2,10 @@
 
 Grouping adds no meaning (RPS §3.2.3). Findings that are met are counted; every
 other finding still names its pull request or commit. Findings of rules this
-module does not know are shown unchanged under "Other".
+module does not know are shown unchanged under "Other". A finding that repeats
+another line is left out, but only when the findings that line comes from were
+passed too, and never when the gate ignores a rule: then the line it repeats may
+be the ignored one, and the cause of a failed gate must be shown.
 """
 
 from __future__ import annotations
@@ -10,6 +13,7 @@ from __future__ import annotations
 import textwrap
 from typing import Iterable
 
+from evgraph._text import one_line
 from evgraph_core import EvidenceGraph, EvidenceNode, Finding, Outcome
 
 _LABELS = {
@@ -40,11 +44,7 @@ _RULES = {
 _RULE_ORDER = list(_RULES)
 _INDENT = " " * 16
 _SUBJECT_LENGTH = 60
-_WIDTH = 100
-
-
-def _one_line(text: str) -> str:
-    return " ".join("".join(c if c.isprintable() else " " for c in text).split())
+WIDTH = 100
 
 
 def _subject(node: EvidenceNode) -> tuple[str, str, str] | None:
@@ -66,8 +66,9 @@ def _rule_lines(
     _, met_line = _RULES[rule_id]
     met = [f for f in findings if f.outcome is Outcome.EXPECTATION_MET]
     if met and met_line is not None:
-        plural = "" if len(findings) == 1 else "s"
-        yield Outcome.EXPECTATION_MET, met_line.format(met=len(met), all=len(findings), s=plural), []
+        pulls = sum(nodes[f.cited_node_ids[0]].type == "PullRequest" for f in findings)
+        plural = "" if pulls == 1 else "s"
+        yield Outcome.EXPECTATION_MET, met_line.format(met=len(met), all=pulls, s=plural), []
         findings = [f for f in findings if f.outcome is not Outcome.EXPECTATION_MET]
 
     groups: dict[tuple[Outcome, str, str], list[str]] = {}
@@ -79,8 +80,17 @@ def _rule_lines(
         prefix, kind, name = subject
         groups.setdefault((finding.outcome, kind, finding.statement[len(prefix) :]), []).append(name)
     for (outcome, kind, detail), names in groups.items():
-        below = names if kind == "commit" else textwrap.wrap(", ".join(names), _WIDTH - len(_INDENT))
+        below = names if kind == "commit" else textwrap.wrap(", ".join(names), WIDTH - len(_INDENT))
         yield outcome, f"{len(names)} {kind}{'' if len(names) == 1 else 's'}: {detail}", below
+
+
+def heading(graph: EvidenceGraph) -> list[str]:
+    """What the report is about, and what the release was compared with."""
+    return ["  ".join(one_line(part) for part in line.split("  ")) for line in _heading(graph, _target(graph))]
+
+
+def _target(graph: EvidenceGraph) -> EvidenceNode | None:
+    return next((n for n in graph.nodes if n.type == "Release" and n.attributes.get("is_target")), None)
 
 
 def _heading(graph: EvidenceGraph, release: EvidenceNode | None) -> list[str]:
@@ -105,15 +115,30 @@ def _count_changes(graph: EvidenceGraph) -> int:
     return sum(n.type == "PullRequest" for n in graph.nodes) + len(included - explained)
 
 
+def _repeats_another_line(finding: Finding, about: EvidenceNode, has_changes: bool) -> bool:
+    """True when the lines about pull requests and commits already say what this finding says."""
+    if finding.rule_id == "change-reviewed-by-second-person":
+        return about.type == "Commit"
+    if finding.rule_id in ("approval-covers-merged-code", "checks-passed-before-merge"):
+        return about.type == "Release" and has_changes
+    return False
+
+
 def to_text(graph: EvidenceGraph, findings: Iterable[Finding], *, ignored: frozenset[str] = frozenset()) -> str:
     """Renders findings as grouped plain text. `ignored` rules are marked, never left out."""
     nodes = {n.id: n for n in graph.nodes}
-    release = next((n for n in graph.nodes if n.type == "Release" and n.attributes.get("is_target")), None)
+    release = _target(graph)
+    changes = _count_changes(graph)
+    findings = list(findings)
+    leave_out_repeats = not ignored and any(f.rule_id == "change-has-pull-request" for f in findings)
     by_rule: dict[str, list[Finding]] = {}
     for finding in findings:
+        if leave_out_repeats and _repeats_another_line(finding, nodes[finding.cited_node_ids[0]], changes > 0):
+            continue
         by_rule.setdefault(finding.rule_id, []).append(finding)
 
-    sections: dict[str, list[tuple[Outcome, str, list[str], str]]] = {}
+    # Each section's lines, once each and in order: (outcome, line, lines below it, mark).
+    sections: dict[str, dict[tuple[Outcome, str, tuple[str, ...], str], None]] = {}
     for rule_id in sorted(by_rule, key=lambda r: _RULE_ORDER.index(r) if r in _RULES else len(_RULES)):
         if rule_id in _RULES:
             section = _RULES[rule_id][0]
@@ -122,18 +147,20 @@ def to_text(graph: EvidenceGraph, findings: Iterable[Finding], *, ignored: froze
             section = "Other"
             lines = ((f.outcome, f"{rule_id}: {f.statement}", []) for f in by_rule[rule_id])
         mark = " (ignored by the gate)" if rule_id in ignored else ""
-        sections.setdefault(section, []).extend((*line, mark) for line in lines)
+        # The mark is part of what must be equal, so an ignored line never hides one that counts.
+        entries = sections.setdefault(section, {})
+        entries.update(dict.fromkeys((outcome, line, tuple(below), mark) for outcome, line, below in lines))
 
-    out = ["  ".join(_one_line(part) for part in line.split("  ")) for line in _heading(graph, release)]
+    out = heading(graph)
     if release is not None:
-        sections.setdefault("Changes", [])
+        sections.setdefault("Changes", {})
     for section in ("History", "Changes", "Checks", "Other"):
         if section not in sections:
             continue
-        out += ["", f"Changes: {_count_changes(graph)}" if section == "Changes" and release is not None else section]
+        out += ["", f"Changes: {changes}" if section == "Changes" and release is not None else section]
         for outcome, line, below, mark in sorted(sections[section], key=lambda entry: _ORDER.index(entry[0])):
-            out.append(f"  {_LABELS[outcome]:<14}{_one_line(line)}{mark}")
-            out += [_INDENT + _one_line(text) for text in below]
+            out.append(f"  {_LABELS[outcome]:<14}{one_line(line)}{mark}")
+            out += [_INDENT + one_line(text) for text in below]
     if not by_rule:
         out += ["", "No findings."]
     source = "GitHub" if release is not None else "the evidence"

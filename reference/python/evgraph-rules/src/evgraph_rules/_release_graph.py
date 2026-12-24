@@ -1,7 +1,9 @@
-"""What the six release rules share: reading a release graph, and building findings.
+"""What the release rules share: reading a release graph, and building findings.
 
 The graph shape is the one the GitHub release adapter documents. A graph
-without a target Release node gives every rule nothing to say.
+without a target Release node gives every rule nothing to say. With one, every
+rule answers, except code-analysis-ran-on-release, which also needs the lookup
+it reports on. A finding that rests on missing evidence gives its reason.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from evgraph_core import (
     EvidenceNode,
     Finding,
     Outcome,
+    Reason,
     compute_finding_level,
     stable_finding_id,
 )
@@ -31,7 +34,9 @@ def parse_time(value: str | None) -> datetime | None:
     return moment if moment.tzinfo is not None else moment.replace(tzinfo=timezone.utc)
 
 
-def finding(rule_id: str, outcome: Outcome, statement: str, cited: list[EvidenceNode]) -> Finding:
+def finding(
+    rule_id: str, outcome: Outcome, statement: str, cited: list[EvidenceNode], reason: Reason | None = None
+) -> Finding:
     ids = [n.id for n in cited]
     return Finding(
         id=stable_finding_id(rule_id, ids),
@@ -40,11 +45,16 @@ def finding(rule_id: str, outcome: Outcome, statement: str, cited: list[Evidence
         outcome=outcome,
         statement=statement,
         cited_node_ids=tuple(ids),
+        reason=reason,
     )
 
 
 def pull_name(pull: EvidenceNode) -> str:
     return f"Pull request #{pull.attributes['number']}"
+
+
+def commit_name(commit: EvidenceNode) -> str:
+    return f'Commit {commit.attributes["sha"][:7]} "{commit.attributes["subject"]}"'
 
 
 class ReleaseGraph:
@@ -59,6 +69,20 @@ class ReleaseGraph:
 
     def linked(self, node_id: str, edge_type: str) -> list[EvidenceNode]:
         return self._linked.get((node_id, edge_type), [])
+
+    def lookup(self, place: str) -> EvidenceNode | None:
+        """The record of whether the adapter looked at `place`, if the graph has one."""
+        if self.target is None:
+            return None
+        return next((n for n in self.linked(self.target.id, "LOOKED_AT") if n.attributes["place"] == place), None)
+
+    def with_lookup(self, cited: list[EvidenceNode], place: str) -> list[EvidenceNode]:
+        """What a finding about missing evidence cites: its subject first, where it was looked for last."""
+        lookup = self.lookup(place)
+        return cited if lookup is None else [*cited, lookup]
+
+    def previous(self) -> EvidenceNode | None:
+        return None if self.target is None else next(iter(self.linked(self.target.id, "PRECEDED_BY")), None)
 
     def commits(self) -> list[EvidenceNode]:
         return [] if self.target is None else self.linked(self.target.id, "INCLUDES")
@@ -77,6 +101,9 @@ class ReleaseGraph:
             for c in self.commits()
             if not self.linked(c.id, "MERGED_THROUGH") and not self.linked(c.id, "SAME_CONTENT_AS")
         ]
+
+    def has_changes(self) -> bool:
+        return bool(self.pull_requests() or self.direct_commits())
 
     def reviews_before_merge(self, pull: EvidenceNode) -> list[EvidenceNode]:
         merged_at = parse_time(pull.attributes["merged_at"])
@@ -103,6 +130,38 @@ class ReleaseGraph:
             and r.attributes["can_push"]
             and not is_author(pull, r.attributes["reviewer"])
         ]
+
+    def approvals_by_deleted_accounts(self, pull: EvidenceNode) -> list[EvidenceNode]:
+        """Approvals before the merge that GitHub no longer links to a person."""
+        return [
+            r
+            for r in self.reviews_before_merge(pull)
+            if r.attributes["reviewer"] is None and r.attributes["state"] == "APPROVED"
+        ]
+
+
+def no_changes_finding(rule_id: str, release: ReleaseGraph, place: str) -> Finding:
+    """The answer of a rule about changes for a target release that has none."""
+    previous = release.previous()
+    if previous is None:
+        detail = "no changes were found"
+    elif release.target.attributes.get("compare_status") in ("ahead", "identical"):
+        detail = f"no changes since {previous.attributes['tag']}"
+    else:
+        # The previous release is not known to be part of this one's history, so "since" would claim too much.
+        detail = f"no changes that are not already in {previous.attributes['tag']}"
+    return nothing_there_finding(rule_id, release, place, detail)
+
+
+def nothing_there_finding(rule_id: str, release: ReleaseGraph, place: str, detail: str) -> Finding:
+    """A finding about the whole target release, because it has nothing for the rule to judge."""
+    return finding(
+        rule_id,
+        Outcome.EXPECTATION_NOT_MET,
+        f"{release.target.attributes['tag']}: {detail}",
+        release.with_lookup([release.target], place),
+        Reason.NOT_THERE,
+    )
 
 
 def is_author(pull: EvidenceNode, login: str) -> bool:

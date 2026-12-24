@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = ("evgraph-core", "evgraph-rules", "evgraph", "evgraph-cli")
+PACKAGES = ("evgraph-core", "evgraph-rules", "evgraph", "evgraph-cli", "evgraph-ssdf")
 DIST = ROOT / "dist"
 
 

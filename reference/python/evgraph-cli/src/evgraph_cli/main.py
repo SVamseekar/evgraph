@@ -4,7 +4,7 @@ Per docs/ARCHITECTURE.md's Developer First principle: this module contains no
 logic that doesn't already exist in `evgraph`. Each subcommand does argument
 parsing and output-format selection only; scanning and reporting are entirely
 delegated to `evgraph.scan`/`evgraph.scan_promotion`/`evgraph.scan_dataset_manifest`/
-`evgraph.scan_release`/`evgraph.evaluate_gate`/`Report`.
+`evgraph.scan_release`/`evgraph.load_framework`/`evgraph.evaluate_gate`/`Report`.
 """
 
 from __future__ import annotations
@@ -13,8 +13,10 @@ import argparse
 import sys
 from importlib.metadata import PackageNotFoundError, version
 
-from evgraph import evaluate_gate, scan, scan_dataset_manifest, scan_promotion, scan_release
+from evgraph import evaluate_gate, load_framework, scan, scan_dataset_manifest, scan_promotion, scan_release
+from evgraph._text import one_line
 from evgraph.discovery import check_rule_ids
+from evgraph.report import FORMAT_MESSAGE
 from evgraph_core import AdapterError
 
 _FORMAT_TO_METHOD = {
@@ -23,6 +25,7 @@ _FORMAT_TO_METHOD = {
     "sarif": "to_sarif",
     "oscal": "to_oscal_assessment_results",
 }
+_MAX_GATE_REASONS = 5
 
 
 def _print_report(report, output_format: str, ignored: frozenset[str]) -> None:
@@ -34,6 +37,14 @@ def _print_report(report, output_format: str, ignored: frozenset[str]) -> None:
         # A character the terminal cannot show is escaped; a crash would look like a failed gate.
         sys.stdout.reconfigure(errors="backslashreplace")
     print(output)
+
+
+def _print_gate_reasons(reasons: tuple[str, ...]) -> None:
+    lines = [one_line(reason) for reason in reasons[:_MAX_GATE_REASONS]]
+    if len(reasons) > _MAX_GATE_REASONS:
+        lines.append(f"and {len(reasons) - _MAX_GATE_REASONS} more")
+    for line in lines:
+        print(f"evgraph: gate: {line}", file=sys.stderr)
 
 
 def _add_format_argument(subparser: argparse.ArgumentParser) -> None:
@@ -77,6 +88,11 @@ def _add_release_parser(subparsers) -> None:
         choices=sorted([*_FORMAT_TO_METHOD, "text"]),
         default="text",
         help="Output format (default: text)",
+    )
+    release_parser.add_argument(
+        "--framework",
+        metavar="NAME",
+        help="Report by framework: NAME, NAME@VERSION, or none (default: the installed one)",
     )
     _add_gate_arguments(release_parser)
     release_parser.add_argument(
@@ -162,7 +178,10 @@ def main(argv: list[str] | None = None) -> int:
                 mlflow_model_version=args.mlflow_model_version,
             )
         elif args.command == "release":
-            report = scan_release(args.tag, repo=args.repo, since=args.since)
+            pack = load_framework(args.framework)
+            if pack is not None and args.format != "text":
+                raise ValueError(FORMAT_MESSAGE)
+            report = scan_release(args.tag, repo=args.repo, since=args.since, framework=pack or "none")
         else:
             parser.error(f"unknown command: {args.command}")
             return 2
@@ -178,6 +197,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"evgraph: ignored by the gate: {', '.join(sorted(ignored))}", file=sys.stderr)
     if args.gate:
         gate = evaluate_gate(report, fail_on_inconclusive=args.strict, ignore=ignored)
+        if gate.should_fail and report.framework is not None:
+            # This report need not show the findings that failed the gate.
+            _print_gate_reasons(gate.reasons)
         return 1 if gate.should_fail else 0
     return 0
 

@@ -1,0 +1,2436 @@
+{
+ "catalog": {
+  "uuid": "0b6f8c1e-6f0c-4c39-9a53-3f5b1c7d2e10",
+  "metadata": {
+   "title": "NIST SSDF 1.1, evgraph pack",
+   "last-modified": "2026-12-24T00:00:00Z",
+   "version": "0.1.0",
+   "oscal-version": "1.2.3",
+   "props": [
+    {
+     "name": "pack-format",
+     "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+     "value": "1"
+    },
+    {
+     "name": "framework",
+     "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+     "value": "ssdf"
+    },
+    {
+     "name": "framework-version",
+     "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+     "value": "1.1"
+    },
+    {
+     "name": "framework-name",
+     "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+     "value": "NIST SSDF"
+    },
+    {
+     "name": "question",
+     "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+     "value": "Who changed the code, and did someone else look?",
+     "class": "who-changed-the-code"
+    },
+    {
+     "name": "question",
+     "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+     "value": "Was it scanned and tested for security?",
+     "class": "scanned-and-tested"
+    },
+    {
+     "name": "question",
+     "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+     "value": "Can users check what they download?",
+     "class": "users-can-check"
+    },
+    {
+     "name": "question",
+     "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+     "value": "How was it built, and from what?",
+     "class": "how-it-was-built"
+    },
+    {
+     "name": "question",
+     "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+     "value": "What happens when someone finds a vulnerability?",
+     "class": "vulnerability-found"
+    },
+    {
+     "name": "question",
+     "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+     "value": "Are the security decisions written down?",
+     "class": "decisions-written-down"
+    }
+   ]
+  },
+  "groups": [
+   {
+    "id": "PO",
+    "class": "group",
+    "title": "Prepare the Organization",
+    "groups": [
+     {
+      "id": "PO.1",
+      "class": "practice",
+      "title": "Define Security Requirements for Software Development",
+      "controls": [
+       {
+        "id": "PO.1.1",
+        "class": "task",
+        "title": "Security rules for the places where software is built",
+        "props": [
+         {
+          "name": "label",
+          "value": "PO.1.1"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "claimed-only"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PO.1.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PO.1.1_smt",
+          "name": "statement",
+          "prose": "Identify and document all security requirements for the organization’s software development infrastructures and processes, and maintain the requirements over time."
+         }
+        ]
+       },
+       {
+        "id": "PO.1.2",
+        "class": "task",
+        "title": "Security requirements for the software",
+        "props": [
+         {
+          "name": "label",
+          "value": "PO.1.2"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "decisions-written-down"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "2"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "found-only"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PO.1.2"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PO.1.2_smt",
+          "name": "statement",
+          "prose": "Identify and document all security requirements for organization-developed software to meet, and maintain the requirements over time."
+         },
+         {
+          "id": "PO.1.2_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that the software meets them, or that the list is complete"
+         }
+        ]
+       },
+       {
+        "id": "PO.1.3",
+        "class": "task",
+        "title": "Requirements for commercial suppliers",
+        "props": [
+         {
+          "name": "label",
+          "value": "PO.1.3"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "claimed-only"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PO.1.3"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PO.1.3_smt",
+          "name": "statement",
+          "prose": "Communicate requirements to all third parties who will provide commercial software components to the organization for reuse by the organization’s own software. .Formerly PW.3.1"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "PO.2",
+      "class": "practice",
+      "title": "Implement Roles and Responsibilities",
+      "controls": [
+       {
+        "id": "PO.2.1",
+        "class": "task",
+        "title": "Who does what",
+        "props": [
+         {
+          "name": "label",
+          "value": "PO.2.1"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "who-changed-the-code"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "4"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PO.2.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PO.2.1_smt",
+          "name": "statement",
+          "prose": "Create new roles and alter responsibilities for existing roles as needed to encompass all parts of the SDLC. Periodically review and maintain the defined roles and responsibilities, updating them as needed."
+         },
+         {
+          "id": "PO.2.1_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that people know or perform their roles"
+         }
+        ]
+       },
+       {
+        "id": "PO.2.2",
+        "class": "task",
+        "title": "Security training",
+        "props": [
+         {
+          "name": "label",
+          "value": "PO.2.2"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "claimed-only"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PO.2.2"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PO.2.2_smt",
+          "name": "statement",
+          "prose": "Provide role-based training for all personnel with responsibilities that contribute to secure development. Periodically review personnel proficiency and role-based training, and update the training as needed."
+         }
+        ]
+       },
+       {
+        "id": "PO.2.3",
+        "class": "task",
+        "title": "Management support",
+        "props": [
+         {
+          "name": "label",
+          "value": "PO.2.3"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "claimed-only"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PO.2.3"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PO.2.3_smt",
+          "name": "statement",
+          "prose": "Obtain upper management or authorizing official commitment to secure development, and convey that commitment to all with development-related roles and responsibilities."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "PO.3",
+      "class": "practice",
+      "title": "Implement Supporting Toolchains",
+      "controls": [
+       {
+        "id": "PO.3.1",
+        "class": "task",
+        "title": "Which tools must be used",
+        "props": [
+         {
+          "name": "label",
+          "value": "PO.3.1"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "scanned-and-tested"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "4"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PO.3.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PO.3.1_smt",
+          "name": "statement",
+          "prose": "Specify which tools or tool types must or should be included in each toolchain to mitigate identified risks, as well as how the toolchain components are to be integrated with each other."
+         },
+         {
+          "id": "PO.3.1_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that the tools fit the risks"
+         }
+        ]
+       },
+       {
+        "id": "PO.3.2",
+        "class": "task",
+        "title": "Look after the tools",
+        "props": [
+         {
+          "name": "label",
+          "value": "PO.3.2"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "how-it-was-built"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "2"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PO.3.2"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PO.3.2_smt",
+          "name": "statement",
+          "prose": "Follow recommended security practices to deploy, operate, and maintain tools and toolchains."
+         },
+         {
+          "id": "PO.3.2_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that the tools are secure, or that machines outside GitHub are maintained"
+         }
+        ]
+       },
+       {
+        "id": "PO.3.3",
+        "class": "task",
+        "title": "Tools leave records",
+        "props": [
+         {
+          "name": "label",
+          "value": "PO.3.3"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "scanned-and-tested"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "1"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PO.3.3"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PO.3.3_smt",
+          "name": "statement",
+          "prose": "Configure tools to generate artifacts of their support of secure software development practices as defined by the organization."
+         },
+         {
+          "id": "PO.3.3_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that records are complete, reviewed or kept"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "PO.4",
+      "class": "practice",
+      "title": "Define and Use Criteria for Software Security Checks",
+      "controls": [
+       {
+        "id": "PO.4.1",
+        "class": "task",
+        "title": "Pass criteria for security checks",
+        "props": [
+         {
+          "name": "label",
+          "value": "PO.4.1"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "scanned-and-tested"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "5"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PO.4.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PO.4.1_smt",
+          "name": "statement",
+          "prose": "Define criteria for software security checks and track throughout the SDLC."
+         },
+         {
+          "id": "PO.4.1_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that the criteria are suitable"
+         }
+        ]
+       },
+       {
+        "id": "PO.4.2",
+        "class": "task",
+        "title": "Collect and protect the results",
+        "props": [
+         {
+          "name": "label",
+          "value": "PO.4.2"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "scanned-and-tested"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "6"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PO.4.2"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PO.4.2_smt",
+          "name": "statement",
+          "prose": "Implement processes, mechanisms, etc. to gather and safeguard the necessary information in support of the criteria."
+         },
+         {
+          "id": "PO.4.2_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that the results are protected, or that the check was required at the release"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "PO.5",
+      "class": "practice",
+      "title": "Implement and Maintain Secure Environments for Software Development",
+      "controls": [
+       {
+        "id": "PO.5.1",
+        "class": "task",
+        "title": "Separate and protect environments",
+        "props": [
+         {
+          "name": "label",
+          "value": "PO.5.1"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "how-it-was-built"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "3"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PO.5.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PO.5.1_smt",
+          "name": "statement",
+          "prose": "Separate and protect each environment involved in software development."
+         },
+         {
+          "id": "PO.5.1_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "anything about environments outside GitHub"
+         }
+        ]
+       },
+       {
+        "id": "PO.5.2",
+        "class": "task",
+        "title": "Harden developer machines",
+        "props": [
+         {
+          "name": "label",
+          "value": "PO.5.2"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "claimed-only"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PO.5.2"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PO.5.2_smt",
+          "name": "statement",
+          "prose": "Secure and harden development endpoints (i.e., endpoints for software designers, developers, testers, builders, etc.) to perform development-related tasks using a risk-based approach."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "PS",
+    "class": "group",
+    "title": "Protect Software",
+    "groups": [
+     {
+      "id": "PS.1",
+      "class": "practice",
+      "title": "Protect All Forms of Code from Unauthorized Access and Tampering",
+      "controls": [
+       {
+        "id": "PS.1.1",
+        "class": "task",
+        "title": "Only the right people can change code",
+        "props": [
+         {
+          "name": "label",
+          "value": "PS.1.1"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "who-changed-the-code"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "1"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PS.1.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PS.1.1_smt",
+          "name": "statement",
+          "prose": "Store all forms of code – including source code, executable code, and configuration-as-code – based on the principle of least privilege so that only authorized personnel, tools, services, etc. have access."
+         },
+         {
+          "id": "PS.1.1_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that access was kept to the minimum, or that nobody can bypass the rules"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "PS.2",
+      "class": "practice",
+      "title": "Provide a Mechanism for Verifying Software Release Integrity",
+      "controls": [
+       {
+        "id": "PS.2.1",
+        "class": "task",
+        "title": "Users can check that the software is genuine",
+        "props": [
+         {
+          "name": "label",
+          "value": "PS.2.1"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "users-can-check"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "1"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PS.2.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PS.2.1_smt",
+          "name": "statement",
+          "prose": "Make software integrity verification information available to software acquirers."
+         },
+         {
+          "id": "PS.2.1_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that a signature is valid; a release attestation is not build provenance"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "PS.3",
+      "class": "practice",
+      "title": "Archive and Protect Each Software Release",
+      "controls": [
+       {
+        "id": "PS.3.1",
+        "class": "task",
+        "title": "Keep each release in a safe archive",
+        "props": [
+         {
+          "name": "label",
+          "value": "PS.3.1"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "users-can-check"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "2"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PS.3.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PS.3.1_smt",
+          "name": "statement",
+          "prose": "Securely archive the necessary files and supporting data (e.g., integrity verification information, provenance data) to be retained for each software release."
+         },
+         {
+          "id": "PS.3.1_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that the release cannot be deleted, that everything needed is kept, or that a second copy exists"
+         }
+        ]
+       },
+       {
+        "id": "PS.3.2",
+        "class": "task",
+        "title": "Origin data for all components",
+        "props": [
+         {
+          "name": "label",
+          "value": "PS.3.2"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "users-can-check"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "3"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PS.3.2"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PS.3.2_smt",
+          "name": "statement",
+          "prose": "Collect, safeguard, maintain, and share provenance data for all components of each software release (e.g., in a software bill of materials .SBOM)."
+         },
+         {
+          "id": "PS.3.2_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that the list is complete or correct"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "PW",
+    "class": "group",
+    "title": "Produce Well-Secured Software",
+    "groups": [
+     {
+      "id": "PW.1",
+      "class": "practice",
+      "title": "Design Software to Meet Security Requirements and Mitigate Security Risks",
+      "controls": [
+       {
+        "id": "PW.1.1",
+        "class": "task",
+        "title": "Study the risks, for example a threat model",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.1.1"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "decisions-written-down"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "3"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "found-only"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PW.1.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PW.1.1_smt",
+          "name": "statement",
+          "prose": "Use forms of risk modeling – such as threat modeling, attack modeling, or attack surface mapping – to help assess the security risk for the software."
+         },
+         {
+          "id": "PW.1.1_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that it is right, complete or acted on"
+         }
+        ]
+       },
+       {
+        "id": "PW.1.2",
+        "class": "task",
+        "title": "Track requirements, risks and design decisions",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.1.2"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "decisions-written-down"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "4"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "found-and-cross-checked"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PW.1.2"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PW.1.2_smt",
+          "name": "statement",
+          "prose": "Track and maintain the software’s security requirements, risks, and design decisions."
+         },
+         {
+          "id": "PW.1.2_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that the decisions were good, or that all are recorded"
+         }
+        ]
+       },
+       {
+        "id": "PW.1.3",
+        "class": "task",
+        "title": "Use standard security features",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.1.3"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "claimed-only"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PW.1.3"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PW.1.3_smt",
+          "name": "statement",
+          "prose": "Where appropriate, build in support for using standardized security features and services (e.g., enabling software to integrate with existing log management, identity management, access control, and vulnerability management systems) instead of creating proprietary implementations of security features and services. .Formerly PW.4.3"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "PW.2",
+      "class": "practice",
+      "title": "Review the Software Design to Verify Compliance with Security Requirements and Risk Information",
+      "controls": [
+       {
+        "id": "PW.2.1",
+        "class": "task",
+        "title": "Someone else checks the design",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.2.1"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "decisions-written-down"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "1"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PW.2.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PW.2.1_smt",
+          "name": "statement",
+          "prose": "Have 1) a qualified person (or people) who were not involved with the design and/or 2) automated processes instantiated in the toolchain review the software design to confirm and enforce that it meets all of the security requirements and satisfactorily addresses the identified risk information."
+         },
+         {
+          "id": "PW.2.1_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that the reviewer was qualified or checked security"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "PW.4",
+      "class": "practice",
+      "title": "Reuse Existing, Well-Secured Software When Feasible Instead of Duplicating Functionality",
+      "controls": [
+       {
+        "id": "PW.3",
+        "class": "retired",
+        "title": "Moved to PW.4",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.3"
+         },
+         {
+          "name": "status",
+          "value": "withdrawn"
+         }
+        ],
+        "links": [
+         {
+          "href": "#PW.4",
+          "rel": "moved-to"
+         }
+        ],
+        "controls": [
+         {
+          "id": "PW.3.1",
+          "class": "retired",
+          "title": "Moved to PO.1.3",
+          "props": [
+           {
+            "name": "label",
+            "value": "PW.3.1"
+           },
+           {
+            "name": "status",
+            "value": "withdrawn"
+           }
+          ],
+          "links": [
+           {
+            "href": "#PO.1.3",
+            "rel": "moved-to"
+           }
+          ]
+         },
+         {
+          "id": "PW.3.2",
+          "class": "retired",
+          "title": "Moved to PW.4.4",
+          "props": [
+           {
+            "name": "label",
+            "value": "PW.3.2"
+           },
+           {
+            "name": "status",
+            "value": "withdrawn"
+           }
+          ],
+          "links": [
+           {
+            "href": "#PW.4.4",
+            "rel": "moved-to"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "PW.4.1",
+        "class": "task",
+        "title": "Choose and maintain good components",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.4.1"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "how-it-was-built"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "1"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PW.4.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PW.4.1_smt",
+          "name": "statement",
+          "prose": "Acquire and maintain well-secured software components (e.g., software libraries, modules, middleware, frameworks) from commercial, open-source, and other third-party developers for use by the organization’s software."
+         },
+         {
+          "id": "PW.4.1_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that anyone evaluated the components"
+         }
+        ]
+       },
+       {
+        "id": "PW.4.2",
+        "class": "task",
+        "title": "Build good in-house components when needed",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.4.2"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "claimed-only"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PW.4.2"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PW.4.2_smt",
+          "name": "statement",
+          "prose": "Create and maintain well-secured software components in-house following SDLC processes to meet common internal software development needs that cannot be better met by third-party software components."
+         }
+        ]
+       },
+       {
+        "id": "PW.4.3",
+        "class": "retired",
+        "title": "Moved to PW.1.3",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.4.3"
+         },
+         {
+          "name": "status",
+          "value": "withdrawn"
+         }
+        ],
+        "links": [
+         {
+          "href": "#PW.1.3",
+          "rel": "moved-to"
+         }
+        ]
+       },
+       {
+        "id": "PW.4.4",
+        "class": "task",
+        "title": "Keep checking third-party components",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.4.4"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "scanned-and-tested"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "2"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PW.4.4"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PW.4.4_smt",
+          "name": "statement",
+          "prose": "Verify that acquired commercial, open-source, and all other third-party software components comply with the requirements, as defined by the organization, throughout their life cycles."
+         },
+         {
+          "id": "PW.4.4_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that components have no vulnerabilities"
+         }
+        ]
+       },
+       {
+        "id": "PW.4.5",
+        "class": "retired",
+        "title": "Moved to PW.4.1 and PW.4.4",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.4.5"
+         },
+         {
+          "name": "status",
+          "value": "withdrawn"
+         }
+        ],
+        "links": [
+         {
+          "href": "#PW.4.1",
+          "rel": "moved-to"
+         },
+         {
+          "href": "#PW.4.4",
+          "rel": "moved-to"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "PW.5",
+      "class": "practice",
+      "title": "Create Source Code by Adhering to Secure Coding Practices",
+      "controls": [
+       {
+        "id": "PW.5.1",
+        "class": "task",
+        "title": "Follow secure coding practices",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.5.1"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "scanned-and-tested"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "8"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "found-and-cross-checked"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PW.5.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PW.5.1_smt",
+          "name": "statement",
+          "prose": "Follow all secure coding practices that are appropriate to the development languages and environment to meet the organization’s requirements."
+         },
+         {
+          "id": "PW.5.1_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that the practices were followed"
+         }
+        ]
+       },
+       {
+        "id": "PW.5.2",
+        "class": "retired",
+        "title": "Moved to PW.5.1",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.5.2"
+         },
+         {
+          "name": "status",
+          "value": "withdrawn"
+         }
+        ],
+        "links": [
+         {
+          "href": "#PW.5.1",
+          "rel": "moved-to"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "PW.6",
+      "class": "practice",
+      "title": "Configure the Compilation, Interpreter, and Build Processes to Improve Executable Security",
+      "controls": [
+       {
+        "id": "PW.6.1",
+        "class": "task",
+        "title": "Use safe build tools",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.6.1"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "how-it-was-built"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "4"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "found-only"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PW.6.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PW.6.1_smt",
+          "name": "statement",
+          "prose": "Use compiler, interpreter, and build tools that offer features to improve executable security."
+         },
+         {
+          "id": "PW.6.1_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that the release was built with them"
+         }
+        ]
+       },
+       {
+        "id": "PW.6.2",
+        "class": "task",
+        "title": "Use the tools' safety settings",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.6.2"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "how-it-was-built"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "5"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "found-only"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PW.6.2"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PW.6.2_smt",
+          "name": "statement",
+          "prose": "Determine which compiler, interpreter, and build tool features should be used and how each should be configured, then implement and use the approved configurations."
+         },
+         {
+          "id": "PW.6.2_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that the shipped file was built with them"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "PW.7",
+      "class": "practice",
+      "title": "Review and/or Analyze Human-Readable Code to Identify Vulnerabilities and Verify Compliance with Security Requirements",
+      "controls": [
+       {
+        "id": "PW.7.1",
+        "class": "task",
+        "title": "Decide on code review or analysis",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.7.1"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "who-changed-the-code"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "3"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PW.7.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PW.7.1_smt",
+          "name": "statement",
+          "prose": "Determine whether code review (a person looks directly at the code to find issues) and/or code analysis (tools are used to find issues in code, either in a fully automated way or in conjunction with a person) should be used, as defined by the organization."
+         },
+         {
+          "id": "PW.7.1_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that the rule was in place at the release"
+         }
+        ]
+       },
+       {
+        "id": "PW.7.2",
+        "class": "task",
+        "title": "Do the review or analysis",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.7.2"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "who-changed-the-code"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "2"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PW.7.2"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PW.7.2_smt",
+          "name": "statement",
+          "prose": "Perform the code review and/or code analysis based on the organization’s secure coding standards, and record and triage all discovered issues and recommended remediations in the development team’s workflow or issue tracking system."
+         },
+         {
+          "id": "PW.7.2_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "change-reviewed-by-second-person"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PW.7.2.1",
+            "text": "Based on NIST example PW.7.2.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.7.2_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A second person's approval before merge"
+           }
+          ]
+         },
+         {
+          "id": "PW.7.2_ev2",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "code-analysis-ran-on-release"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PW.7.2.4",
+            "text": "Based on NIST example PW.7.2.4"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.7.2_ev2_obj",
+            "name": "assessment-objects",
+            "prose": "A known code analysis tool ran on the released commit"
+           }
+          ]
+         },
+         {
+          "id": "PW.7.2_ev3",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "approval-covers-merged-code"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "related"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "an approval of an earlier commit does not show that the merged code was reviewed"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.7.2_ev3_obj",
+            "name": "assessment-objects",
+            "prose": "The approval is on the last commit of the pull request"
+           }
+          ]
+         },
+         {
+          "id": "PW.7.2_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that the reviewer looked for security problems"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "PW.8",
+      "class": "practice",
+      "title": "Test Executable Code to Identify Vulnerabilities and Verify Compliance with Security Requirements",
+      "controls": [
+       {
+        "id": "PW.8.1",
+        "class": "task",
+        "title": "Decide on security testing",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.8.1"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "scanned-and-tested"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "7"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PW.8.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PW.8.1_smt",
+          "name": "statement",
+          "prose": "Determine whether executable code testing should be performed to find vulnerabilities not identified by previous reviews, analysis, or testing and, if so, which types of testing should be used."
+         },
+         {
+          "id": "PW.8.1_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that the tests are suitable"
+         }
+        ]
+       },
+       {
+        "id": "PW.8.2",
+        "class": "task",
+        "title": "Do the security testing",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.8.2"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "scanned-and-tested"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "3"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PW.8.2"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PW.8.2_smt",
+          "name": "statement",
+          "prose": "Scope the testing, design the tests, perform the testing, and document the results, including recording and triaging all discovered issues and recommended remediations in the development team’s workflow or issue tracking system."
+         },
+         {
+          "id": "PW.8.2_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that ordinary tests concern security"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "PW.9",
+      "class": "practice",
+      "title": "Configure Software to Have Secure Settings by Default",
+      "controls": [
+       {
+        "id": "PW.9.1",
+        "class": "task",
+        "title": "Decide on secure defaults",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.9.1"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "claimed-only"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PW.9.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PW.9.1_smt",
+          "name": "statement",
+          "prose": "Define a secure baseline by determining how to configure each setting that has an effect on security or a security-related setting so that the default settings are secure and do not weaken the security functions provided by the platform, network infrastructure, or services."
+         }
+        ]
+       },
+       {
+        "id": "PW.9.2",
+        "class": "task",
+        "title": "Set and document the defaults",
+        "props": [
+         {
+          "name": "label",
+          "value": "PW.9.2"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "decisions-written-down"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "5"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "found-only"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, PW.9.2"
+         }
+        ],
+        "parts": [
+         {
+          "id": "PW.9.2_smt",
+          "name": "statement",
+          "prose": "Implement the default settings (or groups of default settings, if applicable), and document each setting for software administrators."
+         },
+         {
+          "id": "PW.9.2_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that it matches the code"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "RV",
+    "class": "group",
+    "title": "Respond to Vulnerabilities",
+    "groups": [
+     {
+      "id": "RV.1",
+      "class": "practice",
+      "title": "Identify and Confirm Vulnerabilities on an Ongoing Basis",
+      "controls": [
+       {
+        "id": "RV.1.1",
+        "class": "task",
+        "title": "Collect and look into reports",
+        "props": [
+         {
+          "name": "label",
+          "value": "RV.1.1"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "vulnerability-found"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "2"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, RV.1.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "RV.1.1_smt",
+          "name": "statement",
+          "prose": "Gather information from software acquirers, users, and public sources on potential vulnerabilities in the software and third-party components that the software uses, and investigate all credible reports."
+         },
+         {
+          "id": "RV.1.1_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that reports were answered, or that there were none"
+         }
+        ]
+       },
+       {
+        "id": "RV.1.2",
+        "class": "task",
+        "title": "Keep looking for missed vulnerabilities",
+        "props": [
+         {
+          "name": "label",
+          "value": "RV.1.2"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "vulnerability-found"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "3"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, RV.1.2"
+         }
+        ],
+        "parts": [
+         {
+          "id": "RV.1.2_smt",
+          "name": "statement",
+          "prose": "Review, analyze, and/or test the software’s code to identify or confirm the presence of previously undetected vulnerabilities."
+         },
+         {
+          "id": "RV.1.2_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that this release was scanned again, unless the run names its commit"
+         }
+        ]
+       },
+       {
+        "id": "RV.1.3",
+        "class": "task",
+        "title": "A policy for disclosure and fixing",
+        "props": [
+         {
+          "name": "label",
+          "value": "RV.1.3"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "vulnerability-found"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "1"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "found-and-cross-checked"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, RV.1.3"
+         }
+        ],
+        "parts": [
+         {
+          "id": "RV.1.3_smt",
+          "name": "statement",
+          "prose": "Have a policy that addresses vulnerability disclosure and remediation, and implement the roles, responsibilities, and processes needed to support that policy."
+         },
+         {
+          "id": "RV.1.3_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that anyone answers"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "RV.2",
+      "class": "practice",
+      "title": "Assess, Prioritize, and Remediate Vulnerabilities",
+      "controls": [
+       {
+        "id": "RV.2.1",
+        "class": "task",
+        "title": "Study each vulnerability",
+        "props": [
+         {
+          "name": "label",
+          "value": "RV.2.1"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "vulnerability-found"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "4"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "found-and-cross-checked"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, RV.2.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "RV.2.1_smt",
+          "name": "statement",
+          "prose": "Analyze each vulnerability to gather sufficient information about risk to plan its remediation or other risk response."
+         },
+         {
+          "id": "RV.2.1_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that all vulnerabilities were studied"
+         }
+        ]
+       },
+       {
+        "id": "RV.2.2",
+        "class": "task",
+        "title": "Respond to each vulnerability",
+        "props": [
+         {
+          "name": "label",
+          "value": "RV.2.2"
+         },
+         {
+          "name": "question-id",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "vulnerability-found"
+         },
+         {
+          "name": "position",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "5"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "recorded-by-platform"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, RV.2.2"
+         }
+        ],
+        "parts": [
+         {
+          "id": "RV.2.2_smt",
+          "name": "statement",
+          "prose": "Plan and implement risk responses for vulnerabilities."
+         },
+         {
+          "id": "RV.2.2_limit",
+          "name": "does-not-show",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "prose": "that the fix works, or that every vulnerability got a response"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "RV.3",
+      "class": "practice",
+      "title": "Analyze Vulnerabilities to Identify Their Root Causes",
+      "controls": [
+       {
+        "id": "RV.3.1",
+        "class": "task",
+        "title": "Find the root cause",
+        "props": [
+         {
+          "name": "label",
+          "value": "RV.3.1"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "claimed-only"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, RV.3.1"
+         }
+        ],
+        "parts": [
+         {
+          "id": "RV.3.1_smt",
+          "name": "statement",
+          "prose": "Analyze identified vulnerabilities to determine their root causes."
+         }
+        ]
+       },
+       {
+        "id": "RV.3.2",
+        "class": "task",
+        "title": "Look for patterns in causes",
+        "props": [
+         {
+          "name": "label",
+          "value": "RV.3.2"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "claimed-only"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, RV.3.2"
+         }
+        ],
+        "parts": [
+         {
+          "id": "RV.3.2_smt",
+          "name": "statement",
+          "prose": "Analyze the root causes over time to identify patterns, such as a particular secure coding practice not being followed consistently."
+         }
+        ]
+       },
+       {
+        "id": "RV.3.3",
+        "class": "task",
+        "title": "Look for similar vulnerabilities",
+        "props": [
+         {
+          "name": "label",
+          "value": "RV.3.3"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "claimed-only"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, RV.3.3"
+         }
+        ],
+        "parts": [
+         {
+          "id": "RV.3.3_smt",
+          "name": "statement",
+          "prose": "Review the software for similar vulnerabilities to eradicate a class of vulnerabilities, and proactively fix them rather than waiting for external reports."
+         }
+        ]
+       },
+       {
+        "id": "RV.3.4",
+        "class": "task",
+        "title": "Improve the process",
+        "props": [
+         {
+          "name": "label",
+          "value": "RV.3.4"
+         },
+         {
+          "name": "strongest",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "claimed-only"
+         },
+         {
+          "name": "expert-review",
+          "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+          "value": "not-reviewed"
+         }
+        ],
+        "links": [
+         {
+          "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+          "rel": "reference",
+          "text": "NIST SP 800-218, Table 1, RV.3.4"
+         }
+        ],
+        "parts": [
+         {
+          "id": "RV.3.4_smt",
+          "name": "statement",
+          "prose": "Review the SDLC process, and update it if appropriate to prevent (or reduce the likelihood of) the root cause recurring in updates to the software or in new software that is created."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "back-matter": {
+   "resources": [
+    {
+     "uuid": "5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+     "title": "NIST SP 800-218, SSDF Version 1.1",
+     "citation": {
+      "text": "NIST SP 800-218, February 2022, Table 1"
+     },
+     "rlinks": [
+      {
+       "href": "https://doi.org/10.6028/NIST.SP.800-218"
+      }
+     ],
+     "remarks": "Republished courtesy of the National Institute of Standards and Technology."
+    }
+   ]
+  }
+ }
+}

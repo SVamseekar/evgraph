@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ensure the four evgraph packages stay on one lockstep version.
+"""Ensure the five evgraph packages stay on one lockstep version.
 
 Each package must also pin its evgraph dependencies to exactly that version, so
 installing evgraph-cli==X.Y.Z can never pull a different evgraph release.
@@ -16,10 +16,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = ("evgraph-core", "evgraph-rules", "evgraph", "evgraph-cli")
+PACKAGES = ("evgraph-core", "evgraph-rules", "evgraph", "evgraph-cli", "evgraph-ssdf")
 VERSION_RE = re.compile(r'^version\s*=\s*"([^"]+)"\s*$', re.MULTILINE)
 DEPENDENCIES_RE = re.compile(r"^dependencies\s*=\s*\[(.*?)\]", re.MULTILINE | re.DOTALL)
-INTERNAL_DEP_RE = re.compile(r'"(evgraph(?:-core|-rules|-cli)?)\s*([^"]*)"')
+INTERNAL_DEP_RE = re.compile(r'"(evgraph(?:-core|-rules|-cli|-ssdf)?)\s*([^"]*)"')
 
 
 def read_version(pyproject: Path) -> str:

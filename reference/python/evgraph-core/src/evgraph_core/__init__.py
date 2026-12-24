@@ -1,6 +1,7 @@
 from evgraph_core.adapter import Adapter, AdapterError, Assumption
 from evgraph_core.evidence_level import EvidenceLevel, least_certain
-from evgraph_core.finding import Finding, Outcome
+from evgraph_core.evidence_strength import EvidenceStrength, rule_strength, weakest
+from evgraph_core.finding import Finding, Outcome, Reason
 from evgraph_core.graph import (
     AdapterInvocation,
     EvidenceEdge,
@@ -24,8 +25,12 @@ __all__ = [
     "Assumption",
     "EvidenceLevel",
     "least_certain",
+    "EvidenceStrength",
+    "rule_strength",
+    "weakest",
     "Finding",
     "Outcome",
+    "Reason",
     "AdapterInvocation",
     "EvidenceEdge",
     "EvidenceGraph",

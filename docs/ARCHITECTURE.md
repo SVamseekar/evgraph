@@ -12,7 +12,7 @@ Evgraph is an open-source Python **library ecosystem** for executable governance
 
 It should be useful to a developer who has never heard of the project, on their own repository, at the first run (ADR-0008). It serves any governance framework, not only those for AI, and its engine knows none of them (ADR-0009).
 
-The product is libraries (`evgraph-core`, `evgraph-rules`, `evgraph`, `evgraph-cli`)—not a hosted service, dashboard, or certification authority.
+The product is libraries (`evgraph-core`, `evgraph-rules`, `evgraph`, `evgraph-cli`, and framework packs such as `evgraph-ssdf`)—not a hosted service, dashboard, or certification authority.
 
 Evgraph evaluates evidence. It does not issue legal or regulatory judgment. A missing approval timestamp stays inconclusive. The scan does not invent the field. Every other statement in this document is a consequence of that boundary.
 
@@ -181,7 +181,7 @@ Architectural decisions are recorded here as they're made, so debates aren't re-
 
 **Alternatives considered:** Introducing a minimal `Requirement` type now, grouping the two existing rules under invented labels — rejected as manufacturing a grouping neither rule's design implies, purely to have an artifact to show; exactly the speculative-design failure mode the Grounding Discipline (§2) exists to prevent.
 
-**Status:** Accepted.
+**Status:** Accepted. The condition named here was met by framework packs; see ADR-0010.
 
 ### ADR-0007 — Evgraph is a reference runtime model, not a proposed replacement for existing governance standards
 
@@ -219,9 +219,37 @@ Architectural decisions are recorded here as they're made, so debates aren't re-
 
 **Reasoning:** The release rules ask general questions: did a change have a pull request, did a second person approve it, had the checks passed. Secure development, audit and AI governance frameworks all ask versions of them. Building one framework into the engine would make the others exceptions.
 
-**Consequences:** Built-in rules describe evidence in their own words and name no framework. Reports never say that a framework's requirement is met. (OSCAL output uses that format's own word, `satisfied`, for a rule's expectation.) Packages for frameworks do not exist yet; their design still has to meet the Grounding Discipline (§2) and ADR-0006.
+**Consequences:** Built-in rules describe evidence in their own words and name no framework. Reports never say that a framework's requirement is met. (OSCAL output uses that format's own word, `satisfied`, for a rule's expectation.) The design of packages for frameworks is ADR-0010; `evgraph-ssdf` is the first one.
 
 **Alternatives considered:** Staying with AI governance only (rejected: the graph, the rules and the release evidence are not specific to AI). Building the first framework into the core (rejected for the reason above).
+
+**Status:** Accepted.
+
+### ADR-0010 — Requirements group findings, and packs are data
+
+**Decision:** A framework pack lists requirements and links each one to rules by rule ID. A requirement is one externally defined obligation, such as task PW.7.2 of NIST SSDF 1.1. `evgraph` groups the findings of the linked rules under each requirement and shows the strongest evidence found. A pack holds data only, no code. `evgraph-core` does not know requirements.
+
+**Context:** ADR-0006 deferred this until several rules evaluate one externally identifiable obligation. PW.7.2 asks for code review or code analysis, and two separate rules speak to it: one looks for a second person's approval, the other is about code analysis of the released commit. The shared meaning comes from the published task, not from membership in a rule pack.
+
+**Reasoning:** Rules describe evidence in their own words (ADR-0009), so several frameworks can use the same rule. Keeping the grouping above the rules leaves the `Rule → Finding` contract as it is. A pack without code can be read and reviewed by someone who does not program, and it cannot change what evgraph observes.
+
+**Consequences:** Only a finding whose expectation was met, from a rule that the pack marks as counting, is evidence for a requirement. The report names the part it covers, such as "5 of 9 changes", and what it does not show. Findings are not averaged, and a requirement never gets a verdict. Choosing the strongest evidence does not raise the level of any finding. A pack that links to a missing rule stops the run. The file format and the way packs are found are in PES §3.4 and §3.5.
+
+**Alternatives considered:** A `Requirement` type in `evgraph-core` (rejected: no rule needs it, and core should stay small). Rules that name the requirements they serve (rejected: the engine would then know frameworks). Packs with their own code (rejected: evidence that one framework can use, others can use too).
+
+**Status:** Accepted.
+
+### ADR-0011 — Evidence strength is separate from evidence level
+
+**Decision:** A rule may declare an evidence strength, which says where the proof comes from: recorded by the platform, found and cross-checked, or found only. Evidence level keeps its meaning: how much interpretation was needed. A finding may carry a reason that says why no evidence was found. A rule cannot declare "claimed only": a pack uses that word for a requirement that cannot be seen in a repository, so that only a claim could speak to it. Evgraph does not read claims yet.
+
+**Context:** An SBOM file attached to a release can be read without interpretation, so its evidence level is `STRUCTURAL`. Yet a person put it there, and nothing else confirms it. The level alone would make it look as strong as a review that GitHub recorded.
+
+**Reasoning:** The two questions are independent, as evidence certainty and reasoning certainty are in ADR-0005. A reader must also be able to tell "not there" from "not allowed to look", and free text cannot be checked by a program.
+
+**Consequences:** Both fields are optional, so existing rules stay valid. A pack can lower a rule's strength but not raise it, and cannot link to a rule without one. Evgraph cannot check whether a rule by someone else declares its strength honestly, just as it cannot check `reasoning_class`. The GitHub release adapter records where it looked and with what result, so that a finding about missing evidence can cite something.
+
+**Alternatives considered:** New values for evidence level (rejected: it would mix two questions and change every computed level). Strength declared by the pack (rejected: two packs could describe the same evidence differently). Reasons only in the finding's text (rejected: reports could not treat them reliably).
 
 **Status:** Accepted.
 
@@ -232,7 +260,7 @@ Architectural decisions are recorded here as they're made, so debates aren't re-
 - `README.md` — mission summary, current status (changes frequently; not authoritative on principles — this document is).
 - `docs/ROADMAP.md` — capability-staged plan from the current state to the full ecosystem, gated by exit conditions rather than dates.
 - `docs/specs/EGS-v0.1.md` — Evidence Graph Specification.
-- `docs/specs/RES-v0.1.md` — Rule Evaluation Specification.
+- `docs/specs/RES-v0.2.md` — Rule Evaluation Specification.
 - `docs/research/standards-comparison.md` — technical comparison against OSCAL, PROV-O, OpenLineage; grounds ADR-0007.
 - `docs/research/practitioner-and-market-check.md` — practitioner/market validation check; grounds ADR-0007.
 - `docs/research/release-story-validation.md` — how `evgraph release` was checked against real releases; relates to ADR-0008.

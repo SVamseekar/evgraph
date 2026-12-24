@@ -33,7 +33,8 @@ def test_v0_1_3_example(report):
         ("release-history-continuous", Outcome.EXPECTATION_NOT_MET): 1,
         ("change-has-pull-request", Outcome.EXPECTATION_MET): 8,
         ("change-has-pull-request", Outcome.EXPECTATION_NOT_MET): 1,
-        ("change-reviewed-by-second-person", Outcome.EXPECTATION_NOT_MET): 8,
+        ("change-reviewed-by-second-person", Outcome.EXPECTATION_NOT_MET): 9,
+        ("approval-covers-merged-code", Outcome.EXPECTATION_NOT_MET): 1,
         ("checks-passed-before-merge", Outcome.EXPECTATION_MET): 8,
         ("release-checks-passed", Outcome.EXPECTATION_MET): 1,
     }

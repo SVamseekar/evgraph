@@ -1,4 +1,24 @@
 classDiagram
+  class CheckInfo {
+    completed_at : datetime | None
+    conclusion : str | None
+    group : str
+    id : str
+    name : str
+    started_at : datetime | None
+  }
+  class CommitInfo {
+    sha : str
+    subject : str
+    tree_sha : str
+  }
+  class CommitRange {
+    commits : tuple[CommitInfo, ...]
+    previous : ReleaseInfo | None
+    release
+    same_content : dict[str, str]
+    status : str
+  }
   class DatasetManifestAdapter {
     assumptions : list
     evidence_level : STRUCTURAL
@@ -11,9 +31,36 @@ classDiagram
   class DatasetManifestArtifact {
     manifest_path : Path
   }
+  class FrameworkResult {
+    pack
+    tasks : tuple[TaskResult, ...]
+  }
   class GateResult {
     reasons : tuple[str, ...]
     should_fail : bool
+  }
+  class GitHubClient {
+    get(path: str, params: dict | None) Any
+    get_all(path: str, params: dict | None, key: str | None) list
+    graphql(query: str, variables: dict) dict
+  }
+  class GitHubError {
+    status : NoneType
+  }
+  class GitHubReleaseAdapter {
+    assumptions : list
+    evidence_level : STRUCTURAL
+    extraction_method : str
+    name : str
+    supported_source_kinds : list
+    version : str
+    scan(client: Any, source: GitHubReleaseSource) EvidenceGraph
+  }
+  class GitHubReleaseSource {
+    extended : bool
+    repo : str
+    since : str | None
+    tag : str | None
   }
   class MLflowAdapter {
     assumptions : list
@@ -44,8 +91,49 @@ classDiagram
   }
   class NoRulesDiscoveredError {
   }
+  class Pack {
+    framework : str
+    name : str
+    origin : str
+    questions : tuple[Question, ...]
+    tasks : tuple[Task, ...]
+    version : str
+  }
+  class PackError {
+  }
+  class PullInfo {
+    author : str | None
+    author_is_bot : bool
+    checks : tuple[CheckInfo, ...]
+    commit_authors : tuple[str, ...]
+    has_unknown_author : bool
+    head_sha : str
+    merge_authors : tuple[str, ...]
+    merged_at : datetime
+    merged_by : str | None
+    number : int
+    reviews : tuple[ReviewInfo, ...]
+  }
+  class Question {
+    id : str
+    text : str
+  }
+  class ReleaseInfo {
+    commit_sha : str
+    prerelease : bool
+    published_at : datetime | None
+    tag : str
+  }
+  class ReleaseSnapshot {
+    pull_for_commit : dict[str, int]
+    pulls : tuple[PullInfo, ...]
+    range
+    release_checks : tuple[CheckInfo, ...]
+    repo : str
+  }
   class Report {
     findings : tuple[Finding, ...]
+    framework : FrameworkResult | None
     graph : EvidenceGraph
     to_dict() dict
     to_json() str
@@ -54,5 +142,81 @@ classDiagram
     to_oscal_assessment_results_dict() dict
     to_sarif() str
     to_sarif_dict() dict
+    to_text() str
     trace(node_id: str) list[EvidenceEdge]
   }
+  class Review {
+    date : date
+    fingerprint : str
+    link : str
+    reviewer : str
+  }
+  class ReviewInfo {
+    can_push : bool
+    commit_sha : str | None
+    id : str
+    is_bot : bool
+    reviewer : str | None
+    state : str
+    submitted_at : datetime
+  }
+  class RuleLink {
+    basis : str
+    counts : bool
+    looks_for : str
+    rule_id : str
+    strength : EvidenceStrength | None
+  }
+  class RuleResult {
+    findings : tuple[Finding, ...]
+    is_silent : bool
+    link
+    met : tuple[Finding, ...]
+    not_met : tuple[Finding, ...]
+    rule_name : str
+    strength : EvidenceStrength
+    unknown : tuple[Finding, ...]
+  }
+  class Task {
+    changed_on : date | None
+    does_not_show : str | None
+    id : str
+    is_reviewed : bool
+    position : int | None
+    question_id : str | None
+    review : Review | None
+    rules : tuple[RuleLink, ...]
+    source : str
+    statement : str
+    strongest : EvidenceStrength | None
+    title : str
+  }
+  class TaskResult {
+    reasons : tuple[Reason, ...]
+    results : tuple[RuleResult, ...]
+    strength : EvidenceStrength | None
+    task
+  }
+  class _Builder {
+    edges : list[EvidenceEdge]
+    extended : bool
+    nodes : dict[str, EvidenceNode]
+    observed_at : datetime
+    snapshot
+    build() EvidenceGraph
+  }
+  class _Changes {
+    among(findings: Iterable[Finding]) list[str]
+    is_about_one(finding: Finding) bool
+  }
+  class _NoRedirect {
+    redirect_request() None
+  }
+  class _Problem {
+  }
+  ReleaseSnapshot --> CommitRange : range
+  CommitRange --> ReleaseInfo : release
+  FrameworkResult --> Pack : pack
+  RuleResult --> RuleLink : link
+  TaskResult --> Task : task
+  ReleaseSnapshot --o _Builder : snapshot

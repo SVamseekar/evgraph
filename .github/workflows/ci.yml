@@ -38,6 +38,7 @@ jobs:
             reference/python/evgraph-rules/pyproject.toml
             reference/python/evgraph/pyproject.toml
             reference/python/evgraph-cli/pyproject.toml
+            reference/python/evgraph-ssdf/pyproject.toml
 
       - name: Install packages (editable)
         run: |
@@ -47,6 +48,7 @@ jobs:
           pip install -e reference/python/evgraph-rules
           pip install -e reference/python/evgraph
           pip install -e reference/python/evgraph-cli
+          pip install -e "reference/python/evgraph-ssdf[test]"
 
       - name: Check lockstep versions
         run: python scripts/check_release_version.py
@@ -57,6 +59,7 @@ jobs:
           pytest reference/python/evgraph-rules -q
           pytest reference/python/evgraph -q
           pytest reference/python/evgraph-cli -q
+          pytest reference/python/evgraph-ssdf -q
 
   build:
     name: Build distributions
@@ -78,6 +81,7 @@ jobs:
             reference/python/evgraph-rules/pyproject.toml
             reference/python/evgraph/pyproject.toml
             reference/python/evgraph-cli/pyproject.toml
+            reference/python/evgraph-ssdf/pyproject.toml
 
       - name: Install build tools
         run: python -m pip install --upgrade pip build twine

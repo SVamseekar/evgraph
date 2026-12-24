@@ -33,9 +33,27 @@ findings for whoever is reading the output.
 - **`scan_promotion(...)`** — runs a promotion-oriented scan from the same JSON
   trio as `scan()`, or from that trio composed with MLflow model/version
   evidence.
-- **`evaluate_gate(report, fail_on_inconclusive=False)`** — computes whether a
-  report should trip an automation gate. It fails on unmet expectations by
-  default and can also fail on inconclusive findings for strict gates.
+- **`scan_release(tag, repo=..., since=..., framework=...)`** — *not yet
+  released.* Reads what GitHub recorded about one release: its changes, their
+  reviews and their checks. The first six of the seven
+  [release rules](https://github.com/SVamseekar/evgraph/blob/main/reference/python/evgraph-rules/README.md)
+  always answer, and a finding that lacks evidence carries a `reason`.
+  `report.to_text()` prints the report for a person.
+- **Framework packs** — *not yet released.* With a pack such as `evgraph-ssdf`
+  installed, `scan_release()` groups the findings by the tasks of that framework,
+  and `report.framework` holds the result. `framework="NAME"` or
+  `"NAME@VERSION"` chooses one, and `"none"` gives the plain report. A report by
+  framework can only be printed with `to_text()`. `load_framework()` finds and
+  checks an installed pack. The file format is in the
+  [plugin specification](https://github.com/SVamseekar/evgraph/blob/main/docs/specs/PES-v0.1.md).
+- **`evaluate_gate(report, fail_on_inconclusive=False, ignore=frozenset())`** —
+  computes whether a report should trip an automation gate. It fails on unmet expectations by
+  default and can also fail on inconclusive findings for strict gates. It counts
+  every finding, also of rules that a report by framework does not show.
+  `ignore` (*not yet released*) takes the ids of rules to leave out of the
+  decision. For a report by framework, `fail_on_inconclusive=True` always fails for
+  now unless `ignore` holds `code-analysis-ran-on-release`, because evgraph does
+  not look for code analysis tools yet.
 - **Adapters** — `Model Card` (JSON: model card + approval + deployment,
   linked into one graph), `dataset manifest` (CSV: one `Dataset` node per
   row), and `MLflow model registry` (maps `RegisteredModel`, `ModelVersion`,

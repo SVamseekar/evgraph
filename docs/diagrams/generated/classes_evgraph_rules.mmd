@@ -1,5 +1,40 @@
 classDiagram
+  class ApprovalCoversMergedCodeRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    name : str
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
   class ApprovalPrecedesDeploymentRule {
+    id : str
+    name : str
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class ChangeHasPullRequestRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    name : str
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class ChangeReviewedBySecondPersonRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    name : str
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class ChecksPassedBeforeMergeRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    name : str
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class CodeAnalysisRanOnReleaseRule {
+    evidence_strength : RECORDED_BY_PLATFORM
     id : str
     name : str
     reasoning_class : CONSISTENCY
@@ -15,5 +50,35 @@ classDiagram
     id : str
     name : str
     reasoning_class : STRUCTURAL
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class ReleaseChecksPassedRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    name : str
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class ReleaseGraph {
+    target
+    approvals_by_deleted_accounts(pull: EvidenceNode) list[EvidenceNode]
+    commits() list[EvidenceNode]
+    counting_approvals(pull: EvidenceNode) list[EvidenceNode]
+    decisions(pull: EvidenceNode) list[EvidenceNode]
+    direct_commits() list[EvidenceNode]
+    has_changes() bool
+    linked(node_id: str, edge_type: str) list[EvidenceNode]
+    lookup(place: str) EvidenceNode | None
+    previous() EvidenceNode | None
+    pull_requests() list[EvidenceNode]
+    reviews_before_merge(pull: EvidenceNode) list[EvidenceNode]
+    rewritten_commits() list[EvidenceNode]
+    with_lookup(cited: list[EvidenceNode], place: str) list[EvidenceNode]
+  }
+  class ReleaseHistoryContinuousRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    name : str
+    reasoning_class : CONSISTENCY
     evaluate(graph: EvidenceGraph) list[Finding]
   }

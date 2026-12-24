@@ -6,6 +6,7 @@ from pack_files import catalog, prop, raw, rule, task
 from evgraph import load_framework as exported_load_framework
 from evgraph.packs import PACK_GROUP, PackError, check_rules, choose_pack, load_framework, read_pack
 from evgraph.packs.discovery import installed_files as real_installed_files
+from evgraph.packs.oscal import read_framework
 from evgraph_core import EvidenceStrength
 
 
@@ -97,6 +98,44 @@ def test_broken_file_of_the_named_framework_is_an_error(change):
     for name in ("demo", "DEMO"):
         with pytest.raises(PackError, match="the pack q/broken.json is broken"):
             choose_pack(name, [*files("1.0"), broken(change)])
+
+
+def repeated_key_in_a_task():
+    origin, content = broken(lambda props: None)
+    return (origin, content.replace(b'"class": "task"', b'"class": "task", "class": "task"'))
+
+
+def entry_that_is_no_object():
+    return broken(lambda props: props.insert(0, "x"))
+
+
+def spaces_around_the_name():
+    return broken(lambda props: props[1].update(value=" demo "))
+
+
+@pytest.mark.parametrize("make", [repeated_key_in_a_task, entry_that_is_no_object, spaces_around_the_name])
+def test_the_name_of_a_broken_file_is_read_despite_other_faults(make):
+    with pytest.raises(PackError, match="the pack q/broken.json is broken"):
+        choose_pack("demo", [*files("1.0"), make()])
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"",
+        b"\xff\xfe",
+        b"[" * 100_000,
+        b"9" * 5000,
+        b"[]",
+        b'{"catalog": []}',
+        b'{"catalog": {"metadata": 3}}',
+        b'{"catalog": {"metadata": {"props": 3}}}',
+        b'{"catalog": {"metadata": {"props": [null, {"name": "framework", "value": 3}]}}}',
+    ],
+)
+def test_a_file_without_a_readable_name_does_not_stop_a_named_framework(content):
+    assert read_framework(content) is None
+    assert choose_pack("demo", [*files("1.0"), ("q/x.json", content)]).version == "1.0"
 
 
 def test_asked_version_is_used_beside_a_broken_file_of_the_framework():

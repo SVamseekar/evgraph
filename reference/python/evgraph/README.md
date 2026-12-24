@@ -51,7 +51,9 @@ findings for whoever is reading the output.
   default and can also fail on inconclusive findings for strict gates. It counts
   every finding, also of rules that a report by framework does not show.
   `ignore` (*not yet released*) takes the ids of rules to leave out of the
-  decision.
+  decision. For a report by framework, `fail_on_inconclusive=True` always fails for
+  now unless `ignore` holds `code-analysis-ran-on-release`, because evgraph does
+  not look for code analysis tools yet.
 - **Adapters** — `Model Card` (JSON: model card + approval + deployment,
   linked into one graph), `dataset manifest` (CSV: one `Dataset` node per
   row), and `MLflow model registry` (maps `RegisteredModel`, `ModelVersion`,

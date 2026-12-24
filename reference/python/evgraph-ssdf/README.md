@@ -12,12 +12,14 @@ release by the tasks of
 [NIST SP 800-218, SSDF Version 1.1](https://doi.org/10.6028/NIST.SP.800-218).
 
 The package holds data and no code: one file, `ssdf-1.1.json`, in NIST's
-OSCAL catalog format. For each of the 42 tasks it gives
+OSCAL catalog format. For each of the 42 tasks it gives NIST's own text and a
+short title written for evgraph. For the 30 tasks where a repository can show
+something, it also gives
 
-- NIST's own text of the task and a short title written for evgraph,
-- the evgraph rules that speak to the task,
-- the strongest evidence a GitHub repository could show for it,
+- the strongest evidence that a GitHub repository could show,
 - what that evidence does not show.
+
+So far it links evgraph rules to one task only, PW.7.2.
 
 ## What to know before you use it
 
@@ -28,6 +30,9 @@ OSCAL catalog format. For each of the 42 tasks it gives
   review and code analysis.
 - 12 of the 42 tasks, such as security training, cannot be seen in a repository
   at all.
+- **`--gate --strict` fails for every release for now**, because evgraph does not
+  look for code analysis tools yet. To leave that rule out, add
+  `--ignore code-analysis-ran-on-release` or use `--framework none`.
 - A report says what evidence was found. It does not say whether a project
   follows the SSDF.
 

@@ -43,9 +43,17 @@ and the library can never drift in behavior. A missing approval timestamp stays 
   the gate decision. Repeat it for more rules.
 
 For `evgraph release`, the gate counts every rule, also ones that a report by
-framework does not show; `--framework none` shows them. A release without changes
-fails `--gate`, and a first release fails `--gate --strict`. If you work alone,
-nobody else can approve your changes, so add
+framework does not show. When the gate fails with a framework, up to five reasons
+are printed to stderr, each on a line that starts with `evgraph: gate: `.
+
+With a framework, `--gate --strict` fails for every release for now: evgraph does
+not look for code analysis tools yet, so `code-analysis-ran-on-release` always
+answers "could not tell". To leave that rule out, add
+`--ignore code-analysis-ran-on-release` or use `--framework none`, where the rule
+says nothing.
+
+A release without changes fails `--gate`, and a first release fails
+`--gate --strict`. If you work alone, nobody else can approve your changes, so add
 `--ignore change-reviewed-by-second-person --ignore approval-covers-merged-code`.
 Without `--strict`, the gate lets "could not tell" pass. An approval by an account
 that no longer exists is such a case, also when you ignore only

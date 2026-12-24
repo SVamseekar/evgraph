@@ -263,8 +263,15 @@ evidence says why.
 | `--framework none` | The plain report |
 
 With a framework, only text output is available. `--gate` still counts the
-findings of every rule, also of rules that the framework report does not show;
-`--framework none` shows them all.
+findings of every rule, also of rules that the framework report does not show.
+When the gate fails, evgraph prints up to five reasons to stderr.
+`--framework none --format json` lists the findings of every rule except
+`code-analysis-ran-on-release`, which speaks only when a framework is used.
+
+**With a framework, `--gate --strict` fails for every release for now.** Evgraph
+does not look for code analysis tools yet, so `code-analysis-ran-on-release`
+always answers "could not tell". To leave that rule out, add
+`--ignore code-analysis-ran-on-release` or use `--framework none`.
 
 ### CI Promotion Gate
 

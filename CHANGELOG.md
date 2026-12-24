@@ -42,8 +42,13 @@ form `vX.Y.Z`.
 - **`--framework NAME`**, `NAME@VERSION` or `none` for `evgraph release`, and
   `framework=` for `scan_release()`. Without it, evgraph uses the installed
   framework, if there is one. A report by framework is text only. `--gate` counts
-  every rule, also ones that this report does not show; `--framework none` shows
-  them.
+  every rule, also ones that this report does not show. When it fails on such a
+  report, evgraph prints up to five reasons to stderr.
+- **With a framework, `--gate --strict` fails for every release for now**,
+  because evgraph does not look for code analysis tools yet and
+  `code-analysis-ran-on-release` always answers "could not tell". To leave that
+  rule out, add `--ignore code-analysis-ran-on-release` or use
+  `--framework none`.
 - **Framework packs** from any package: data files in OSCAL's catalog format,
   registered under the entry point group `evgraph.packs`. `load_framework()`
   finds and checks one. See `docs/specs/PES-v0.1.md`.

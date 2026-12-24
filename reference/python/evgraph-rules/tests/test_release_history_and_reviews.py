@@ -93,7 +93,10 @@ def test_direct_commit_not_met():
     assert "no pull request" in finding.statement
     assert finding.reason is Reason.NOT_THERE
     second = only(ChangeReviewedBySecondPersonRule(), graph)
-    assert second.statement == 'Commit 93354c2 "chore: snapshot": no pull request, so GitHub shows no approval'
+    assert second.statement == (
+        'Commit 93354c2 "chore: snapshot": no pull request linked by GitHub and merged before the release, '
+        "so no approval can be counted"
+    )
     assert (second.outcome, second.reason) == (NOT_MET, Reason.NOT_THERE)
     assert second.cited_node_ids == ("commit_93354c2ffff",)
 
@@ -190,11 +193,29 @@ def test_approval_covers_last_commit():
     assert outcome(review(on="older")) is NOT_MET
     assert outcome(review("bob", on="older"), review("carol", on="head")) is MET
     assert outcome(review(on=None)) is INCONCLUSIVE
-    for reviews in ([], [review("alice")]):
+    for reviews in ([], [review("alice")], [review("bob", can_push=False)], [review(None, at=AFTER_MERGE)]):
         finding = only(rule, release_graph([pull(reviews=reviews)]))
         assert finding.outcome is NOT_MET
-        assert finding.statement == "v1.1.0: no change was approved by a second person"
+        assert finding.reason is Reason.NOT_THERE
+        assert finding.statement == (
+            "v1.1.0: no change has an approval before merge from a second person who can push"
+        )
         assert finding.cited_node_ids == ("release_v1.1.0",)
+
+
+def test_approval_from_a_deleted_account_may_cover_the_merged_code():
+    gone = pull(7, reviews=[review(None, can_push=False)])
+    graph = release_graph([gone, pull(8)], lookups=LOOKUPS)
+    finding = only(ApprovalCoversMergedCodeRule(), graph)
+    assert (finding.outcome, finding.reason) == (INCONCLUSIVE, None)
+    assert finding.statement == (
+        "v1.1.0: an approval before merge is by an account that no longer exists, "
+        "so this may not be a second person"
+    )
+    assert finding.cited_node_ids[0] == "release_v1.1.0"
+    assert [cited.startswith("review_") for cited in finding.cited_node_ids[1:]] == [True]
+    known = release_graph([gone, pull(8, reviews=[review()])])
+    assert only(ApprovalCoversMergedCodeRule(), known).outcome is MET
 
 
 def test_merge_commit_authors_do_not_vouch_for_the_merged_code():
@@ -236,12 +257,23 @@ def test_rewritten_commits_are_cited():
 
 @pytest.mark.parametrize("rule", CHANGE_RULES)
 @pytest.mark.parametrize(
-    "graph", [release_graph(), release_graph(rewritten=[("r", "s")], compare_status="diverged")]
+    "graph, detail",
+    [
+        (release_graph(), "no changes since v1.0.0"),
+        (release_graph(compare_status="identical"), "no changes since v1.0.0"),
+        (release_graph(compare_status="behind"), "no changes that are not already in v1.0.0"),
+        (release_graph(compare_status="diverged"), "no changes that are not already in v1.0.0"),
+        (
+            release_graph(rewritten=[("r", "s")], compare_status="diverged"),
+            "no changes that are not already in v1.0.0",
+        ),
+        (release_graph(compare_status="odd"), "no changes that are not already in v1.0.0"),
+    ],
 )
-def test_release_without_changes_is_answered(rule, graph):
+def test_release_without_changes_is_answered(rule, graph, detail):
     found = only(rule(), graph)
     assert (found.outcome, found.reason) == (NOT_MET, Reason.NOT_THERE)
-    assert found.statement == "v1.1.0: no changes since v1.0.0"
+    assert found.statement == f"v1.1.0: {detail}"
 
 
 @pytest.mark.parametrize("rule", CHANGE_RULES)
@@ -259,7 +291,9 @@ def test_no_approval_and_no_pull_request_are_answered():
     assert only(ApprovalCoversMergedCodeRule(), release_graph([pull()])).reason is Reason.NOT_THERE
     found = only(ChecksPassedBeforeMergeRule(), release_graph(commits=[("c", "s")]))
     assert (found.outcome, found.reason) == (NOT_MET, Reason.NOT_THERE)
-    assert found.statement == "v1.1.0: no change came through a pull request"
+    assert found.statement == (
+        "v1.1.0: no change came through a pull request linked by GitHub and merged before the release"
+    )
 
 
 def test_no_checks_may_be_deleted():
@@ -267,9 +301,16 @@ def test_no_checks_may_be_deleted():
     assert only(ChecksPassedBeforeMergeRule(), release_graph([pull()])).reason is Reason.MAY_BE_DELETED
 
 
-@pytest.mark.parametrize("graph", [release_graph(previous=False), release_graph(compare_status="odd")])
-def test_release_that_was_not_compared_is_answered(graph):
-    found = only(ReleaseHistoryContinuousRule(), graph)
+@pytest.mark.parametrize("status", ["odd", None])
+def test_unknown_comparison_result_is_not_called_not_compared(status):
+    found = only(ReleaseHistoryContinuousRule(), release_graph(compare_status=status))
+    assert (found.outcome, found.reason) == (INCONCLUSIVE, None)
+    assert found.statement == "GitHub gave no known result for comparing v1.1.0 with v1.0.0"
+    assert found.cited_node_ids == ("release_v1.1.0", "release_v1.0.0")
+
+
+def test_release_that_was_not_compared_is_answered():
+    found = only(ReleaseHistoryContinuousRule(), release_graph(previous=False))
     assert (found.outcome, found.reason) == (INCONCLUSIVE, Reason.DID_NOT_LOOK)
     assert found.statement == "v1.1.0 was not compared with an earlier release"
     assert found.cited_node_ids == ("release_v1.1.0",)

@@ -21,8 +21,7 @@ class ReleaseHistoryContinuousRule:
             return []
         new = release.target.attributes["tag"]
         previous = release.previous()
-        status = release.target.attributes.get("compare_status")
-        if previous is None or status not in ("ahead", "identical", "behind", "diverged"):
+        if previous is None:
             # No lookup records this comparison, so the finding cites only the release.
             return [
                 finding(
@@ -35,6 +34,16 @@ class ReleaseHistoryContinuousRule:
             ]
 
         old = previous.attributes["tag"]
+        status = release.target.attributes.get("compare_status")
+        if status not in ("ahead", "identical", "behind", "diverged"):
+            return [
+                finding(
+                    self.id,
+                    Outcome.INCONCLUSIVE,
+                    f"GitHub gave no known result for comparing {new} with {old}",
+                    [release.target, previous],
+                )
+            ]
         if status in ("ahead", "identical"):
             return [
                 finding(self.id, Outcome.EXPECTATION_MET, f"{old} is part of {new}'s history", [release.target, previous])

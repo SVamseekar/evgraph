@@ -130,11 +130,25 @@ class ReleaseGraph:
             and not is_author(pull, r.attributes["reviewer"])
         ]
 
+    def approvals_by_deleted_accounts(self, pull: EvidenceNode) -> list[EvidenceNode]:
+        """Approvals before the merge that GitHub no longer links to a person."""
+        return [
+            r
+            for r in self.reviews_before_merge(pull)
+            if r.attributes["reviewer"] is None and r.attributes["state"] == "APPROVED"
+        ]
+
 
 def no_changes_finding(rule_id: str, release: ReleaseGraph, place: str) -> Finding:
     """The answer of a rule about changes for a target release that has none."""
     previous = release.previous()
-    detail = "no changes were found" if previous is None else f"no changes since {previous.attributes['tag']}"
+    if previous is None:
+        detail = "no changes were found"
+    elif release.target.attributes.get("compare_status") in ("ahead", "identical"):
+        detail = f"no changes since {previous.attributes['tag']}"
+    else:
+        # The previous release is not known to be part of this one's history, so "since" would claim too much.
+        detail = f"no changes that are not already in {previous.attributes['tag']}"
     return nothing_there_finding(rule_id, release, place, detail)
 
 

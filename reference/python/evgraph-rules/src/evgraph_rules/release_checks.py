@@ -168,7 +168,8 @@ class ChecksPassedBeforeMergeRule:
             return [no_changes_finding(self.id, release, "checks")]
         pulls = release.pull_requests()
         if not pulls:
-            return [nothing_there_finding(self.id, release, "checks", "no change came through a pull request")]
+            detail = "no change came through a pull request linked by GitHub and merged before the release"
+            return [nothing_there_finding(self.id, release, "checks", detail)]
         return [
             _check_finding(
                 self.id, release, pull_name(pull), "merge", parse_time(pull.attributes["merged_at"]), pull

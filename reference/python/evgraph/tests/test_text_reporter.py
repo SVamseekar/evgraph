@@ -67,7 +67,7 @@ def test_ignored_rules_are_marked():
     text = small_release().to_text(ignored=frozenset({"change-reviewed-by-second-person"}))
     marked = [line for line in text.splitlines() if line.endswith("(ignored by the gate)")]
     assert len(marked) == 3
-    assert all("second person" in line or "GitHub shows no approval" in line for line in marked)
+    assert all("second person" in line or "no approval can be counted" in line for line in marked)
 
 
 def finding(rule_id, statement, outcome=Outcome.EXPECTATION_NOT_MET, cited="release_v1.1.0"):
@@ -144,15 +144,15 @@ def test_release_without_changes_says_so_once_per_section():
 
 def test_nothing_is_left_out_when_a_rule_is_ignored():
     text = small_release().to_text(ignored=frozenset({"change-has-pull-request"}))
-    assert "no pull request, so GitHub shows no approval" in text
+    assert "so no approval can be counted" in text
     assert "1 of 3 pull requests: approved before merge" in text  # the commit is not counted as one
 
 
 def test_lines_that_repeat_another_line_are_left_out():
     base = report(range_routes([commit("d", "direct")]))
     repeated = (
-        "no pull request, so GitHub shows no approval",
-        "no change was approved by a second person",
+        "so no approval can be counted",
+        "no change has an approval before merge",
         "no change came through a pull request",
     )
     text = base.to_text()
@@ -160,6 +160,16 @@ def test_lines_that_repeat_another_line_are_left_out():
     assert not any(line in text for line in repeated)
     text = base.to_text(ignored=frozenset({"change-has-pull-request"}))
     assert all(line in text for line in repeated)
+
+
+@pytest.mark.parametrize(
+    "rule_id", ["change-reviewed-by-second-person", "approval-covers-merged-code", "checks-passed-before-merge"]
+)
+def test_a_finding_passed_without_the_one_it_repeats_is_shown(rule_id):
+    base = report(range_routes([commit("d", "direct")]))
+    text = to_text(base.graph, (f for f in base.findings if f.rule_id == rule_id))
+    assert "Not met" in text
+    assert "No findings." not in text
 
 
 def test_an_ignored_line_does_not_hide_the_same_line_of_another_rule():

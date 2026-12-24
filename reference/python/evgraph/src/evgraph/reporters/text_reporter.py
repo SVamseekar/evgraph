@@ -3,8 +3,9 @@
 Grouping adds no meaning (RPS §3.2.3). Findings that are met are counted; every
 other finding still names its pull request or commit. Findings of rules this
 module does not know are shown unchanged under "Other". A finding that repeats
-another line is left out, unless the gate ignores a rule: then the line it
-repeats may be the ignored one, and the cause of a failed gate must be shown.
+another line is left out, but only when the findings that line comes from were
+passed too, and never when the gate ignores a rule: then the line it repeats may
+be the ignored one, and the cause of a failed gate must be shown.
 """
 
 from __future__ import annotations
@@ -122,9 +123,11 @@ def to_text(graph: EvidenceGraph, findings: Iterable[Finding], *, ignored: froze
     nodes = {n.id: n for n in graph.nodes}
     release = next((n for n in graph.nodes if n.type == "Release" and n.attributes.get("is_target")), None)
     changes = _count_changes(graph)
+    findings = list(findings)
+    leave_out_repeats = not ignored and any(f.rule_id == "change-has-pull-request" for f in findings)
     by_rule: dict[str, list[Finding]] = {}
     for finding in findings:
-        if not ignored and _repeats_another_line(finding, nodes[finding.cited_node_ids[0]], changes > 0):
+        if leave_out_repeats and _repeats_another_line(finding, nodes[finding.cited_node_ids[0]], changes > 0):
             continue
         by_rule.setdefault(finding.rule_id, []).append(finding)
 

@@ -12,6 +12,8 @@ from evgraph.adapters.mlflow_adapter import MLflowAdapter, MLflowModelSource
 from evgraph.adapters.model_card import ModelCardAdapter, ModelCardArtifacts
 from evgraph.compose import compose_graphs
 from evgraph.discovery import discover_rules
+from evgraph.framework import group_findings
+from evgraph.packs import Pack, check_rules, load_framework
 from evgraph.report import Report
 
 
@@ -19,7 +21,7 @@ class NoRulesDiscoveredError(RuntimeError):
     """No Rule is registered under the "evgraph.rules" entry_point group, so nothing can be evaluated."""
 
 
-def _evaluate_graph(graph: EvidenceGraph) -> Report:
+def _evaluate_graph(graph: EvidenceGraph, pack: Pack | None = None) -> Report:
     rules = discover_rules()
     if not rules:
         raise NoRulesDiscoveredError(
@@ -28,7 +30,8 @@ def _evaluate_graph(graph: EvidenceGraph) -> Report:
     findings: list = []
     for rule in rules:
         findings.extend(rule.evaluate(graph))
-    return Report(graph=graph, findings=tuple(findings))
+    framework = None if pack is None else group_findings(pack, rules, findings)
+    return Report(graph=graph, findings=tuple(findings), framework=framework)
 
 
 def _mlflow_client(tracking_uri: str):
@@ -123,7 +126,12 @@ def scan_dataset_manifest(manifest_path: str | Path) -> Report:
 
 
 def scan_release(
-    tag: str | None = None, *, repo: str | None = None, since: str | None = None, token: str | None = None
+    tag: str | None = None,
+    *,
+    repo: str | None = None,
+    since: str | None = None,
+    token: str | None = None,
+    framework: str | Pack | None = None,
 ) -> Report:
     """What GitHub recorded about one release: its changes, their reviews and their checks.
 
@@ -131,8 +139,16 @@ def scan_release(
     current folder, and `since` to the release before `tag`. The token is the first one found of
     `token`, GH_TOKEN, GITHUB_TOKEN and `gh auth token`; read access is enough.
 
+    `framework` ("NAME", "NAME@VERSION" or a Pack) groups the report by the tasks of that framework. It
+    defaults to the installed one; "none", or no installed framework, gives the plain report.
+
     The report of a private repository contains private information.
     """
+    if isinstance(framework, Pack):
+        pack = framework
+        check_rules(pack, discover_rules())
+    else:
+        pack = load_framework(framework)
     if repo is not None:
         parts = repo.split("/")
         if len(parts) != 2 or any(not re.fullmatch(r"[A-Za-z0-9._-]+", p) or p in (".", "..") for p in parts):
@@ -143,4 +159,5 @@ def scan_release(
         client = GitHubClient(find_token(token))
     except GitHubError as exc:
         raise AdapterError(ADAPTER_NAME, ADAPTER_VERSION, str(exc)) from exc
-    return _evaluate_graph(GitHubReleaseAdapter().scan(client, GitHubReleaseSource(repo=repo, tag=tag, since=since)))
+    source = GitHubReleaseSource(repo=repo, tag=tag, since=since, extended=pack is not None)
+    return _evaluate_graph(GitHubReleaseAdapter().scan(client, source), pack)

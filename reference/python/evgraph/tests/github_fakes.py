@@ -167,3 +167,13 @@ def range_routes(new, old=(), *, status="ahead", tag="v1.1.0", previous="v1.0.0"
     for item in new:
         routes.setdefault(f"object:{item['sha']}", {"associatedPullRequests": page([])})
     return routes
+
+
+def small_routes() -> dict:
+    """A release with an approved pull request, two without an approval, and a commit without a pull request."""
+    routes = range_routes([commit("a"), commit("b"), commit("c"), commit("d", "chore: direct")])
+    add_pull(routes, 7, ["a"], reviews=[review(1)], runs=[check_run(11)])
+    add_pull(routes, 8, ["b"], runs=[check_run(12, "lint", "failure")])
+    add_pull(routes, 9, ["c"], runs=[check_run(13)])
+    add_checks(routes, "new", [check_run(14), check_run(15, "deploy", "skipped")])
+    return routes

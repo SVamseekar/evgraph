@@ -43,10 +43,11 @@ _RULES = {
 _RULE_ORDER = list(_RULES)
 _INDENT = " " * 16
 _SUBJECT_LENGTH = 60
-_WIDTH = 100
+WIDTH = 100
 
 
-def _one_line(text: str) -> str:
+def one_line(text: str) -> str:
+    """The text without control characters, line breaks or repeated spaces."""
     return " ".join("".join(c if c.isprintable() else " " for c in text).split())
 
 
@@ -83,8 +84,17 @@ def _rule_lines(
         prefix, kind, name = subject
         groups.setdefault((finding.outcome, kind, finding.statement[len(prefix) :]), []).append(name)
     for (outcome, kind, detail), names in groups.items():
-        below = names if kind == "commit" else textwrap.wrap(", ".join(names), _WIDTH - len(_INDENT))
+        below = names if kind == "commit" else textwrap.wrap(", ".join(names), WIDTH - len(_INDENT))
         yield outcome, f"{len(names)} {kind}{'' if len(names) == 1 else 's'}: {detail}", below
+
+
+def heading(graph: EvidenceGraph) -> list[str]:
+    """What the report is about, and what the release was compared with."""
+    return ["  ".join(one_line(part) for part in line.split("  ")) for line in _heading(graph, _target(graph))]
+
+
+def _target(graph: EvidenceGraph) -> EvidenceNode | None:
+    return next((n for n in graph.nodes if n.type == "Release" and n.attributes.get("is_target")), None)
 
 
 def _heading(graph: EvidenceGraph, release: EvidenceNode | None) -> list[str]:
@@ -121,7 +131,7 @@ def _repeats_another_line(finding: Finding, about: EvidenceNode, has_changes: bo
 def to_text(graph: EvidenceGraph, findings: Iterable[Finding], *, ignored: frozenset[str] = frozenset()) -> str:
     """Renders findings as grouped plain text. `ignored` rules are marked, never left out."""
     nodes = {n.id: n for n in graph.nodes}
-    release = next((n for n in graph.nodes if n.type == "Release" and n.attributes.get("is_target")), None)
+    release = _target(graph)
     changes = _count_changes(graph)
     findings = list(findings)
     leave_out_repeats = not ignored and any(f.rule_id == "change-has-pull-request" for f in findings)
@@ -145,7 +155,7 @@ def to_text(graph: EvidenceGraph, findings: Iterable[Finding], *, ignored: froze
         entries = sections.setdefault(section, {})
         entries.update(dict.fromkeys((outcome, line, tuple(below), mark) for outcome, line, below in lines))
 
-    out = ["  ".join(_one_line(part) for part in line.split("  ")) for line in _heading(graph, release)]
+    out = heading(graph)
     if release is not None:
         sections.setdefault("Changes", {})
     for section in ("History", "Changes", "Checks", "Other"):
@@ -153,8 +163,8 @@ def to_text(graph: EvidenceGraph, findings: Iterable[Finding], *, ignored: froze
             continue
         out += ["", f"Changes: {changes}" if section == "Changes" and release is not None else section]
         for outcome, line, below, mark in sorted(sections[section], key=lambda entry: _ORDER.index(entry[0])):
-            out.append(f"  {_LABELS[outcome]:<14}{_one_line(line)}{mark}")
-            out += [_INDENT + _one_line(text) for text in below]
+            out.append(f"  {_LABELS[outcome]:<14}{one_line(line)}{mark}")
+            out += [_INDENT + one_line(text) for text in below]
     if not by_rule:
         out += ["", "No findings."]
     source = "GitHub" if release is not None else "the evidence"

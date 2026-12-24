@@ -1,0 +1,280 @@
+from dataclasses import dataclass, replace
+
+import pytest
+
+from evgraph import Report
+from evgraph.adapters.github_release import GitHubReleaseAdapter, GitHubReleaseSource
+from evgraph.discovery import discover_rules
+from evgraph.framework import group_findings
+from evgraph.packs import check_rules, read_pack, task_fingerprint
+from evgraph_core import EvidenceLevel, EvidenceStrength, Finding, Outcome, Reason
+from github_fakes import FakeClient, add_pull, commit, range_routes, review, small_routes
+from pack_files import catalog, raw, rule, task
+
+REVIEWED = "change-reviewed-by-second-person"
+ANALYSIS = "code-analysis-ran-on-release"
+
+PACK = catalog(
+    task("D.1", rule(REVIEWED), rule(ANALYSIS), does_not_show="that the reviewer looked for problems"),
+    task("D.2", position=2),
+    task("D.3", rule(ANALYSIS), question="how"),
+    task("D.4", strongest="claimed-only"),
+)
+
+
+@dataclass
+class StubRule:
+    id: str
+    findings: tuple = ()
+    name: str = "Stub rule"
+    evidence_strength: EvidenceStrength = EvidenceStrength.RECORDED_BY_PLATFORM
+
+    def evaluate(self, graph):
+        return list(self.findings)
+
+
+def framework_report(routes, content, *stubs) -> Report:
+    pack = read_pack(raw(content), "demo/demo.json")
+    rules = [*discover_rules(), *stubs]
+    check_rules(pack, rules)
+    graph = GitHubReleaseAdapter().scan(FakeClient(routes), GitHubReleaseSource(repo="o/r", extended=True))
+    findings = tuple(found for each in rules for found in each.evaluate(graph))
+    return Report(graph=graph, findings=findings, framework=group_findings(pack, rules, findings))
+
+
+def only(rule_id, **options):
+    return catalog(task("D.1", rule(rule_id, **options)))
+
+
+def pulls(*approvals):
+    """One pull request for each entry: True is approved, False is not, None is approved by nobody known."""
+    names = [f"n{number}" for number in range(1, len(approvals) + 1)]
+    routes = range_routes([commit(name) for name in names])
+    for number, (name, approved) in enumerate(zip(names, approvals), start=1):
+        login = "bob" if approved else None
+        reviews = [] if approved is False else [review(100 + number, login)]
+        add_pull(routes, number, [name], reviews=reviews)
+    return routes
+
+
+def flat(report) -> str:
+    """The text without line breaks, for sentences that wrap."""
+    return " ".join(report.to_text().split())
+
+
+def test_framework_text_matches_expected():
+    assert framework_report(small_routes(), PACK).to_text() == """\
+o/r  v1.1.0  published 2026-01-10
+Compared with v1.0.0
+Demo Rules 1.0. The mapping was not reviewed by an expert.
+
+Who looked?
+  D.1  A second person who can push approved 1 of 4 changes before merge. No such approval: #8, #9,
+       6400000.
+       Evgraph did not look for a code analysis tool.
+       Recorded by GitHub. Does not show that the reviewer looked for problems.
+  Not visible from here:
+  D.2  Did not look: evgraph does not check this yet.
+
+How was it built?
+  Not visible from here:
+  D.3  Evgraph did not look for a code analysis tool.
+       Reason: did not look.
+
+Cannot be seen in a repository: 1 task
+  D.4
+
+This reports what evgraph could see. It is not a compliance verdict."""
+
+
+@pytest.mark.parametrize(
+    "approvals, sentence",
+    [
+        ((True,), "A second person who can push approved 1 of 1 change before merge."),
+        ((True, True), "A second person who can push approved 2 of 2 changes before merge."),
+        ((False,), "No second person who can push approved the 1 change before merge: #1."),
+        ((False, False, False), "No second person who can push approved any of 3 changes before merge: #1, #2, #3."),
+        (
+            (False, None, False),
+            "For 2 of 3 changes, no second person who can push approved before merge: #1, #3. "
+            "Could not tell for 1: #2.",
+        ),
+        (
+            (True, False, None),
+            "A second person who can push approved 1 of 3 changes before merge. No such approval: #2. "
+            "Could not tell for 1: #3.",
+        ),
+        ((None,), "Could not tell for the 1 change whether a second person approved: #1."),
+        ((None, None), "Could not tell for any of 2 changes whether a second person approved: #1, #2."),
+    ],
+)
+def test_sentence_about_approvals(approvals, sentence):
+    text = flat(framework_report(pulls(*approvals), only(REVIEWED)))
+    after = " Recorded by GitHub." if True in approvals else " Reason: not there." if False in approvals else " This "
+    assert f"D.1 {sentence}{after}" in text
+
+
+def test_nothing_approved_is_not_visible():
+    text = framework_report(pulls(False, False), PACK).to_text()
+    who = text.split("Who looked?\n")[1].split("\n\n")[0]
+    assert who.startswith("  Not visible from here:\n  D.1  No second person who can push approved any of 2 changes")
+    assert "before merge: #1, #2." in who
+    assert "Reason: not there; did not look." in who
+    assert "Recorded by GitHub" not in text
+
+
+def test_release_without_changes():
+    text = framework_report(range_routes([]), PACK).to_text()
+    assert "  D.1  v1.1.0: no changes since v1.0.0.\n" in text
+    assert "Recorded by GitHub" not in text
+
+
+def test_long_list_is_cut():
+    text = flat(framework_report(pulls(*[False] * 12), PACK))
+    assert "any of 12 changes before merge: #1, #2, #3, #4, #5 and 7 more." in text
+    assert "#6" not in text
+
+
+def test_text_from_github_and_pack_stays_on_one_line():
+    content = catalog(
+        task("D.1", rule(REVIEWED), does_not_show="that\nit is \x1b[31mgood"),
+        task("D.2", rule("stub"), position=2),
+        name="Demo\nRules",
+        questions=(("who", "Who\u202e\nlooked?"),),
+    )
+    stub = StubRule("stub", (found("stub", "a \x1b[31mred\ntitle", "release_v1.1.0"),), name="Stub")
+    text = framework_report(small_routes(), content, stub).to_text()
+    assert all(line.isprintable() for line in text.split("\n"))
+    assert "Demo Rules 1.0. The mapping" in text
+    assert "\nWho looked?\n" in text
+    assert "Does not show that it is [31mgood." in text
+    assert "a [31mred title." in text
+
+
+def found(rule_id, statement, cited, outcome=Outcome.EXPECTATION_NOT_MET, reason=None):
+    return Finding(
+        id=f"{rule_id}-{cited}",
+        rule_id=rule_id,
+        level=EvidenceLevel.STRUCTURAL,
+        outcome=outcome,
+        statement=statement,
+        cited_node_ids=(cited,),
+        reason=reason,
+    )
+
+
+def test_other_rules_about_changes_give_numbers():
+    text = flat(framework_report(small_routes(), only("change-has-pull-request")))
+    assert "D.1 Change has a pull request: met for 3 of 4. Recorded by GitHub." in text
+
+
+def test_other_rules_name_the_changes_they_could_not_tell_for():
+    text = flat(framework_report(pulls(False, False), only("checks-passed-before-merge")))
+    assert "Checks passed before merge: met for 0 of 2. Could not tell for 2: #1, #2." in text
+    assert "Reason: GitHub no longer has it, or may not." in text
+
+
+def test_silent_rule_says_so_and_has_no_reason():
+    text = framework_report(small_routes(), only("stub"), StubRule("stub")).to_text()
+    assert "  Not visible from here:\n  D.1  Stub rule: this check gave no answer.\n\n" in text
+
+
+def test_related_rules_come_last_and_are_no_evidence():
+    content = catalog(task("D.1", rule("release-history-continuous", "related"), rule(ANALYSIS)))
+    text = framework_report(small_routes(), content).to_text()
+    assert """\
+  Not visible from here:
+  D.1  Evgraph did not look for a code analysis tool.
+       Related: v1.0.0 is part of v1.1.0's history.
+       Reason: did not look.
+""" in text
+
+
+@pytest.mark.parametrize(
+    "strength, words",
+    [
+        ("recorded-by-platform", "Recorded by GitHub."),
+        ("found-and-cross-checked", "Found and cross-checked."),
+        ("found-only", "Found only."),
+    ],
+)
+def test_strength_in_words(strength, words):
+    text = framework_report(small_routes(), only(REVIEWED, strength=strength)).to_text()
+    assert f"       {words} Does not show that the reviewer looked closely.\n" in text
+
+
+def test_reasons_in_words():
+    stub = StubRule("stub", tuple(found("stub", "x", f"pull_{n}", reason=r) for n, r in zip((7, 8, 9), Reason)))
+    text = framework_report(small_routes(), only("stub"), stub).to_text()
+    assert "Reason: not there; not allowed to look; did not look." in text
+
+
+def test_tasks_are_ordered_by_position_with_evidence_first():
+    content = catalog(
+        task("D.1", position=5),
+        task("D.2", rule(ANALYSIS), position=4),
+        task("D.3", rule(REVIEWED), position=3),
+        task("D.4", rule("change-has-pull-request"), position=2),
+        task("D.5", position=1),
+    )
+    lines = framework_report(small_routes(), content).to_text().splitlines()
+    starts = [line[2:].split("  ")[0] for line in lines if line.startswith("  D.") or line.startswith("  Not")]
+    assert starts == ["D.4", "D.3", "Not visible from here:", "D.2", "D.5, D.1"]
+
+
+def test_empty_parts_are_left_out():
+    text = framework_report(small_routes(), only(REVIEWED)).to_text()
+    assert "How was it built?" not in text
+    assert "Not visible" not in text
+    assert "Cannot be seen" not in text
+
+
+def test_long_lists_of_tasks_stay_within_the_width():
+    unchecked = [task(f"LONG.{number}", position=number) for number in range(1, 31)]
+    unseen = [task(f"FAR.{number}", strongest="claimed-only") for number in range(1, 31)]
+    text = framework_report(small_routes(), catalog(*unchecked, *unseen)).to_text()
+    assert max(map(len, text.splitlines())) <= 100
+    assert "LONG.30  Did not look: evgraph does not check this yet." in " ".join(text.split("\n")).replace("    ", "")
+    assert "Cannot be seen in a repository: 30 tasks\n  FAR.1, FAR.2," in text
+
+
+def test_reviewed_tasks_are_counted():
+    first = task("D.1", rule(REVIEWED))
+    pack = read_pack(raw(catalog(first)), "demo/demo.json")
+    review_of = ("Ada", "2026-01-01", "https://example.com", task_fingerprint(pack.tasks[0]))
+    content = catalog(task("D.1", rule(REVIEWED), review=review_of), task("D.2", position=2))
+    text = framework_report(small_routes(), content).to_text()
+    assert "\nDemo Rules 1.0. An expert reviewed the mapping of 1 of 2 tasks.\n" in text
+    assert "not reviewed" not in text
+
+
+def test_finding_order_does_not_change_the_text():
+    report = framework_report(small_routes(), PACK)
+    pack = report.framework.pack
+    again = group_findings(pack, discover_rules(), report.findings[::-1])
+    assert replace(report, framework=again).to_text() == report.to_text()
+
+
+def test_ignored_rules_get_no_mark():
+    report = framework_report(small_routes(), PACK)
+    assert report.to_text(ignored=frozenset({REVIEWED})) == report.to_text()
+
+
+@pytest.mark.parametrize("word", ["satisfied", "compliant", "violation", "test", "score"])
+def test_words_evgraph_does_not_use(word):
+    assert word not in framework_report(small_routes(), PACK).to_text().lower()
+
+
+def test_other_formats_are_refused():
+    report = framework_report(small_routes(), PACK)
+    for method in (
+        "to_json",
+        "to_dict",
+        "to_markdown",
+        "to_sarif",
+        "to_sarif_dict",
+        "to_oscal_assessment_results",
+        "to_oscal_assessment_results_dict",
+    ):
+        with pytest.raises(ValueError, match="--framework none"):
+            getattr(report, method)()

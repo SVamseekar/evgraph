@@ -3,12 +3,16 @@ import io
 import json
 import re
 import sys
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
 from evgraph import Report
+from evgraph.framework import group_findings
+from evgraph.packs.oscal import NAMESPACE
+from evgraph.report import FORMAT_MESSAGE
 from evgraph_cli.main import main
 from evgraph_core import EvidenceEdge, EvidenceGraph, EvidenceLevel, EvidenceNode
 from evgraph_rules import ChangeHasPullRequestRule, ReleaseHistoryContinuousRule
@@ -69,12 +73,12 @@ def scans(monkeypatch):
 def test_release_defaults_to_text(scans, capsys):
     assert main(["release"]) == 0
     assert capsys.readouterr().out.startswith("o/r  v2  published 2026-01-10")
-    assert scans == [(None, {"repo": None, "since": None})]
+    assert scans == [(None, {"repo": None, "since": None, "framework": "none"})]
 
 
 def test_release_passes_its_arguments(scans):
     main(["release", "v2", "--repo", "o/r", "--since", "v1"])
-    assert scans == [("v2", {"repo": "o/r", "since": "v1"})]
+    assert scans == [("v2", {"repo": "o/r", "since": "v1", "framework": "none"})]
 
 
 def test_other_commands_still_default_to_json(capsys):
@@ -144,3 +148,69 @@ def test_output_that_cannot_show_a_character_still_works(scans, monkeypatch):
     assert main(["release"]) == 0
     stream.flush()
     assert b"na\\xefve" in stream.buffer.getvalue()
+
+
+def _prop(name, value):
+    return {"name": name, "ns": NAMESPACE, "value": value}
+
+
+@pytest.fixture
+def demo_pack(monkeypatch):
+    """Installs one framework, "demo" 1.0, with one task that no repository shows."""
+    task = {
+        "id": "D.1",
+        "class": "task",
+        "title": "Train people",
+        "props": [_prop("strongest", "claimed-only")],
+        "links": [{"href": "#demo", "rel": "reference", "text": "Demo Rules, table 1"}],
+        "parts": [{"name": "statement", "prose": "Train everyone."}],
+    }
+    details = {"pack-format": "1", "framework": "demo", "framework-version": "1.0", "framework-name": "Demo Rules"}
+    metadata = {"props": [_prop(name, value) for name, value in details.items()]}
+    content = json.dumps({"catalog": {"metadata": metadata, "controls": [task]}}).encode()
+    monkeypatch.setattr("evgraph.packs.discovery.installed_files", lambda: [("demo/demo.json", content)])
+
+
+@pytest.mark.parametrize("arguments", [[], ["--framework", "demo"], ["--framework", "demo@1.0"]])
+def test_chosen_framework_reaches_the_scan(demo_pack, scans, arguments):
+    assert main(["release", *arguments]) == 0
+    assert scans[0][1]["framework"].framework == "demo"
+
+
+@pytest.mark.parametrize("output_format", ["json", "markdown", "sarif", "oscal"])
+def test_other_formats_with_a_framework_exit_2_before_scanning(demo_pack, scans, capsys, output_format):
+    assert main(["release", "--framework", "demo", "--format", output_format]) == 2
+    captured = capsys.readouterr()
+    assert captured.err == f"evgraph: error: {FORMAT_MESSAGE}\n"
+    assert captured.out == ""
+    assert scans == []
+
+
+@pytest.mark.parametrize("output_format", ["json", "markdown", "sarif", "oscal", "text"])
+def test_framework_none_allows_every_format(demo_pack, scans, output_format):
+    assert main(["release", "--framework", "none", "--format", output_format]) == 0
+    assert scans[0][1]["framework"] == "none"
+
+
+def test_unknown_framework_exits_2_and_names_the_installed_ones(demo_pack, scans, capsys):
+    assert main(["release", "--framework", "nope"]) == 2
+    assert 'no framework "nope" is installed. Installed: demo 1.0.' in capsys.readouterr().err
+    assert scans == []
+
+
+def test_gate_options_work_with_a_framework(demo_pack, monkeypatch, capsys):
+    """The gate judges the findings, whatever report is printed."""
+
+    def scan_release(tag=None, *, framework, **_):
+        plain = _report()
+        return replace(plain, framework=group_findings(framework, [], plain.findings))
+
+    monkeypatch.setattr(cli, "scan_release", scan_release)
+    assert main(["release"]) == 0
+    assert main(["release", "--gate"]) == 1
+    capsys.readouterr()
+    assert main(["release", "--gate", "--ignore", "change-has-pull-request"]) == 0
+    captured = capsys.readouterr()
+    assert "Demo Rules 1.0." in captured.out
+    assert "(ignored by the gate)" not in captured.out
+    assert "ignored by the gate: change-has-pull-request" in captured.err

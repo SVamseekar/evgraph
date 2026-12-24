@@ -7,7 +7,7 @@ from evgraph.adapters.github_release import GitHubReleaseAdapter, GitHubReleaseS
 from evgraph.discovery import discover_rules
 from evgraph.reporters.text_reporter import to_text
 from evgraph_core import EvidenceGraph, EvidenceLevel, Finding, Outcome
-from github_fakes import FakeClient, add_checks, add_pull, check_run, commit, range_routes, review, sha
+from github_fakes import FakeClient, add_checks, add_pull, check_run, commit, range_routes, review, sha, small_routes
 
 LAST_LINE = "This reports what GitHub recorded. It is not a compliance verdict."
 
@@ -18,12 +18,7 @@ def report(routes) -> Report:
 
 
 def small_release():
-    routes = range_routes([commit("a"), commit("b"), commit("c"), commit("d", "chore: direct")])
-    add_pull(routes, 7, ["a"], reviews=[review(1)], runs=[check_run(11)])
-    add_pull(routes, 8, ["b"], runs=[check_run(12, "lint", "failure")])
-    add_pull(routes, 9, ["c"], runs=[check_run(13)])
-    add_checks(routes, "new", [check_run(14), check_run(15, "deploy", "skipped")])
-    return report(routes)
+    return report(small_routes())
 
 
 def test_text_matches_expected():

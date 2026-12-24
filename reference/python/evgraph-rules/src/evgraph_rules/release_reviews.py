@@ -7,14 +7,17 @@ approval-covers-merged-code: such an approval is on the pull request's last comm
 
 from __future__ import annotations
 
-from evgraph_core import EvidenceGraph, EvidenceNode, Finding, Outcome
+from evgraph_core import EvidenceGraph, EvidenceNode, EvidenceStrength, Finding, Outcome, Reason
 
 from evgraph_rules._release_graph import (
     REASONING_CLASS,
     ReleaseGraph,
+    commit_name,
     finding,
     is_author,
     names,
+    no_changes_finding,
+    nothing_there_finding,
     parse_time,
     pull_name,
     without_merge_authors,
@@ -27,10 +30,27 @@ class ChangeReviewedBySecondPersonRule:
     id = "change-reviewed-by-second-person"
     name = "Change was approved by a second person"
     reasoning_class = REASONING_CLASS
+    evidence_strength = EvidenceStrength.RECORDED_BY_PLATFORM
 
     def evaluate(self, graph: EvidenceGraph) -> list[Finding]:
         release = ReleaseGraph(graph)
-        return [self._judge(release, pull) for pull in release.pull_requests()]
+        if release.target is None:
+            return []
+        if not release.has_changes():
+            return [no_changes_finding(self.id, release, "reviews")]
+        return [
+            *(self._judge(release, pull) for pull in release.pull_requests()),
+            *(self._without_pull_request(release, commit) for commit in release.direct_commits()),
+        ]
+
+    def _without_pull_request(self, release: ReleaseGraph, commit: EvidenceNode) -> Finding:
+        return finding(
+            self.id,
+            Outcome.EXPECTATION_NOT_MET,
+            f"{commit_name(commit)}: no pull request, so GitHub shows no approval",
+            release.with_lookup([commit], "reviews"),
+            Reason.NOT_THERE,
+        )
 
     def _judge(self, release: ReleaseGraph, pull: EvidenceNode) -> Finding:
         approvals = release.counting_approvals(pull)
@@ -73,7 +93,13 @@ class ChangeReviewedBySecondPersonRule:
             )
         notes, cited = self._why_not(release, pull)
         statement = "; ".join([f"{pull_name(pull)}: no approval before merge from a second person who can push", *notes])
-        return finding(self.id, Outcome.EXPECTATION_NOT_MET, statement, [pull, *cited])
+        return finding(
+            self.id,
+            Outcome.EXPECTATION_NOT_MET,
+            statement,
+            release.with_lookup([pull, *cited], "reviews"),
+            Reason.NOT_THERE,
+        )
 
     def _why_not(self, release: ReleaseGraph, pull: EvidenceNode) -> tuple[list[str], list[EvidenceNode]]:
         """What GitHub did record, so a reader sees why it does not count."""
@@ -110,9 +136,14 @@ class ApprovalCoversMergedCodeRule:
     id = "approval-covers-merged-code"
     name = "Approval covers the merged code"
     reasoning_class = REASONING_CLASS
+    evidence_strength = EvidenceStrength.RECORDED_BY_PLATFORM
 
     def evaluate(self, graph: EvidenceGraph) -> list[Finding]:
         release = ReleaseGraph(graph)
+        if release.target is None:
+            return []
+        if not release.has_changes():
+            return [no_changes_finding(self.id, release, "reviews")]
         found = []
         for pull in release.pull_requests():
             approvals = release.counting_approvals(pull)
@@ -131,4 +162,7 @@ class ApprovalCoversMergedCodeRule:
             else:
                 outcome, detail = Outcome.EXPECTATION_NOT_MET, "its last commit is not the one that was approved"
             found.append(finding(self.id, outcome, f"{pull_name(pull)}: {detail}", [pull, *(on_last or approvals)]))
+        if not found:
+            detail = "no change was approved by a second person"
+            return [nothing_there_finding(self.id, release, "reviews", detail)]
         return found

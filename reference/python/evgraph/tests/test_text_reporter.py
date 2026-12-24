@@ -66,8 +66,8 @@ def test_text_groups_and_lists_exceptions():
 def test_ignored_rules_are_marked():
     text = small_release().to_text(ignored=frozenset({"change-reviewed-by-second-person"}))
     marked = [line for line in text.splitlines() if line.endswith("(ignored by the gate)")]
-    assert len(marked) == 2
-    assert all("second person" in line for line in marked)
+    assert len(marked) == 3
+    assert all("second person" in line or "GitHub shows no approval" in line for line in marked)
 
 
 def finding(rule_id, statement, outcome=Outcome.EXPECTATION_NOT_MET, cited="release_v1.1.0"):
@@ -101,6 +101,7 @@ def test_first_release_says_so():
     text = report(routes).to_text()
     assert "Not compared with an earlier release (choose one with --since TAG), so this covers the whole history" in text
     assert "Compared with v" not in text
+    assert "History\n  Inconclusive  v1.1.0 was not compared with an earlier release" in text
     assert "Changes: 0" in text
 
 
@@ -134,3 +135,35 @@ def test_words_evgraph_does_not_use(word):
     routes = range_routes([commit("d", "direct")])
     add_checks(routes, "new", [check_run(1, "build")])
     assert word not in report(routes).to_text().lower().split()
+
+
+def test_release_without_changes_says_so_once_per_section():
+    text = report(range_routes([])).to_text()
+    assert text.count("no changes since v1.0.0") == 2  # Changes, Checks
+
+
+def test_nothing_is_left_out_when_a_rule_is_ignored():
+    text = small_release().to_text(ignored=frozenset({"change-has-pull-request"}))
+    assert "no pull request, so GitHub shows no approval" in text
+    assert "1 of 3 pull requests: approved before merge" in text  # the commit is not counted as one
+
+
+def test_lines_that_repeat_another_line_are_left_out():
+    base = report(range_routes([commit("d", "direct")]))
+    repeated = (
+        "no pull request, so GitHub shows no approval",
+        "no change was approved by a second person",
+        "no change came through a pull request",
+    )
+    text = base.to_text()
+    assert "1 commit: no pull request linked by GitHub" in text
+    assert not any(line in text for line in repeated)
+    text = base.to_text(ignored=frozenset({"change-has-pull-request"}))
+    assert all(line in text for line in repeated)
+
+
+def test_an_ignored_line_does_not_hide_the_same_line_of_another_rule():
+    text = report(range_routes([])).to_text(ignored=frozenset({"change-has-pull-request"}))
+    lines = [line for line in text.split("Checks")[0].splitlines() if "no changes since v1.0.0" in line]
+    assert len(lines) == 2
+    assert sum(line.endswith("(ignored by the gate)") for line in lines) == 1

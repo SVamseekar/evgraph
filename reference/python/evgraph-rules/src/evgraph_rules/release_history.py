@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from evgraph_core import EvidenceGraph, Finding, Outcome
+from evgraph_core import EvidenceGraph, EvidenceStrength, Finding, Outcome, Reason
 
 from evgraph_rules._release_graph import REASONING_CLASS, ReleaseGraph, finding
 
@@ -13,17 +13,28 @@ class ReleaseHistoryContinuousRule:
     id = "release-history-continuous"
     name = "Release history is continuous"
     reasoning_class = REASONING_CLASS
+    evidence_strength = EvidenceStrength.RECORDED_BY_PLATFORM
 
     def evaluate(self, graph: EvidenceGraph) -> list[Finding]:
         release = ReleaseGraph(graph)
         if release.target is None:
             return []
-        previous = next(iter(release.linked(release.target.id, "PRECEDED_BY")), None)
+        new = release.target.attributes["tag"]
+        previous = release.previous()
         status = release.target.attributes.get("compare_status")
         if previous is None or status not in ("ahead", "identical", "behind", "diverged"):
-            return []
+            # No lookup records this comparison, so the finding cites only the release.
+            return [
+                finding(
+                    self.id,
+                    Outcome.INCONCLUSIVE,
+                    f"{new} was not compared with an earlier release",
+                    [release.target],
+                    Reason.DID_NOT_LOOK,
+                )
+            ]
 
-        new, old = release.target.attributes["tag"], previous.attributes["tag"]
+        old = previous.attributes["tag"]
         if status in ("ahead", "identical"):
             return [
                 finding(self.id, Outcome.EXPECTATION_MET, f"{old} is part of {new}'s history", [release.target, previous])

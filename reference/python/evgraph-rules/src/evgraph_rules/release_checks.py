@@ -12,9 +12,17 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from datetime import datetime
 
-from evgraph_core import EvidenceGraph, EvidenceNode, Finding, Outcome
+from evgraph_core import EvidenceGraph, EvidenceNode, EvidenceStrength, Finding, Outcome, Reason
 
-from evgraph_rules._release_graph import REASONING_CLASS, ReleaseGraph, finding, parse_time, pull_name
+from evgraph_rules._release_graph import (
+    REASONING_CLASS,
+    ReleaseGraph,
+    finding,
+    no_changes_finding,
+    nothing_there_finding,
+    parse_time,
+    pull_name,
+)
 
 NOT_JUDGED = ("skipped", "neutral")
 MAX_NAMED = 5
@@ -126,8 +134,9 @@ def judge_checks(checks: list[EvidenceNode], cutoff: datetime) -> tuple[Outcome,
 
 
 def _check_finding(
-    rule_id: str, subject: str, moment: str, cutoff: datetime, about: EvidenceNode, checks: list[EvidenceNode]
+    rule_id: str, release: ReleaseGraph, subject: str, moment: str, cutoff: datetime, about: EvidenceNode
 ) -> Finding:
+    checks = release.linked(about.id, "CHECKED_BY")
     outcome, summary = judge_checks(checks, cutoff)
     if outcome is Outcome.EXPECTATION_MET:
         text = f"every check that finished before {moment} had passed by then"
@@ -138,6 +147,8 @@ def _check_finding(
     else:
         text = f"GitHub shows no check from before {moment}; it removes old check records after some time"
     statement = f"{subject}: {text}" + (f" ({summary})" if summary else "")
+    if not checks:
+        return finding(rule_id, outcome, statement, release.with_lookup([about], "checks"), Reason.MAY_BE_DELETED)
     return finding(rule_id, outcome, statement, [about, *checks])
 
 
@@ -147,19 +158,22 @@ class ChecksPassedBeforeMergeRule:
     id = "checks-passed-before-merge"
     name = "Checks passed before merge"
     reasoning_class = REASONING_CLASS
+    evidence_strength = EvidenceStrength.RECORDED_BY_PLATFORM
 
     def evaluate(self, graph: EvidenceGraph) -> list[Finding]:
         release = ReleaseGraph(graph)
+        if release.target is None:
+            return []
+        if not release.has_changes():
+            return [no_changes_finding(self.id, release, "checks")]
+        pulls = release.pull_requests()
+        if not pulls:
+            return [nothing_there_finding(self.id, release, "checks", "no change came through a pull request")]
         return [
             _check_finding(
-                self.id,
-                pull_name(pull),
-                "merge",
-                parse_time(pull.attributes["merged_at"]),
-                pull,
-                release.linked(pull.id, "CHECKED_BY"),
+                self.id, release, pull_name(pull), "merge", parse_time(pull.attributes["merged_at"]), pull
             )
-            for pull in release.pull_requests()
+            for pull in pulls
         ]
 
 
@@ -169,6 +183,7 @@ class ReleaseChecksPassedRule:
     id = "release-checks-passed"
     name = "Release checks passed"
     reasoning_class = REASONING_CLASS
+    evidence_strength = EvidenceStrength.RECORDED_BY_PLATFORM
 
     def evaluate(self, graph: EvidenceGraph) -> list[Finding]:
         release = ReleaseGraph(graph)
@@ -178,10 +193,10 @@ class ReleaseChecksPassedRule:
         return [
             _check_finding(
                 self.id,
+                release,
                 target.attributes["tag"],
                 "release",
                 parse_time(target.attributes["published_at"]),
                 target,
-                release.linked(target.id, "CHECKED_BY"),
             )
         ]

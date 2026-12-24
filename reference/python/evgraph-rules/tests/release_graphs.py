@@ -54,9 +54,15 @@ def pull(number=7, *, reviews=(), checks=(), commits=1, **attributes) -> dict:
 
 
 def release_graph(
-    pulls=(), commits=(), rewritten=(), release_checks=(), compare_status="ahead", previous=True
+    pulls=(),
+    commits=(),
+    rewritten=(),
+    release_checks=(),
+    compare_status="ahead",
+    previous=True,
+    lookups: dict[str, str] | None = None,
 ) -> EvidenceGraph:
-    """`pulls` come from pull(); `commits` and `rewritten` are (sha, subject) pairs."""
+    """`pulls` come from pull(); `commits` and `rewritten` are (sha, subject) pairs; `lookups` maps place to result."""
     target = "release_v1.1.0"
     nodes = [
         node(
@@ -129,4 +135,6 @@ def release_graph(
             add(pull_id, "CHECKED_BY", f"check_{next(_ids)}", "Check", attributes)
     for attributes in release_checks:
         add(target, "CHECKED_BY", f"check_{next(_ids)}", "Check", attributes)
+    for place, result in (lookups or {}).items():
+        add(target, "LOOKED_AT", f"lookup_{place}", "Lookup", {"place": place, "result": result})
     return EvidenceGraph(graph_id="g", created_at=NOW, nodes=tuple(nodes), edges=tuple(edges))

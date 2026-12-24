@@ -14,6 +14,7 @@ import sys
 from importlib.metadata import PackageNotFoundError, version
 
 from evgraph import evaluate_gate, load_framework, scan, scan_dataset_manifest, scan_promotion, scan_release
+from evgraph._text import one_line
 from evgraph.discovery import check_rule_ids
 from evgraph.report import FORMAT_MESSAGE
 from evgraph_core import AdapterError
@@ -24,6 +25,7 @@ _FORMAT_TO_METHOD = {
     "sarif": "to_sarif",
     "oscal": "to_oscal_assessment_results",
 }
+_MAX_GATE_REASONS = 5
 
 
 def _print_report(report, output_format: str, ignored: frozenset[str]) -> None:
@@ -35,6 +37,14 @@ def _print_report(report, output_format: str, ignored: frozenset[str]) -> None:
         # A character the terminal cannot show is escaped; a crash would look like a failed gate.
         sys.stdout.reconfigure(errors="backslashreplace")
     print(output)
+
+
+def _print_gate_reasons(reasons: tuple[str, ...]) -> None:
+    lines = [one_line(reason) for reason in reasons[:_MAX_GATE_REASONS]]
+    if len(reasons) > _MAX_GATE_REASONS:
+        lines.append(f"and {len(reasons) - _MAX_GATE_REASONS} more")
+    for line in lines:
+        print(f"evgraph: gate: {line}", file=sys.stderr)
 
 
 def _add_format_argument(subparser: argparse.ArgumentParser) -> None:
@@ -187,6 +197,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"evgraph: ignored by the gate: {', '.join(sorted(ignored))}", file=sys.stderr)
     if args.gate:
         gate = evaluate_gate(report, fail_on_inconclusive=args.strict, ignore=ignored)
+        if gate.should_fail and report.framework is not None:
+            # This report need not show the findings that failed the gate.
+            _print_gate_reasons(gate.reasons)
         return 1 if gate.should_fail else 0
     return 0
 

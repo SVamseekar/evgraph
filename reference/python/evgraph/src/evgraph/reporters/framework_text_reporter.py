@@ -91,6 +91,18 @@ def _approvals(met: list[str], not_met: list[str], unknown: list[str]) -> str:
     return text + _could_not_tell(unknown)
 
 
+def _numbers(rule_name: str, met: list[str], not_met: list[str], unknown: list[str]) -> str:
+    """The sentences for any other rule about changes. Unknown changes are not counted as answered."""
+    answered = len(met) + len(not_met)
+    if not answered:
+        which = "the 1 change" if len(unknown) == 1 else f"any of {len(unknown)} changes"
+        return f"{rule_name}: could not tell for {which}: {_listed(unknown)}."
+    text = f"{rule_name}: met for {len(met)} of {_count(answered, 'change')} it gave an answer for."
+    if not_met:
+        text += f" Not met: {_listed(not_met)}."
+    return text + _could_not_tell(unknown)
+
+
 def _could_not_tell(unknown: list[str]) -> str:
     return f" Could not tell for {len(unknown)}: {_listed(unknown)}." if unknown else ""
 
@@ -101,15 +113,12 @@ def _rule_text(result: RuleResult, changes: _Changes) -> str:
         text = f"{result.rule_name}: this check gave no answer."
     else:
         met, not_met, unknown = (changes.among(found) for found in (result.met, result.not_met, result.unknown))
-        total = len(met) + len(not_met) + len(unknown)
         parts = []
-        if total and result.link.rule_id == "change-reviewed-by-second-person":
-            parts.append(_approvals(met, not_met, unknown))
-        elif total:
-            text = f"{result.rule_name}: met for {len(met)} of {_count(total, 'change')} it judged."
-            if not_met:
-                text += f" Not met: {_listed(not_met)}."
-            parts.append(text + _could_not_tell(unknown))
+        if met or not_met or unknown:
+            if result.link.rule_id == "change-reviewed-by-second-person":
+                parts.append(_approvals(met, not_met, unknown))
+            else:
+                parts.append(_numbers(result.rule_name, met, not_met, unknown))
         parts += [_sentence(f.statement) for f in result.findings if not changes.is_about_one(f)]
         text = " ".join(dict.fromkeys(parts))
     return one_line(text if result.link.counts else f"Related: {text}")

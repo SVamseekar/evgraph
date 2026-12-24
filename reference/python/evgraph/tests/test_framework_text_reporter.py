@@ -166,13 +166,13 @@ def found(rule_id, statement, cited, outcome=Outcome.EXPECTATION_NOT_MET, reason
 
 def test_other_rules_about_changes_give_numbers():
     text = flat(framework_report(small_routes(), only("change-has-pull-request")))
-    assert "D.1 Change has a pull request: met for 3 of 4 changes it judged. Not met: 6400000. Recorded" in text
+    assert "D.1 Change has a pull request: met for 3 of 4 changes it gave an answer for. Not met: 6400000. Recorded" in text
 
 
-def test_other_rules_count_only_the_changes_they_judged():
-    """One of the four changes was approved, so this rule judged one."""
+def test_other_rules_count_only_the_changes_they_gave_an_answer_for():
+    """One of the four changes was approved, so this rule speaks about one."""
     text = flat(framework_report(small_routes(), only("approval-covers-merged-code")))
-    assert "Approval covers the merged code: met for 1 of 1 change it judged. Recorded by GitHub." in text
+    assert "Approval covers the merged code: met for 1 of 1 change it gave an answer for. Recorded by GitHub." in text
 
 
 def test_other_rules_cut_long_lists():
@@ -180,14 +180,36 @@ def test_other_rules_cut_long_lists():
     stub = StubRule("stub", tuple(found("stub", "x", f"pull_{n}", each) for n, each in enumerate(outcomes, 1)))
     text = flat(framework_report(pulls(*[False] * 13), only("stub"), stub))
     assert (
-        "Stub rule: met for 0 of 13 changes it judged. Not met: #1, #2, #3, #4, #5 and 2 more. "
+        "Stub rule: met for 0 of 7 changes it gave an answer for. Not met: #1, #2, #3, #4, #5 and 2 more. "
         "Could not tell for 6: #8, #9, #10, #11, #12 and 1 more."
     ) in text
 
 
-def test_other_rules_name_the_changes_they_could_not_tell_for():
+MET, NOT_MET, UNKNOWN = Outcome.EXPECTATION_MET, Outcome.EXPECTATION_NOT_MET, Outcome.INCONCLUSIVE
+
+
+@pytest.mark.parametrize(
+    "outcomes, sentence",
+    [
+        (
+            (MET, NOT_MET, NOT_MET, NOT_MET, UNKNOWN),
+            "met for 1 of 4 changes it gave an answer for. Not met: #2, #3, #4. Could not tell for 1: #5.",
+        ),
+        ((MET, UNKNOWN), "met for 1 of 1 change it gave an answer for. Could not tell for 1: #2."),
+        ((UNKNOWN, UNKNOWN), "could not tell for any of 2 changes: #1, #2."),
+        ((UNKNOWN,), "could not tell for the 1 change: #1."),
+    ],
+)
+def test_other_rules_do_not_count_unknown_changes_as_answered(outcomes, sentence):
+    stub = StubRule("stub", tuple(found("stub", "x", f"pull_{n}", each) for n, each in enumerate(outcomes, 1)))
+    text = flat(framework_report(pulls(*[False] * len(outcomes)), only("stub"), stub))
+    after = "Recorded by GitHub." if MET in outcomes else "This reports"
+    assert f"D.1 Stub rule: {sentence} {after}" in text
+
+
+def test_checks_github_no_longer_has_are_unknown():
     text = flat(framework_report(pulls(False, False), only("checks-passed-before-merge")))
-    assert "Checks passed before merge: met for 0 of 2 changes it judged. Could not tell for 2: #1, #2." in text
+    assert "Checks passed before merge: could not tell for any of 2 changes: #1, #2." in text
     assert "Reason: GitHub no longer has it, or may not." in text
 
 

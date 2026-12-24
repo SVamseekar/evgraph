@@ -1,8 +1,9 @@
 """Reads a framework pack from an OSCAL catalog in JSON.
 
-Evgraph's additions are OSCAL properties in its own namespace. Properties in any other namespace, or in
-none, belong to somebody else and are ignored. Everything evgraph needs is checked, so a mistake in a
-pack gives a PackError that names the pack, the task and the problem.
+Evgraph's additions are OSCAL properties in its own namespace. Properties in any other namespace belong to
+somebody else and are ignored. Everything evgraph needs is checked, so a mistake in a pack gives a
+PackError that names the pack, the task and the problem. An evgraph property that is misspelled or has no
+namespace is a mistake too: ignoring it could make a pack claim more than its author wrote.
 """
 
 from __future__ import annotations
@@ -28,6 +29,21 @@ _STRONGEST = {**_STRENGTHS, "claimed-only": None}
 _USES = {"counts": True, "related": False}
 _REVIEWED = {"not-reviewed": False, "reviewed": True}
 
+# Evgraph's property names, by the place they belong to.
+_METADATA_PROPS = {"pack-format", "framework", "framework-version", "framework-name", "question"}
+_TASK_PROPS = {
+    "question-id",
+    "position",
+    "strongest",
+    "expert-review",
+    "reviewer",
+    "review-date",
+    "review-link",
+    "review-fingerprint",
+    "changed-on",
+}
+_RULE_PROPS = {"rule-id", "use", "strength", "own-judgement"}
+
 _FORMAT = re.compile(r"[1-9][0-9]{0,8}")
 _FRAMEWORK = re.compile(r"[a-z0-9-]+")
 _POSITION = re.compile(r"[0-9]{1,9}")
@@ -45,7 +61,10 @@ def read_header(raw: bytes, origin: str) -> tuple[str, str, str]:
     """
     try:
         metadata = _metadata(_catalog(raw))
-        return _framework(metadata), _required(metadata, "framework-version"), _format(metadata)
+        number = _format(metadata)
+        if number == PACK_FORMAT:
+            _check_props(metadata, _METADATA_PROPS)
+        return _framework(metadata), _required(metadata, "framework-version"), number
     except _UNREADABLE as error:
         raise _broken(origin, error) from error
 
@@ -60,6 +79,7 @@ def read_pack(raw: bytes, origin: str) -> Pack:
                 f"the pack {origin} needs a newer evgraph "
                 f"(pack format {number}, this evgraph reads {PACK_FORMAT})"
             )
+        _check_props(metadata, _METADATA_PROPS)
         questions = _questions(metadata)
         return Pack(
             framework=_framework(metadata),
@@ -91,9 +111,29 @@ def _broken(origin: str, error: Exception) -> PackError:
 # Reading JSON values of a known type
 
 
+def _object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """A JSON object. Python would keep the last of two equal keys and say nothing."""
+    found: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in found:
+            raise _Problem(f"the key {_quoted(key)} is given more than once in one object")
+        found[key] = value
+    return found
+
+
+def _quoted(text: str) -> str:
+    """Text from the pack for use in a message: short, and safe to write whatever it holds."""
+    return repr(text if len(text) <= 60 else text[:57] + "...")
+
+
 def _text(value: Any, what: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise _Problem(f"{what} must be text and not empty")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        # JSON can name half of a surrogate pair, which no output could show.
+        raise _Problem(f"{what} has a character that cannot be written") from None
     return value
 
 
@@ -115,7 +155,7 @@ def _only(found: list[dict[str, Any]], what: str) -> dict[str, Any] | None:
 
 def _known(words: dict[str, Any], word: str, what: str) -> Any:
     if word not in words:
-        raise _Problem(f"the {what} {word!r} is unknown")
+        raise _Problem(f"the {what} {_quoted(word)} is unknown")
     return words[word]
 
 
@@ -126,10 +166,28 @@ def _date(value: str, what: str) -> date:
             return date.fromisoformat(value)
     except ValueError:
         pass
-    raise _Problem(f"the {what} {value!r} is not a date like 2026-01-31")
+    raise _Problem(f"the {what} {_quoted(value)} is not a date like 2026-01-31")
 
 
 # Reading OSCAL properties, links and parts
+
+
+def _refuse_unmarked(holder: dict[str, Any], names: set[str]) -> None:
+    """A property with one of evgraph's names and no namespace is a mistake, not somebody else's."""
+    for prop in _entries(holder, "props"):
+        if "ns" in prop:
+            _text(prop["ns"], "the namespace of a property")
+        elif (name := _text(prop.get("name"), "the name of a property")) in names:
+            raise _Problem(f"the property {name} needs evgraph's namespace, {NAMESPACE}")
+
+
+def _check_props(holder: dict[str, Any], names: set[str]) -> None:
+    _refuse_unmarked(holder, names)
+    for prop in _entries(holder, "props"):
+        if prop.get("ns") == NAMESPACE:
+            name = _text(prop.get("name"), "the name of a property")
+            if name not in names:
+                raise _Problem(f"the property {_quoted(name)} is unknown")
 
 
 def _props(holder: dict[str, Any], name: str) -> list[dict[str, Any]]:
@@ -173,7 +231,7 @@ def _required_prose(holder: dict[str, Any], name: str) -> str:
 
 def _catalog(raw: bytes) -> dict[str, Any]:
     try:
-        document = json.loads(raw)
+        document = json.loads(raw, object_pairs_hook=_object)
     except ValueError as error:
         raise _Problem(f"it is not JSON ({error})") from error
     catalog = document.get("catalog") if isinstance(document, dict) else None
@@ -190,16 +248,17 @@ def _metadata(catalog: dict[str, Any]) -> dict[str, Any]:
 
 
 def _format(metadata: dict[str, Any]) -> str:
+    _refuse_unmarked(metadata, {"pack-format"})
     number = _required(metadata, "pack-format")
     if not _FORMAT.fullmatch(number):
-        raise _Problem(f"the pack-format {number!r} is unknown")
+        raise _Problem(f"the pack-format {_quoted(number)} is unknown")
     return number
 
 
 def _framework(metadata: dict[str, Any]) -> str:
     framework = _required(metadata, "framework")
     if not _FRAMEWORK.fullmatch(framework):
-        raise _Problem(f"the framework {framework!r} may only have lower-case letters, digits and '-'")
+        raise _Problem(f"the framework {_quoted(framework)} may only have lower-case letters, digits and '-'")
     if framework == "none":
         raise _Problem("the framework may not be named 'none'")
     return framework
@@ -210,7 +269,7 @@ def _questions(metadata: dict[str, Any]) -> tuple[Question, ...]:
     for prop in _props(metadata, "question"):
         question_id = _text(prop.get("class"), "the class of a question")
         if question_id in questions:
-            raise _Problem(f"the question {question_id!r} is given more than once")
+            raise _Problem(f"the question {_quoted(question_id)} is given more than once")
         questions[question_id] = Question(question_id, _text(prop.get("value"), "the value of question"))
     return tuple(questions.values())
 
@@ -230,11 +289,11 @@ def _tasks(catalog: dict[str, Any], question_ids: set[str]) -> tuple[Task, ...]:
     for control in _controls(catalog):
         task_id = _text(control.get("id"), "the id of a control")
         try:
-            kind = control.get("class")
+            kind = _text(control.get("class"), "the class of a control")
             if kind == "retired":
                 continue
             if kind != "task":
-                raise _Problem(f"the class {kind!r} is unknown")
+                raise _Problem(f"the class {_quoted(kind)} is unknown")
             if task_id in tasks:
                 raise _Problem("the task is given more than once")
             task = _task(control, task_id, question_ids)
@@ -242,16 +301,19 @@ def _tasks(catalog: dict[str, Any], question_ids: set[str]) -> tuple[Task, ...]:
                 taken_by = places.setdefault((task.question_id, task.position), task_id)
                 if taken_by != task_id:
                     raise _Problem(
-                        f"the position {task.position} in the question {task.question_id!r} "
+                        f"the position {task.position} in the question {_quoted(task.question_id)} "
                         f"is already taken by {taken_by}"
                     )
             tasks[task_id] = task
         except _Problem as problem:
             raise _Problem(f"{task_id}: {problem}") from problem
+    if not tasks:
+        raise _Problem("it has no task")
     return tuple(tasks.values())
 
 
 def _task(control: dict[str, Any], task_id: str, question_ids: set[str]) -> Task:
+    _check_props(control, _TASK_PROPS)
     strongest = _known(_STRONGEST, _required(control, "strongest"), "strongest")
     claimed_only = strongest is None
     prop = _optional if claimed_only else _required
@@ -259,10 +321,10 @@ def _task(control: dict[str, Any], task_id: str, question_ids: set[str]) -> Task
 
     question_id = prop(control, "question-id")
     if question_id is not None and question_id not in question_ids:
-        raise _Problem(f"the question {question_id!r} is unknown")
+        raise _Problem(f"the question {_quoted(question_id)} is unknown")
     position = prop(control, "position")
     if position is not None and not _POSITION.fullmatch(position):
-        raise _Problem(f"the position {position!r} is not a whole number")
+        raise _Problem(f"the position {_quoted(position)} is not a whole number")
     rules = _rules(control)
     if claimed_only and rules:
         raise _Problem("a claimed-only task cannot have linked rules")
@@ -304,12 +366,13 @@ def _rules(control: dict[str, Any]) -> tuple[RuleLink, ...]:
             continue
         link = _rule_link(part)
         if link.rule_id in links:
-            raise _Problem(f"the rule {link.rule_id!r} is linked twice")
+            raise _Problem(f"the rule {_quoted(link.rule_id)} is linked twice")
         links[link.rule_id] = link
     return tuple(links.values())
 
 
 def _rule_link(part: dict[str, Any]) -> RuleLink:
+    _check_props(part, _RULE_PROPS)
     strength = _optional(part, "strength")
     return RuleLink(
         rule_id=_required(part, "rule-id"),

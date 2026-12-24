@@ -165,6 +165,17 @@ def reviewed_on(day):
     return change
 
 
+def unmarked_prop(where, name, value="x"):
+    """The property has no namespace at all."""
+
+    def change(pack):
+        props = [p for p in where(pack)["props"] if p["name"] != name]
+        where(pack)["props"] = [*props, {"name": name, "value": value}]
+        return pack
+
+    return change
+
+
 def _use(pack):
     return _named(_rule(pack)["props"], "use")
 
@@ -190,12 +201,22 @@ BROKEN_PACK = [
     (set_key(lambda pack: pack["catalog"], "groups", None), "groups must be a list"),
     (set_key(_task, "id", 3), "the id of a control must be text"),
     (drop_key(_task, "id"), "the id of a control must be text"),
+    (set_key(_task, "id", "D\ud800"), "the id of a control has a character that cannot be written"),
+    (add_prop(_metadata, "framwork", "x"), "the property 'framwork' is unknown"),
+    (add_prop(_metadata, "strength", "found-only"), "the property 'strength' is unknown"),
+    *(
+        (unmarked_prop(_metadata, name), f"the property {name} needs evgraph's namespace")
+        for name in ("pack-format", "framework", "framework-version", "framework-name", "question")
+    ),
+    (set_key(lambda pack: pack["catalog"], "groups", []), "it has no task"),
+    (set_key(_task, "class", "retired"), "it has no task"),
 ]
 
 BROKEN_TASK = [
     (set_key(_task, "class", "practice"), "the class 'practice' is unknown"),
-    (set_key(_task, "class", ["task"]), "the class ['task'] is unknown"),
-    (drop_key(_task, "class"), "the class None is unknown"),
+    (set_key(_task, "class", "x" * 5000), "the class 'xxx"),
+    (set_key(_task, "class", ["task"]), "the class of a control must be text"),
+    (drop_key(_task, "class"), "the class of a control must be text"),
     (add_task("D.1", position=2), "the task is given more than once"),
     (drop_key(_task, "title"), "title must be text"),
     (set_key(_task, "title", 3), "title must be text"),
@@ -246,6 +267,30 @@ BROKEN_TASK = [
     (set_key(_rule, "links", []), "a linked rule needs a reference link or the property own-judgement"),
     (add_prop(_rule, "own-judgement", "x"), "has both a reference link and the property own-judgement"),
     (set_key(_use, "name", ["use"]), "the name of a property must be text"),
+    (set_key(_use, "ns", None), "the namespace of a property must be text"),
+    (add_prop(_task, "changedon", "2026-01-02"), "the property 'changedon' is unknown"),
+    (add_prop(_task, "y" * 5000, "x"), "the property 'yyy"),
+    (add_prop(_rule, "strenght", "found-only"), "the property 'strenght' is unknown"),
+    *(
+        (unmarked_prop(_task, name), f"the property {name} needs evgraph's namespace")
+        for name in (
+            "question-id",
+            "position",
+            "strongest",
+            "expert-review",
+            "reviewer",
+            "review-date",
+            "review-link",
+            "review-fingerprint",
+            "changed-on",
+        )
+    ),
+    *(
+        (unmarked_prop(_rule, name), f"the property {name} needs evgraph's namespace")
+        for name in ("rule-id", "use", "strength", "own-judgement")
+    ),
+    (set_key(_task, "title", "Look \ud800"), "title has a character that cannot be written"),
+    (set_key(_objects, "prose", "\udfff"), "the prose of assessment-objects has a character that cannot"),
 ]
 
 
@@ -255,6 +300,8 @@ def test_broken_pack_names_pack_and_problem(change, problem):
         read_pack(raw(change(catalog(task("D.1", rule("r"))))), ORIGIN)
     assert str(error.value).startswith(f"the pack {ORIGIN} is broken: ")
     assert problem in str(error.value)
+    str(error.value).encode("utf-8")
+    assert len(str(error.value)) < 250
 
 
 @pytest.mark.parametrize("change, problem", BROKEN_TASK)
@@ -385,12 +432,61 @@ def test_tasks_are_found_at_any_depth_and_retired_ones_skipped():
 
 
 def test_properties_of_others_are_ignored():
-    pack = catalog(task("D.1"))
-    _task(pack)["props"] += [
-        {"name": "strongest", "ns": "https://example.org/ns", "value": "x"},
-        {"name": "strongest", "value": "x"},
-    ]
+    pack = catalog(task("D.1", rule("r")))
+    foreign = [{"name": name, "ns": "https://example.org/ns", "value": "x"} for name in ("strongest", "mine")]
+    unmarked = [{"name": name, "value": "x"} for name in ("label", "status", "mine")]
+    for place in (_metadata, _task, _rule):
+        place(pack)["props"] += foreign + unmarked
     assert read_pack(raw(pack), ORIGIN).tasks[0].strongest is EvidenceStrength.RECORDED_BY_PLATFORM
+
+
+@pytest.mark.parametrize(
+    "once, twice",
+    [
+        ('"name": "strength",', '"name": "strength", "name": "strength",'),
+        ('"class": "task",', '"class": "retired", "class": "task",'),
+        ('"catalog":', '"catalog": {}, "catalog":'),
+    ],
+)
+def test_a_repeated_key_is_an_error(once, twice):
+    content = raw(catalog(task("D.1", rule("r", strength="found-only")))).decode()
+    assert content.count(once) == 1
+    for reader in (read_header, read_pack):
+        with pytest.raises(PackError, match="is broken: the key '.*' is given more than once in one object"):
+            reader(content.replace(once, twice).encode(), ORIGIN)
+
+
+def test_a_repeated_key_with_a_lone_surrogate_can_be_reported():
+    with pytest.raises(PackError) as error:
+        read_pack(b'{"\\ud800": 1, "\\ud800": 2}', ORIGIN)
+    str(error.value).encode("utf-8")
+
+
+def test_a_surrogate_pair_is_ordinary_text():
+    content = raw(catalog(task("D.1", title="Look \U0001f600")))
+    assert b"\\ud83d\\ude00" in content
+    assert read_pack(content, ORIGIN).tasks[0].title == "Look \U0001f600"
+
+
+def test_a_task_without_linked_rules_is_fine():
+    assert read(task("D.1")).tasks[0].rules == ()
+
+
+def test_the_header_names_unknown_and_unmarked_properties():
+    for change, problem in (
+        (add_prop(_metadata, "framwork", "x"), "the property 'framwork' is unknown"),
+        (unmarked_prop(_metadata, "framework"), "the property framework needs evgraph's namespace"),
+    ):
+        with pytest.raises(PackError, match=problem):
+            read_header(raw(change(catalog(task("D.1")))), ORIGIN)
+
+
+def test_a_newer_format_may_have_new_properties():
+    pack = set_prop(_metadata, "pack-format", "2")(catalog(task("D.1")))
+    pack = raw(add_prop(_metadata, "new-in-2", "x")(pack))
+    assert read_header(pack, ORIGIN) == ("demo", "1.0", "2")
+    with pytest.raises(PackError, match="needs a newer evgraph"):
+        read_pack(pack, ORIGIN)
 
 
 def test_the_header_is_read_without_the_tasks():

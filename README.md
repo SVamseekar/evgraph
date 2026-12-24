@@ -50,6 +50,7 @@ and the trail of what was checked.
 | [`evgraph-rules`](reference/python/evgraph-rules/) | Built-in rule pack (discoverable via entry points) | [![PyPI](https://img.shields.io/pypi/v/evgraph-rules.svg)](https://pypi.org/project/evgraph-rules/) |
 | [`evgraph`](reference/python/evgraph/) | Adapters, reporters, and the `scan()` / `scan_dataset_manifest()` API | [![PyPI](https://img.shields.io/pypi/v/evgraph.svg)](https://pypi.org/project/evgraph/) |
 | [`evgraph-cli`](reference/python/evgraph-cli/) | `evgraph` command-line tool | [![PyPI](https://img.shields.io/pypi/v/evgraph-cli.svg)](https://pypi.org/project/evgraph-cli/) |
+| [`evgraph-ssdf`](reference/python/evgraph-ssdf/) | Framework pack: NIST SSDF 1.1, as data | Not published yet |
 
 All packages are versioned together at **0.2.0** (see [CHANGELOG](CHANGELOG.md)).
 
@@ -88,6 +89,7 @@ pip install -e reference/python/evgraph-core
 pip install -e reference/python/evgraph-rules
 pip install -e reference/python/evgraph
 pip install -e reference/python/evgraph-cli
+pip install -e reference/python/evgraph-ssdf   # optional: report a release by NIST SSDF 1.1
 ```
 
 ---
@@ -103,6 +105,8 @@ pip install -e reference/python/evgraph-cli
   adapter (`evgraph[mlflow]`)
 - [`evgraph-cli`](https://pypi.org/project/evgraph-cli/) — depends on
   `evgraph`
+- [`evgraph-ssdf`](reference/python/evgraph-ssdf/) — depends on `evgraph-cli`;
+  not on PyPI yet
 
 `pytest>=7` is required to run the test suite for any package
 (`pip install "<package>[test]"`).
@@ -139,6 +143,9 @@ evgraph release            # the latest release of the repository you are in
 evgraph release v0.1.3 --repo SVamseekar/evgraph
 ```
 
+Without a framework package, or with `--framework none`, the report looks like
+this:
+
 ```text
 SVamseekar/evgraph  v0.1.3  published 2026-10-04
 Compared with v0.1.2
@@ -166,14 +173,58 @@ evgraph writes nothing to GitHub.
 
 - `--since TAG` chooses what to compare with. Without it, evgraph takes the
   release before.
-- `--format` also accepts `json`, `markdown`, `sarif` and `oscal`.
-- `--gate` returns exit code `1` for unmet expectations. If you work alone,
-  nobody else can approve your changes, so add
-  `--ignore change-reviewed-by-second-person`. The finding stays in the report.
+- `--format` also accepts `json`, `markdown`, `sarif` and `oscal`. With a
+  framework package installed, add `--framework none` to use them.
+- `--gate` returns exit code `1` for unmet expectations, and `--gate --strict`
+  also when evgraph could not tell. A release without any changes does not pass
+  the gate, and a first release does not pass `--gate --strict`, because there
+  is no earlier release to compare it with.
+- If you work alone, nobody else can approve your changes, so add
+  `--ignore change-reviewed-by-second-person --ignore approval-covers-merged-code`.
+  The findings stay in the report. Without `--strict`, the gate lets "could not
+  tell" pass. An approval by an account that no longer exists is such a case,
+  also when you ignore only `change-reviewed-by-second-person`.
 
 **A report on a private repository contains private information**: usernames,
 first lines of commit messages, and check names. Treat it like the
 repository itself. Email addresses are never recorded.
+
+### By framework (not yet released)
+
+> The package `evgraph-ssdf` is not on PyPI yet. Install all five packages from
+> source to try it.
+
+With `evgraph-ssdf` installed, `evgraph release` reports by the tasks of
+[NIST SSDF 1.1](https://doi.org/10.6028/NIST.SP.800-218), a list of 42 practices
+for secure software development:
+
+```bash
+evgraph release v1.2.0 --repo OWNER/REPO
+```
+
+<!-- output -->
+
+Each task shows the strongest evidence that was found, which changes it covers
+and what it does not show. A task without evidence says why.
+
+- **Most tasks are not checked yet.** Only PW.7.2, code review and code
+  analysis, has rules so far, and evgraph does not look for code analysis tools
+  yet. 12 of the 42 tasks cannot be seen in a repository at all.
+- NIST did not make or endorse the pack, and no expert has reviewed the mapping.
+- There is no score. A report does not say whether a project follows the SSDF.
+
+`--framework` chooses what to report by:
+
+| Option | Report |
+| --- | --- |
+| not given | The one installed framework, or the plain report when none is installed. With several installed, an error lists them. |
+| `--framework ssdf` | That framework, in its newest installed version |
+| `--framework ssdf@1.1` | That version |
+| `--framework none` | The plain report |
+
+With a framework, only text output is available. `--gate` still counts the
+findings of every rule, also of rules that the framework report does not show;
+`--framework none` shows them all.
 
 ### CI Promotion Gate
 
@@ -262,6 +313,12 @@ only a green or red badge.
 Third-party rule packs register under the `evgraph.rules` entry-point group.
 Install a pack; `scan()` picks it up—no changes to core packages required.
 
+### Framework packs (not yet released)
+
+A framework pack is a data file that links the tasks of a framework to rules. It
+holds no code, and registers under the `evgraph.packs` entry-point group. The
+format is in the [plugin specification](docs/specs/PES-v0.1.md).
+
 ---
 
 ## Who it is for
@@ -305,7 +362,7 @@ For the full boundary list, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 ```
 evgraph/
   docs/                 Architecture, roadmap, specs, research
-  reference/python/     Installable packages (evgraph-core, evgraph-rules, evgraph, evgraph-cli)
+  reference/python/     Installable packages (evgraph-core, evgraph-rules, evgraph, evgraph-cli, evgraph-ssdf)
   examples/             Runnable end-to-end demos
 ```
 
@@ -315,12 +372,13 @@ evgraph/
 
 ```bash
 source .venv/bin/activate
-pip install pytest
+pip install pytest "jsonschema>=4"
 
 pytest reference/python/evgraph-core -q
 pytest reference/python/evgraph-rules -q
 pytest reference/python/evgraph -q
 pytest reference/python/evgraph-cli -q
+pytest reference/python/evgraph-ssdf -q
 ```
 
 CI runs the same suite on Python 3.10–3.12.
@@ -330,7 +388,7 @@ CI runs the same suite on Python 3.10–3.12.
 ## Versioning
 
 Semantic Versioning. Monorepo releases use annotated tags (`v0.1.0`, …).
-All four packages share a version for each release train. Maintainers: see
+All five packages share a version for each release train. Maintainers: see
 [`docs/publishing.md`](docs/publishing.md) (tag → Trusted Publishing → PyPI).
 
 ---

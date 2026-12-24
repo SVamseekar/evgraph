@@ -1,7 +1,9 @@
 # Rule Evaluation Specification (RES)
 
-**Version:** 0.1 (Proposed)
+**Version:** 0.2 (Proposed)
 **Status:** Draft — not an industry standard. This is a proposed specification for the `evgraph` open-source Python ecosystem. It is expected to change based on findings from the reference implementation.
+
+**Changes from 0.1:** a rule may declare an evidence strength (§3.1), a rule always answers for its subject (§3.2), and a finding may carry a reason (§4.1, §4.2). A rule or finding without the two new fields stays valid. ADR-0010 and ADR-0011 in `docs/ARCHITECTURE.md` give the reasons for these changes.
 
 ---
 
@@ -15,6 +17,7 @@ RES defines how a **Rule** evaluates an **Evidence Graph** (EGS) and produces **
 - The `Finding` structure
 - The evidence-level hierarchy's confidence-inheritance rule, formalized as a type invariant on `Finding.level`
 - The outcome vocabulary a `Finding` may use to express agreement/disagreement with a rule's expectation
+- Two optional statements: how the evidence behind a rule is known, and why a finding lacks evidence
 - Lifecycle and reproducibility guarantees for rule evaluation
 
 RES exists to test one hypothesis: **that graph evaluation can produce explainable, traceable findings without ever claiming an epistemic certainty the evidence graph itself does not support, and without issuing a compliance verdict.** As with EGS, every concept here is included because a concrete case in the `evgraph` reference implementation required it.
@@ -25,14 +28,14 @@ RES exists to test one hypothesis: **that graph evaluation can produce explainab
 
 Every other rule in this document is a consequence of this principle, not an independent design choice. §4.3 formalizes it as a type invariant.
 
-### 1.3 Non-Goals (v0.1)
+### 1.3 Non-Goals (v0.2)
 
 | Deferred concept | Why deferred |
 |---|---|
-| **Requirement / Assessment aggregation** | RES v0.1 defines only `Rule → Finding`. It does not define how multiple findings combine into a higher-level object (a "Requirement," "Control," "Obligation," or equivalent). **First resolution attempt (Stage 3):** with `evgraph-rules` now a real, independently-versioned package containing two rules (`approval-precedes-deployment`, `dataset-manifest-complete`), no natural Requirement-level grouping emerged between them — they evaluate unrelated governance artifacts (deployment workflow vs. dataset metadata) and share nothing beyond both implementing `Rule`. This is evidence *against* "rule-pack membership" being a meaningful aggregation boundary, not merely an absence of evidence. Remains deferred; revisit when a rule pack demonstrates multiple rules evaluating one externally identifiable obligation (e.g., several rules that together check one named regulatory article) — that is a sharper trigger than "multiple rule packs exist." See `docs/ARCHITECTURE.md` ADR-0006. |
+| **Requirement / Assessment aggregation** | RES defines only `Rule → Finding`. It does not define how multiple findings combine into a higher-level object. **Grouping findings under a requirement lives above RES:** a framework pack links requirements to rules, and `evgraph` does the grouping. A rule and a finding know nothing about it. See `docs/ARCHITECTURE.md` ADR-0010 for the decision and PES §3.4 for packs. How it came to this: **First resolution attempt (Stage 3):** with `evgraph-rules` now a real, independently-versioned package containing two rules (`approval-precedes-deployment`, `dataset-manifest-complete`), no natural Requirement-level grouping emerged between them — they evaluate unrelated governance artifacts (deployment workflow vs. dataset metadata) and share nothing beyond both implementing `Rule`. This is evidence *against* "rule-pack membership" being a meaningful aggregation boundary, not merely an absence of evidence. The sharper trigger named then, multiple rules evaluating one externally identifiable obligation (ADR-0006), was met by task PW.7.2 of NIST SSDF 1.1. |
 | **Recommendation generation** | A rule identifying a deviation does not imply it can prescribe a fix. Recommendations, if they exist, are a separate layer built on top of `Finding`, not a field within it. |
-| **Rule scheduling, dispatch, and indexing** | RES defines what a rule *is* (a pure function over a graph), not how an engine schedules, parallelizes, or optimizes rule execution. That is APS/engine territory. In particular, RES v0.1 does not define a subscription or node-type-filtering mechanism — a rule receives the whole graph and uses EGS's traversal operations (EGS §6) itself. |
-| **Confidence combination across findings** | If two findings about the same subject disagree or reinforce each other, RES v0.1 does not define how to combine their confidence. No reference case has required this yet; it is likely entangled with the deferred Requirement/Assessment question above. |
+| **Rule scheduling, dispatch, and indexing** | RES defines what a rule *is* (a pure function over a graph), not how an engine schedules, parallelizes, or optimizes rule execution. That is APS/engine territory. In particular, RES does not define a subscription or node-type-filtering mechanism — a rule receives the whole graph and uses EGS's traversal operations (EGS §6) itself. |
+| **Confidence combination across findings** | If two findings about the same subject disagree or reinforce each other, RES does not define how to combine their confidence. No reference case has required this yet. Grouping under a requirement (above) does not combine confidence either: every finding keeps its own level. |
 | **Compliance verdicts, severity, or PASS/FAIL** | Explicitly and permanently out of scope — not a "not yet," but a hard boundary. See §1.1 and the project README. A `Finding.outcome` expresses agreement with a rule's own stated expectation, never a legal or regulatory judgment. |
 
 If a future version of RES adds any of the above, it must cite the specific reference-implementation case that required it, per §1.1.
@@ -45,10 +48,12 @@ If a future version of RES adds any of the above, it must cite the specific refe
 |---|---|
 | **Rule** | A pure function that evaluates an `EvidenceGraph` and produces zero or more `Finding`s. |
 | **Reasoning Class** | An `EvidenceLevel` (EGS §3.4) declared by a rule, representing the strongest epistemic claim its reasoning *process* can support — independent of the evidence level of the nodes it happens to cite. |
+| **Evidence Strength** | An optional statement by a rule of how the evidence it reads is known: `RECORDED_BY_PLATFORM`, `CROSS_CHECKED` or `FOUND_ONLY` — see §3.1. Independent of evidence level. |
 | **Finding** | A rule's output: a traceable, evidence-cited statement of what was observed, together with whether it matches the rule's own declared expectation. Never a verdict. |
 | **Outcome** | One of `EXPECTATION_MET`, `EXPECTATION_NOT_MET`, `INCONCLUSIVE` — see §4.2. Expresses agreement with the rule's expectation, not compliance with any external standard. |
+| **Reason** | An optional statement by a finding of why it could not rest on the evidence it looked for: `NOT_THERE`, `NOT_ALLOWED_TO_LOOK`, `DID_NOT_LOOK` or `MAY_BE_DELETED` — see §4.2. |
 
-Terms defined in EGS (`EvidenceGraph`, `EvidenceNode`, `EvidenceEdge`, `EvidenceLevel`, `trace`) are used here as defined there and are not redefined. Terms not defined in either document (`Requirement`, `Assessment`, `Recommendation`) are out of scope for RES v0.1 (§1.3).
+Terms defined in EGS (`EvidenceGraph`, `EvidenceNode`, `EvidenceEdge`, `EvidenceLevel`, `trace`) are used here as defined there and are not redefined. `Requirement` is defined in PES §2. `Assessment` and `Recommendation` are defined nowhere and are out of scope (§1.3).
 
 ---
 
@@ -61,6 +66,7 @@ Rule:
     id: str                      # unique identifier for this rule
     name: str                    # human-readable name
     reasoning_class: EvidenceLevel   # epistemic ceiling of this rule's reasoning method
+    evidence_strength: EvidenceStrength   # optional: how the evidence it reads is known
 
     evaluate(graph: EvidenceGraph) -> list[Finding]
 ```
@@ -69,6 +75,17 @@ Rule:
 - A rule uses the traversal operations guaranteed by EGS §6 (`neighbors`, `ancestors`, `descendants`, `trace`) to navigate the graph. RES defines no additional query mechanism.
 - Rules may return findings in arbitrary order; consumers MUST NOT depend on list order to infer meaning (e.g., severity, priority, or sequence).
 - `reasoning_class` is declared once per rule, not computed. It describes the method — e.g., an exact-equality/existence check declares `STRUCTURAL`; a cross-node timestamp comparison declares `CONSISTENCY`; a fuzzy-matching or pattern-based check declares `HEURISTIC`; a rule requiring human-level judgment to be reliable (including any LLM-assisted evaluation) declares `INTERPRETIVE`.
+- `evidence_strength` is optional and declared once per rule. It says where the proof comes from, while an evidence level says how much interpretation was needed. The two are never merged, and strength has no part in computing `Finding.level` (§4.3).
+
+```
+EvidenceStrength (enum, strongest first):
+    RECORDED_BY_PLATFORM     # the platform recorded the event or setting itself, e.g. a review on GitHub
+    CROSS_CHECKED            # something was found, and an independent record agrees with it
+    FOUND_ONLY               # something was found, and nothing else confirms it
+```
+
+- A rule without `evidence_strength` is valid and is evaluated like any other. A framework pack cannot link to it (PES §3.4). A value that is not an `EvidenceStrength` is an error. In `evgraph-core`, `rule_strength(rule)` reads the field and returns nothing when the rule does not declare it.
+- Nothing can check whether a rule declares its strength honestly, just as nothing can check `reasoning_class`.
 
 ### 3.2 Rule Invariants
 
@@ -78,6 +95,7 @@ A conforming `Rule` implementation MUST satisfy:
 2. **Evgraphiary closure** — every `cited_node_ids` entry in every `Finding` a rule returns must be the `id` of a node present in the input graph. A rule must not cite evidence that does not exist in the graph it was given.
 3. **Order independence** — the result of evaluating a set of independent rules must not depend on the order in which they are run.
 4. **Reproducibility** — given the same `EvidenceGraph` and the same rule implementation, `evaluate` must produce identical `Finding`s. This follows from purity but is stated separately because it is the property that makes rules testable, cacheable, and auditable: a `Finding` must be re-derivable from its cited evidence at any later time, not merely produced once.
+5. **An answer for its subject** — a rule must return at least one `Finding` whenever the graph holds the subject the rule is about, and none when it does not. The rule's author defines the subject and should document it. For the release rules it is the release being reported on, so they stay silent about a model card, and they answer for a release that has no changes at all. For `code-analysis-ran-on-release` it is the adapter's record of whether it looked for code analysis. When the subject is there and the evidence is not, the rule says so with an outcome and, where it applies, a reason (§4.2). Silence would leave a reader unable to tell "nothing found" from "nothing checked".
 
 ---
 
@@ -94,12 +112,15 @@ Finding:
     statement: str                  # neutral, evidence-centric assertion of what was observed
     cited_node_ids: list[str]       # subset of the input graph's node ids (§3.2.2)
     trace: list[EvidenceEdge]       # ordered path from EGS trace(), supporting the statement
+    reason: Reason                  # optional: why the evidence is missing, see §4.2
 ```
 
 - `trace` is a supporting lineage path returned by EGS `trace()` (EGS §6). It is not guaranteed to be a complete subgraph containing every node in `cited_node_ids` — depending on graph topology, cited nodes may not all lie on a single traceable path back to a common root. `trace` supports the `statement`; it does not redefine or constrain `cited_node_ids`.
 
 - `statement` is a description of what was observed, phrased neutrally. It states a fact relative to the rule's expectation (e.g., "Deployment record's `deployed_at` precedes Human Approval's `approved_at`"), not a judgment about whether that fact is acceptable. Verdict, severity, or compliance language (e.g., "violation," "non-compliant," "critical") MUST NOT appear in `statement`. A `statement` SHOULD be declarative and independently understandable without reading the rule's implementation — a reader should be able to evaluate its plausibility from the statement and cited evidence alone.
 - `cited_node_ids` MUST be non-empty — a `Finding` with no cited evidence is not a finding, it is an unsupported assertion, which RES does not permit. `cited_node_ids` MUST contain unique node ids (a rule must not cite the same node twice within one finding).
+- A finding about missing evidence still cites something: its subject, such as the pull request or the release, and, when the adapter recorded where it looked, the node that says so. The GitHub release adapter adds one `Lookup` node per place for this purpose.
+- `reason` is set only when the finding could not rest on the evidence it looked for. A finding with outcome `EXPECTATION_MET` has no reason.
 
 ### 4.2 Outcome
 
@@ -111,7 +132,30 @@ Outcome (enum):
 ```
 
 - "Expectation" belongs to the rule, not to any external legal or regulatory standard. A rule's expectation is whatever it was written to check (e.g., "approval should precede deployment"); RES makes no claim about whether that expectation is itself correct, complete, or legally required.
-- `INCONCLUSIVE` exists so that a rule facing insufficient evidence produces a `Finding` saying so, rather than either fabricating a match/deviation or silently returning nothing. A rule MAY still choose to return no `Finding` at all when it has nothing to say; `INCONCLUSIVE` is for the case where the rule has something to say about *why* it can't determine an outcome.
+- `INCONCLUSIVE` exists so that a rule facing insufficient evidence produces a `Finding` saying so, rather than either fabricating a match/deviation or silently returning nothing. A rule returns no `Finding` only when the graph does not hold its subject (§3.2.5).
+
+```
+Reason (enum):
+    NOT_THERE                # the place was read, and the evidence is not in it
+    NOT_ALLOWED_TO_LOOK      # the platform refused to show the place
+    DID_NOT_LOOK             # nobody looked
+    MAY_BE_DELETED           # the platform shows nothing, and it deletes such records after some time
+```
+
+A reason explains a missing piece of evidence. It does not replace the outcome:
+
+| Situation | Outcome | Reason |
+|---|---|---|
+| The evidence was read and matches the expectation | `EXPECTATION_MET` | none |
+| The evidence was read and deviates from the expectation, e.g. a check failed | `EXPECTATION_NOT_MET` | none |
+| A completed search found nothing, e.g. a pull request without a counting approval, or a release without changes | `EXPECTATION_NOT_MET` | `NOT_THERE` |
+| The evidence is missing, and it is not certain that it never existed | `INCONCLUSIVE` | one of the other three |
+| The evidence was read, and it does not settle the question | `INCONCLUSIVE` | none |
+
+- `NOT_THERE` MUST be used only where absence is certain. A platform that refuses access, or that may have deleted the record, does not show absence.
+- The last row is for evidence that exists but is unclear. Two examples from the release rules: `approval-covers-merged-code` when the only approval is by an account that no longer exists, and `release-history-continuous` when GitHub answers a comparison with a result the rule does not know. When there is no earlier release to compare with, `release-history-continuous` has the reason `DID_NOT_LOOK`.
+- A rule that gives no reason stays valid. A consumer MUST NOT guess one from the `statement`.
+- No built-in rule uses `NOT_ALLOWED_TO_LOOK` yet.
 
 ### 4.3 Confidence-Inheritance Invariant (Finding.level)
 
@@ -144,7 +188,7 @@ This computation is why `reasoning_class` (§3.1) is a necessary concept distinc
 ## 5. Lifecycle
 
 - A `Finding` is produced by exactly one `evaluate()` call of exactly one `Rule`, over exactly one `EvidenceGraph` snapshot (EGS §4). It is not mutated afterward.
-- `Finding`s are not combined, aggregated, or reconciled with each other in RES v0.1 (§1.3). A consumer receives the flat list of `Finding`s produced by running a set of rules over a graph; anything beyond that list is out of scope.
+- `Finding`s are not combined, aggregated, or reconciled with each other in RES (§1.3). A consumer receives the flat list of `Finding`s produced by running a set of rules over a graph; anything beyond that list is out of scope.
 - Because rules are pure and reproducible (§3.2), re-running the same rule over the same graph snapshot is always safe and must yield identical findings — RES defines no separate caching mechanism, since reproducibility makes external caching trivially correct.
 
 ---
@@ -152,15 +196,17 @@ This computation is why `reasoning_class` (§3.1) is a necessary concept distinc
 ## 6. Serialization Format
 
 - The canonical serialization of a `Finding` is JSON, with the structure in §4.1 encoded directly.
-- `EvidenceLevel` and `Outcome` values serialize as their enum name strings (e.g., `"STRUCTURAL"`, `"EXPECTATION_NOT_MET"`).
-- Schema versioning: every serialized `Finding` (or collection thereof) MUST include a `res_version` field (e.g., `"res_version": "0.1"`), matching EGS's `egs_version` convention (EGS §5).
-- No further compatibility guarantees are made in v0.1 (see §7).
+- `EvidenceLevel`, `Outcome` and `Reason` values serialize as their enum name strings (e.g., `"STRUCTURAL"`, `"EXPECTATION_NOT_MET"`).
+- `reason` is left out when a finding has none.
+- `evidence_strength` belongs to the rule and is not part of a serialized `Finding`.
+- Schema versioning: every serialized `Finding` (or collection thereof) MUST include a `res_version` field (`"res_version": "0.2"`), matching EGS's `egs_version` convention (EGS §5). The version is the same for every finding, also for one that uses nothing new.
+- No further compatibility guarantees are made in v0.2 (see §7).
 
 ---
 
 ## 7. Compatibility and Versioning Rules
 
-- RES versions follow `MAJOR.MINOR`. v0.1 is pre-1.0: no compatibility guarantees are made between 0.x versions.
+- RES versions follow `MAJOR.MINOR`. v0.2 is pre-1.0: no compatibility guarantees are made between 0.x versions.
 - A breaking change to the `Rule` or `Finding` structural model (§3, §4) requires a version bump and must cite the reference-implementation case that required it, per §1.1.
 - Rule packs SHOULD declare which RES version they were built against (`res_version`, §6).
 
@@ -168,22 +214,23 @@ This computation is why `reasoning_class` (§3.1) is a necessary concept distinc
 
 ## 8. Extension Points
 
-RES v0.1 defines exactly one extension point: **rule authorship itself** — any implementation of the `Rule` interface (§3.1) satisfying the invariants in §3.2 is a conforming rule, regardless of what it checks or how it traverses the graph.
+RES defines exactly one extension point: **rule authorship itself** — any implementation of the `Rule` interface (§3.1) satisfying the invariants in §3.2 is a conforming rule, regardless of what it checks or how it traverses the graph.
 
-No rule-pack packaging format, plugin discovery mechanism, or rule-registration protocol is defined here. Those belong to APS-Core/APS-Extensions, not RES, which governs only the evaluation contract between a graph and a rule.
+No rule-pack packaging format, plugin discovery mechanism, or rule-registration protocol is defined here. Those belong to PES, not RES, which governs only the evaluation contract between a graph and a rule.
 
 ---
 
 ## 9. Conformance Requirements
 
-An implementation conforms to RES v0.1 if it:
+An implementation conforms to RES v0.2 if it:
 
 1. Represents rules as pure functions matching the interface in §3.1, satisfying all invariants in §3.2.
 2. Represents findings as the structure in §4.1, with `cited_node_ids` a non-empty subset of the input graph's node ids.
 3. Computes `Finding.level` exactly per the invariant in §4.3 — never allowing a rule to declare a finding's level directly.
-4. Uses only the outcome vocabulary in §4.2, with no additional verdict, severity, or compliance labels.
+4. Uses only the outcome vocabulary in §4.2, with no additional verdict, severity, or compliance labels, and only the reasons in §4.2.
 5. Can serialize findings to the JSON format in §6, including the `res_version` field.
-6. Does not claim support for any item listed as a non-goal in §1.3 under the name "RES."
+6. Accepts rules without `evidence_strength` and findings without `reason`.
+7. Does not claim support for any item listed as a non-goal in §1.3 under the name "RES."
 
 ---
 
@@ -193,7 +240,7 @@ Continuing EGS §10's example graph (a Model Card, a Human Approval, and a Deplo
 
 ```json
 {
-  "res_version": "0.1",
+  "res_version": "0.2",
   "rule_id": "approval-precedes-deployment",
   "findings": [
     {
@@ -213,14 +260,28 @@ Continuing EGS §10's example graph (a Model Card, a Human Approval, and a Deplo
 
 The rule `approval-precedes-deployment` declares `reasoning_class: CONSISTENCY` (it cross-references two structural timestamps). Both cited nodes (`n2`, `n3`) are `STRUCTURAL` (EGS §10). Per §4.3: `leastCertain(CONSISTENCY, leastCertain(STRUCTURAL, STRUCTURAL)) = leastCertain(CONSISTENCY, STRUCTURAL) = CONSISTENCY`. The finding's `statement` reports the observed fact and its `outcome` reports that it deviates from the rule's expectation — it does not say "violation" or "non-compliant."
 
+A finding about missing evidence carries its reason. This one is about a release that has no checks left on GitHub:
+
+```json
+{
+  "res_version": "0.2",
+  "id": "f2",
+  "rule_id": "release-checks-passed",
+  "level": "CONSISTENCY",
+  "outcome": "INCONCLUSIVE",
+  "statement": "v1.0.0: GitHub shows no check from before release; it removes old check records after some time",
+  "cited_node_ids": ["release_v1.0.0", "lookup_checks"],
+  "trace": [],
+  "reason": "MAY_BE_DELETED"
+}
+```
+
 ---
 
-## Appendix: Open Questions for v0.2
+## Appendix: Open Questions
 
 Tracked here, not resolved, per the grounding discipline in §1.1 — each requires a concrete reference-implementation case before being addressed:
 
-- Does a stable aggregation pattern emerge across multiple reference rule packs, and if so, is "Requirement" the right name for it, or would "Control," "Obligation," or "Policy" fit better? (§1.3)
-- Do rules ever need to cite other findings (not just graph nodes) as input — e.g., a higher-order rule that reasons over the output of other rules? No reference case has required this; `cited_node_ids` in v0.1 only ever references `EvidenceNode`s.
+- Do rules ever need to cite other findings (not just graph nodes) as input — e.g., a higher-order rule that reasons over the output of other rules? No reference case has required this; `cited_node_ids` only ever references `EvidenceNode`s.
 - Does confidence ever need to *combine* (not just inherit downward) across multiple findings about the same subject? (§1.3)
-- Should `INCONCLUSIVE` carry a structured reason code (e.g., "missing node type X"), or remain a free-text `statement`?
-- Does a `Finding` represent a directly observed relationship or a conclusion inferred by rule evaluation? v0.1 treats these as the same thing (a `Finding` is simply "what a rule determined"). Future work may distinguish them if a reference implementation demonstrates value in doing so — e.g., separating "the graph contains nodes A and B with edge E" from "therefore the rule concludes X" as two different traceable claims.
+- Does a `Finding` represent a directly observed relationship or a conclusion inferred by rule evaluation? RES treats these as the same thing (a `Finding` is simply "what a rule determined"). Future work may distinguish them if a reference implementation demonstrates value in doing so — e.g., separating "the graph contains nodes A and B with edge E" from "therefore the rule concludes X" as two different traceable claims.

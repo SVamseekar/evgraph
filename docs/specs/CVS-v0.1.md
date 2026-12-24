@@ -19,8 +19,8 @@ CVS does not introduce new vocabulary, new invariants, or new structures. Every 
 |---|---|
 | **A closed vocabulary for node/edge `type` strings** | EGS §1.2/Appendix explicitly keeps node and edge `type` as open strings, pending a demonstrated recurring taxonomy across multiple rule packs and adapters. No such taxonomy has stabilized yet — CVS does not manufacture one. |
 | **A closed vocabulary for `extraction_method`** | APS-Core §1.3/Appendix A keeps `extraction_method` an open string for the same reason — one data point (soon two: Model Card and dataset-manifest adapters) is not enough to know the real recurring categories. |
-| **Regulatory/jurisdictional terminology (EU AI Act, GDPR, ISO 42001, etc.)** | No rule pack for any specific regulatory regime exists yet (that's Stage 5's Research Track, contingent on Stage 3's rule-pack packaging model). CVS v0.1 only compiles Evgraph's own architectural vocabulary, not any external regulatory vocabulary Evgraph might later help express. |
-| **`Requirement` / `Assessment` / `Control` / `Obligation`** | RES §1.3 defers this whole cluster of terms; per `docs/ARCHITECTURE.md` ADR-0006, no evidence yet justifies picking one name over another, since no abstraction has been shown to be needed at all. CVS cannot standardize a term for a concept that doesn't exist. |
+| **Terminology of a framework or regulation (NIST SSDF, EU AI Act, GDPR, ISO 42001, etc.)** | CVS v0.1 only compiles Evgraph's own architectural vocabulary. The words of a framework stay in its pack, with their source (PES §3.5). |
+| **`Assessment` / `Control` / `Obligation`** | No specification defines them. `Requirement` was in this group until framework packs needed it; PES §2 now defines it (`docs/ARCHITECTURE.md` ADR-0010). CVS cannot standardize a term for a concept that doesn't exist. |
 
 If a future version of CVS adds any of the above, it must cite the specification (or, for regulatory terms, the rule pack) whose stabilized usage justifies it.
 
@@ -52,6 +52,8 @@ Organized by originating specification, in the dependency order they were writte
 | **Reasoning Class** | An `EvidenceLevel` declared by a rule, representing the strongest epistemic claim its reasoning *process* can support — independent of the evidence level of the nodes it cites. | RES §2, §3.1 |
 | **Finding** | A rule's output: a traceable, evidence-cited statement of what was observed, together with whether it matches the rule's own declared expectation. Never a verdict. | RES §2, §4.1 |
 | **Outcome** | One of `EXPECTATION_MET`, `EXPECTATION_NOT_MET`, `INCONCLUSIVE`. Expresses agreement with the rule's own expectation, never compliance with an external standard. | RES §2, §4.2 |
+| **Evidence Strength** | An optional statement by a rule of how the evidence it reads is known: `RECORDED_BY_PLATFORM`, `CROSS_CHECKED` or `FOUND_ONLY`, strongest first. Independent of evidence level. | RES §2, §3.1 |
+| **Reason** | An optional statement by a finding of why it could not rest on the evidence it looked for: `NOT_THERE`, `NOT_ALLOWED_TO_LOOK`, `DID_NOT_LOOK` or `MAY_BE_DELETED`. | RES §2, §4.2 |
 | **Confidence-Inheritance Invariant** | `Finding.level` is always computed — never declared by a rule author — as the least-certain value among the rule's `reasoning_class` and the evidence levels of every node it cites. A finding can never be presented as more certain than either its evidence or its reasoning method. | RES §4.3 |
 
 ### 2.3 From APS-Core (Adapter Protocol Specification)
@@ -74,8 +76,10 @@ Organized by originating specification, in the dependency order they were writte
 
 | Term | Definition | Source |
 |---|---|---|
-| **Entry point group** | A named group (`"evgraph.rules"`) under which installed packages register importable `Rule` implementations, via Python's standard `importlib.metadata` entry_points mechanism. | PES §2, §3.1 |
+| **Entry point group** | A named group under which installed packages register `Rule` implementations (`"evgraph.rules"`) or framework packs (`"evgraph.packs"`), via Python's standard `importlib.metadata` entry_points mechanism. | PES §2, §3.1, §3.4 |
 | **Discovery** | Enumerating every entry point registered under `"evgraph.rules"` across all installed packages and instantiating each — the mechanism that lets a third-party rule pack affect `scan()` output purely by being installed. | PES §2, §3.2 |
+| **Requirement** | One externally defined obligation, such as task PW.7.2 of NIST SSDF 1.1. A pack file and the reports call it a *task*. | PES §2 |
+| **Pack** (framework pack) | A data file that lists the requirements of one version of one framework and links each one to rules by rule ID. It holds no code. Not the same as a rule pack, which is a package of `Rule` implementations. | PES §2, §3.4, §3.5 |
 
 ---
 
@@ -84,7 +88,7 @@ Organized by originating specification, in the dependency order they were writte
 Per §1.2, several terms appear in this project's history but are explicitly **not** part of CVS v0.1 because no specification has stabilized a definition for them:
 
 - **Verdict** — appears in the superseded `architecture.md`/`docs/ARCHITECTURE-2.md`, replaced by the leveled `Finding`/`Outcome` model (`docs/ARCHITECTURE.md` ADR-0003). Not part of current vocabulary.
-- **Requirement, Assessment, Control, Obligation** — RES §1.3, deferred; see §1.2 above.
+- **Assessment, Control, Obligation** — defined by no specification; see §1.2 above.
 - **Severity, Risk, Confidence (as a scalar)** — explicitly rejected in favor of the `EvidenceLevel` hierarchy (`docs/ARCHITECTURE.md` §2, "Bounded Certainty"; RES ADR-0005). Not part of current vocabulary, and not expected to become part of it — this is a permanent boundary (`docs/ARCHITECTURE.md` §5), not a pending term.
 
 ---
@@ -104,6 +108,6 @@ A document or implementation conforms to CVS v0.1 if, wherever it uses a term li
 
 ## Related documents
 
-- `docs/ARCHITECTURE.md` — the constitution and decision log (ADR-0003, ADR-0005, ADR-0006) several §3 entries cite.
+- `docs/ARCHITECTURE.md` — the constitution and decision log (ADR-0003, ADR-0005, ADR-0010) several entries cite.
 - `docs/ROADMAP.md` — Stage 4 defines when CVS is assembled and from what.
-- `docs/specs/EGS-v0.1.md`, `RES-v0.1.md`, `APS-v0.1.md`, `RPS-v0.1.md`, `PES-v0.1.md` — the five specifications this vocabulary is compiled from; each remains authoritative for its own terms.
+- `docs/specs/EGS-v0.1.md`, `RES-v0.2.md`, `APS-v0.1.md`, `RPS-v0.1.md`, `PES-v0.1.md` — the five specifications this vocabulary is compiled from; each remains authoritative for its own terms.

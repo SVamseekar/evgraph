@@ -6,7 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Package versions in this monorepo (`evgraph-core`, `evgraph-rules`, `evgraph`,
-`evgraph-cli`) are released together under a shared tag of the form `vX.Y.Z`.
+`evgraph-cli`, `evgraph-ssdf`) are released together under a shared tag of the
+form `vX.Y.Z`.
 
 ## [Unreleased]
 
@@ -18,13 +19,55 @@ Package versions in this monorepo (`evgraph-core`, `evgraph-rules`, `evgraph`,
   is its default output; JSON, Markdown, SARIF and OSCAL also work.
 - `scan_release()` for the same in Python, `Report.to_text()`, and the GitHub
   release adapter behind them.
-- Six rules: `release-history-continuous`, `change-has-pull-request`,
+- Seven rules: `release-history-continuous`, `change-has-pull-request`,
   `change-reviewed-by-second-person`, `approval-covers-merged-code`,
-  `checks-passed-before-merge` and `release-checks-passed`. They say nothing
-  about other kinds of evidence, so existing scans give the same findings.
+  `checks-passed-before-merge`, `release-checks-passed` and
+  `code-analysis-ran-on-release`. They say nothing about other kinds of
+  evidence, so existing scans give the same findings. The last one is a
+  placeholder: it says that evgraph did not look for a code analysis tool, and
+  only in a report by framework.
+- **The first six rules always answer for a release**, so silence never hides
+  missing evidence. Two effects on the gate:
+  - A release without any changes fails `--gate`. The four rules about changes
+    (`change-has-pull-request`, `change-reviewed-by-second-person`,
+    `approval-covers-merged-code` and `checks-passed-before-merge`) are "not
+    met" for it.
+  - A first release fails `--gate --strict`, because
+    `release-history-continuous` has no earlier release to compare with.
+- **`evgraph-ssdf`**, a fifth package: NIST SSDF 1.1 as a framework pack. It
+  holds data only. With it installed, `evgraph release` reports by the 42 tasks
+  of the SSDF. Rules are linked only to PW.7.2 so far; for the other tasks the
+  report says that evgraph does not check them yet, or that they cannot be seen
+  in a repository. NIST did not make or endorse the pack.
+- **`--framework NAME`**, `NAME@VERSION` or `none` for `evgraph release`, and
+  `framework=` for `scan_release()`. Without it, evgraph uses the installed
+  framework, if there is one. A report by framework is text only. `--gate` counts
+  every rule, also ones that this report does not show; `--framework none` shows
+  them.
+- **Framework packs** from any package: data files in OSCAL's catalog format,
+  registered under the entry point group `evgraph.packs`. `load_framework()`
+  finds and checks one. See `docs/specs/PES-v0.1.md`.
+- **Evidence strength.** A rule may say how the evidence it reads is known:
+  recorded by the platform, found and cross-checked, or found only
+  (`EvidenceStrength` and `rule_strength` in `evgraph-core`). It is separate from
+  the evidence level.
+- **Reasons.** A finding may say why it lacks evidence: `NOT_THERE`,
+  `NOT_ALLOWED_TO_LOOK`, `DID_NOT_LOOK` or `MAY_BE_DELETED` (`Reason` in
+  `evgraph-core`). JSON output has the field `reason` when there is one.
 - `--ignore RULE_ID` for `evgraph release --gate`, and `ignore=` for
   `evaluate_gate`, leave a rule out of the gate decision. The finding stays in
   the report. An unknown rule id is an error on the command line.
+
+### Changed
+
+- `res_version` is `0.2` in the JSON output of every command, also of `scan`,
+  `scan-dataset-manifest` and `scan-promotion`, whose findings are otherwise the
+  same as before. The specification is now `docs/specs/RES-v0.2.md`. Rules
+  written for 0.1 still work.
+
+### Deprecated
+
+- Python 3.10. It still works, but a later release will drop it.
 
 ## [0.2.0] - 2026-12-23
 

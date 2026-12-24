@@ -221,4 +221,4 @@ Recorded here so a future contributor proposing one of §1.3's deferred concepts
 - `docs/ARCHITECTURE.md` — constitution; APS-Core's Fundamental Principle (§1.2) extends the same evidence/interpretation boundary established there.
 - `docs/ROADMAP.md` — Stage 2 defines what APS-Core is scoped to prove: two structurally different adapters conforming without adapter-specific carve-outs.
 - `docs/specs/EGS-v0.1.md` — the `EvidenceGraph` output contract APS-Core adapters must satisfy.
-- `docs/specs/RES-v0.1.md` — `reasoning_class`/`Finding.level`, the RES-side analogue of APS-Core's `evidence_level` ceiling.
+- `docs/specs/RES-v0.2.md` — `reasoning_class`/`Finding.level`, the RES-side analogue of APS-Core's `evidence_level` ceiling.

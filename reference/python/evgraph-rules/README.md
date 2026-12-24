@@ -49,7 +49,30 @@ by convention.
   name, entirely independent of any one adapter's implementation — so it
   applies unmodified to any future adapter (a different model registry, for
   example) that produces the same shape.
-- **Entry-point registration** — all three rules register under
+- **Seven rules about a GitHub release** — *not yet released.* They read the graph
+  of `evgraph release` and stay silent about everything else:
+
+  | Rule | What it expects |
+  | --- | --- |
+  | `release-history-continuous` | The previous release is part of this one's history |
+  | `change-has-pull-request` | Every change came through a merged pull request |
+  | `change-reviewed-by-second-person` | A second person who can push approved each change before the merge |
+  | `approval-covers-merged-code` | Such an approval is on the pull request's last commit |
+  | `checks-passed-before-merge` | Every check that finished before the merge had passed by then |
+  | `release-checks-passed` | Every check on the released commit that finished before the release had passed by then |
+  | `code-analysis-ran-on-release` | Code analysis ran on the released commit. For now it only says that evgraph did not look, and only when a framework is used |
+
+  The first six always answer for a release. When evidence is missing, the
+  finding has a `reason`, such as `NOT_THERE` for a release without changes or
+  `MAY_BE_DELETED` when GitHub shows no checks. When the evidence is there but
+  unclear, the finding is inconclusive and has no reason, for example when the
+  only approval is by an account that no longer exists.
+- **Evidence strength** — *not yet released.* The release rules declare
+  `evidence_strength = EvidenceStrength.RECORDED_BY_PLATFORM`: they read what
+  GitHub itself recorded. The field is optional, but only a rule that has it can
+  be linked from a framework pack. Such a rule should return one finding per
+  change, because reports by framework count findings.
+- **Entry-point registration** — all of these rules register under
   `evgraph.rules` in this package's `pyproject.toml`. Installing a
   third-party rule pack the same way makes `scan()` pick it up automatically;
   no changes to `evgraph-core` or `evgraph` are required.

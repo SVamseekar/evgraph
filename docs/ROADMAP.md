@@ -13,7 +13,7 @@ For the principles governing *why* this order was chosen, see `docs/ARCHITECTURE
 **What exists:**
 - `docs/ARCHITECTURE.md` — constitution: mission, principles, layered architecture, non-goals, decision log
 - `docs/specs/EGS-v0.1.md` — Evidence Graph Specification
-- `docs/specs/RES-v0.1.md` — Rule Evaluation Specification
+- `docs/specs/RES-v0.2.md` — Rule Evaluation Specification
 
 **Exit condition:** EGS and RES are stable enough that a reference implementation can be built against them without expecting to rewrite their core structural model mid-implementation. ("Stable enough" does not mean "frozen" — open questions listed in each spec's appendix are expected to remain open until Stage 1 answers them with real evidence.) **Met** — see Stage 1.
 
@@ -97,9 +97,9 @@ Reasoning for inserting this as a new stage rather than revising Stages 0–4: t
 - Exit condition: a real artifact from the external system is normalized into an `EvidenceGraph` without modifying EGS or APS-Core. **Met.** Strengthened per the design discussion into: *a rule never anticipated during adapter design can evaluate the resulting graph without modifying the adapter, EGS, or APS-Core.* Verified with a new rule, `model-version-has-training-provenance` (`reference/python/evgraph-rules/`), written independently of the adapter's implementation, registered via the existing `"evgraph.rules"` entry_point mechanism, and confirmed against real seeded data — including a deliberately messy case (a model version with no linked run, no description, no tags, a real and valid MLflow state) that the adapter represents as evidence (`has_linked_run: false`), not as an `AdapterError`, per APS-Core §4.2. Full findings recorded in `docs/research/mlflow-adapter-validation.md`. 65 tests pass across all four packages (up from 56).
 
 **Goal 2b — The evidence behind one GitHub release.** *(built, not yet released)*
-- Scope: `evgraph release` reports what GitHub recorded about a release: its changes, how each came in, who reviewed it, and whether the checks had passed in time. One adapter, six rules and a text report. It reads GitHub only. See `docs/ARCHITECTURE.md` ADR-0008 and ADR-0009.
+- Scope: `evgraph release` reports what GitHub recorded about a release: its changes, how each came in, who reviewed it, and whether the checks had passed in time. One adapter, seven rules and a text report. It reads GitHub only. See `docs/ARCHITECTURE.md` ADR-0008 and ADR-0009.
 - Exit condition: a check of unfamiliar public releases finds no false statement. Results are in `docs/research/release-story-validation.md`.
-- Next: a package that maps one complete governance framework onto this evidence. The command is released together with it.
+- Being built: `evgraph-ssdf` (`reference/python/evgraph-ssdf/`), a framework pack that maps NIST SSDF 1.1 onto this evidence. It lists all 42 tasks, and `evgraph release` reports by them. So far rules are linked to one task, PW.7.2; the others follow. The command is released together with the finished pack. See `docs/ARCHITECTURE.md` ADR-0010 and ADR-0011.
 
 **Goal 3 — Practitioner validation.** *(preparation complete; interviews open)* Explicitly not a coding task — it requires direct outreach and interviews with practitioners. A related interoperability experiment (not a Goal 3 substitute, not an ISO 42001 pack) maps Urielle Clause 04 evidence records into Evgraph without touching Urielle's score; its material is kept outside this repository.
 - Preparation (done): `docs/research/practitioner-outreach-kit.md` (one-page explanation, 5–10 min demo script on shipped CLI paths, primary question + capped follow-ups, targeting), `docs/research/practitioner-interview-log.md`, `docs/research/practitioner-decision-memo.md`.
@@ -117,15 +117,15 @@ See `docs/research/validation-plan.md` for the full reasoning, the specific unpr
 
 ---
 
-## Stage 5 — Research Track (parallel, not sequential) *(blocked on Stage 4.5's exit condition)*
+## Stage 5 — Research Track (parallel, not sequential) *(blocked on Stage 4.5's exit condition, except framework packs)*
 
 **Explicitly separated from the numbered stages above** because these are research efforts, not scoped deliverables — they don't have exit conditions in the same sense, and per `docs/ARCHITECTURE.md` §5 (What Evgraph Is Not) they must not be allowed to influence `evgraph-core`'s design until independently validated.
 
 - **`evgraph-provenance`** — hash chains, Merkle trees, cryptographic anchoring, tamper detection. No governance logic, no adapters — provenance only.
 - **`evgraph-context`** — context virtualization (real context → virtual objects → LLM → rehydration). Security-sensitive; requires its own trust/threat-model review before it touches anything else in the ecosystem, independent of this roadmap.
-- Community rule packs for specific regimes (EU AI Act, ISO 42001, NIST AI RMF, GDPR, HIPAA, SOC2, etc.) — these can start as soon as Stage 3's rule-pack packaging model is proven, and are expected to be built by contributors, not centrally, once Stage 4's plugin model exists.
+- Community framework packs for specific regimes (EU AI Act, ISO 42001, NIST AI RMF, GDPR, HIPAA, SOC2, etc.) — not blocked. The pack format exists (`docs/specs/PES-v0.1.md` §3.5) and Goal 2b above builds the first pack. Others are expected to be built by contributors, not centrally.
 
-These may start once their prerequisite stage's exit condition is met (provenance and community rule packs need Stage 3; context virtualization needs Stage 4's plugin boundary at minimum, plus its own security review). None of them are prerequisites for Stages 1–4.
+These may start once their prerequisite stage's exit condition is met (provenance needs Stage 3; context virtualization needs Stage 4's plugin boundary at minimum, plus its own security review). None of them are prerequisites for Stages 1–4.
 
 ---
 

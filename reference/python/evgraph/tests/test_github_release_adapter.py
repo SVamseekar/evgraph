@@ -11,8 +11,10 @@ from evgraph_core import AdapterError, EvidenceLevel, graph_to_dict
 from github_fakes import FakeClient, add_checks, add_pull, check_run, commit, not_found, range_routes, release, review, sha
 
 
-def scan(routes, tag=None):
-    return GitHubReleaseAdapter().scan(FakeClient(routes), GitHubReleaseSource(repo="o/r", tag=tag))
+def scan(routes=None, tag=None, extended=False):
+    routes = range_routes([commit("a")]) if routes is None else routes
+    source = GitHubReleaseSource(repo="o/r", tag=tag, extended=extended)
+    return GitHubReleaseAdapter().scan(FakeClient(routes), source)
 
 
 def edges(graph):
@@ -37,6 +39,9 @@ def test_graph_shape():
         "review_1": "Review",
         "check_11": "Check",
         "check_12": "Check",
+        "lookup_changes": "Lookup",
+        "lookup_reviews": "Lookup",
+        "lookup_checks": "Lookup",
     }
     assert edges(graph) == {
         ("release_v1.1.0", "PRECEDED_BY", "release_v1.0.0"),
@@ -46,8 +51,11 @@ def test_graph_shape():
         ("pull_7", "REVIEWED_BY", "review_1"),
         ("pull_7", "CHECKED_BY", "check_11"),
         ("release_v1.1.0", "CHECKED_BY", "check_12"),
+        ("release_v1.1.0", "LOOKED_AT", "lookup_changes"),
+        ("release_v1.1.0", "LOOKED_AT", "lookup_reviews"),
+        ("release_v1.1.0", "LOOKED_AT", "lookup_checks"),
     }
-    assert len(graph.edges) == 7
+    assert len(graph.edges) == 10
 
 
 def test_node_attributes():
@@ -97,6 +105,35 @@ def test_every_node_is_structural_and_names_its_github_page():
         assert node.evidence_level is EvidenceLevel.STRUCTURAL
         assert node.source["repo"] == "o/r"
         assert node.source["url"].startswith("https://github.com/o/r/")
+
+
+def lookups(graph):
+    return {n.attributes["place"]: n.attributes["result"] for n in graph.nodes if n.type == "Lookup"}
+
+
+def test_lookups_of_the_plain_report():
+    assert lookups(scan(extended=False)) == {"changes": "looked", "reviews": "looked", "checks": "looked"}
+
+
+def test_extended_scan_says_what_it_did_not_look_at():
+    assert lookups(scan(extended=True)) == {
+        "changes": "looked",
+        "reviews": "looked",
+        "checks": "looked",
+        "code-analysis": "did-not-look",
+    }
+
+
+def test_lookups_hang_on_the_target_release():
+    graph = scan(extended=True)
+    looked_at = {(e.source_id, e.target_id) for e in graph.edges if e.type == "LOOKED_AT"}
+    assert looked_at == {("release_v1.1.0", n.id) for n in graph.nodes if n.type == "Lookup"}
+    assert len(looked_at) == 4
+
+
+def test_lookup_names_the_commits_page_of_the_target_release():
+    node = scan(extended=True).node("lookup_code-analysis")
+    assert node.source["url"] == f"https://github.com/o/r/commits/{sha('new')}"
 
 
 def test_check_shared_by_pull_and_release_is_one_node():
@@ -169,7 +206,7 @@ def test_first_release_has_no_previous():
     routes["/repos/o/r/commits"] = []
     routes[f"object:{sha('new')}"] = {"history": {"totalCount": 0}}
     graph = scan(routes)
-    assert [n.id for n in graph.nodes] == ["release_v1.1.0"]
+    assert [n.id for n in graph.nodes] == ["release_v1.1.0", "lookup_changes", "lookup_reviews", "lookup_checks"]
     assert graph.node("release_v1.1.0").attributes["compare_status"] == "first"
 
 

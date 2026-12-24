@@ -19,7 +19,10 @@ something, it also gives
 - the strongest evidence that a GitHub repository could show,
 - what that evidence does not show.
 
-So far it links evgraph rules to one task only, PW.7.2.
+So far it links evgraph rules to one task only, PW.7.2. Two of them count as
+evidence. The third, `approval-covers-merged-code`, is related: it shows when an
+approval is not on the last commit of a pull request, and never changes the
+status of the task.
 
 ## What to know before you use it
 

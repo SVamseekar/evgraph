@@ -124,6 +124,20 @@ def _rule_text(result: RuleResult, changes: _Changes) -> str:
     return one_line(text if result.link.counts else f"Related: {text}")
 
 
+def _repeats_approvals(result: RuleResult, task: TaskResult, changes: _Changes) -> bool:
+    """Whether a related approval-covers-merged-code only says that no change was approved.
+
+    change-reviewed-by-second-person in the same task has then already said so, change by change.
+    """
+    return (
+        result.link.rule_id == "approval-covers-merged-code"
+        and not result.link.counts
+        and not result.is_silent
+        and not any(changes.is_about_one(finding) for finding in result.findings)
+        and any(each.link.rule_id == "change-reviewed-by-second-person" for each in task.results)
+    )
+
+
 def _entry(task_ids: list[str], texts: list[str]) -> list[str]:
     """The task numbers, and each text on lines of its own beside them."""
     numbers = _INDENT + one_line(", ".join(task_ids))
@@ -142,7 +156,7 @@ def _wrap(text: str, indent: str) -> list[str]:
 
 def _task_lines(result: TaskResult, changes: _Changes) -> list[str]:
     in_order = sorted(result.results, key=lambda each: not each.link.counts)
-    texts = [_rule_text(each, changes) for each in in_order]
+    texts = [_rule_text(each, changes) for each in in_order if not _repeats_approvals(each, result, changes)]
     if result.strength is not None:
         does_not_show = one_line(result.task.does_not_show or "").rstrip(".")
         limit = f" Does not show {does_not_show}." if does_not_show else ""

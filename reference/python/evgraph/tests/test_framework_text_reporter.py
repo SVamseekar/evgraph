@@ -380,3 +380,31 @@ def test_other_formats_are_refused():
     ):
         with pytest.raises(ValueError, match="--framework none"):
             getattr(report, method)()
+
+
+COVERS = "approval-covers-merged-code"
+
+
+def test_related_rule_shows_approvals_of_an_earlier_commit():
+    routes = range_routes([commit("a"), commit("b")])
+    add_pull(routes, 1, ["a"], reviews=[review(1, on="head1")])
+    add_pull(routes, 2, ["b"], reviews=[review(2, on="earlier")])
+    text = flat(framework_report(routes, catalog(task("D.1", rule(REVIEWED), rule(COVERS, "related")))))
+    assert "approved 2 of 2 changes before merge." in text
+    assert (
+        "Related: Approval covers the merged code: met for 1 of 2 changes it gave an answer for. Not met: #2."
+    ) in text
+    assert "Recorded by GitHub." in text
+
+
+@pytest.mark.parametrize("routes", [pulls(False, False), pulls(None), range_routes([])])
+def test_related_rule_does_not_repeat_that_nothing_was_approved(routes):
+    text = framework_report(routes, catalog(task("D.1", rule(REVIEWED), rule(COVERS, "related")))).to_text()
+    assert text == framework_report(routes, only(REVIEWED)).to_text()
+
+
+def test_coverage_rule_is_shown_when_no_other_rule_says_the_same():
+    alone = catalog(task("D.1", rule(ANALYSIS), rule(COVERS, "related")))
+    assert "Related: v1.1.0: no change has an approval before merge" in flat(framework_report(pulls(False), alone))
+    counted = catalog(task("D.1", rule(REVIEWED), rule(COVERS)))
+    assert "v1.1.0: no change has an approval before merge" in flat(framework_report(pulls(False), counted))

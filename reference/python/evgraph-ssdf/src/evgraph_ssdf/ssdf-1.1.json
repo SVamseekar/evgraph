@@ -1745,6 +1745,39 @@
           ]
          },
          {
+          "id": "PW.7.2_ev3",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "approval-covers-merged-code"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "related"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "an approval of an earlier commit does not show that the merged code was reviewed"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.7.2_ev3_obj",
+            "name": "assessment-objects",
+            "prose": "The approval is on the last commit of the pull request"
+           }
+          ]
+         },
+         {
           "id": "PW.7.2_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",

@@ -38,7 +38,9 @@ form `vX.Y.Z`.
   holds data only. With it installed, `evgraph release` reports by the 42 tasks
   of the SSDF. Rules are linked only to PW.7.2 so far; for the other tasks the
   report says that evgraph does not check them yet, or that they cannot be seen
-  in a repository. NIST did not make or endorse the pack.
+  in a repository. For PW.7.2 the report also shows approvals that do not cover
+  the last commit of a pull request, as a related line that does not change the
+  status. NIST did not make or endorse the pack.
 - **`--framework NAME`**, `NAME@VERSION` or `none` for `evgraph release`, and
   `framework=` for `scan_release()`. Without it, evgraph uses the installed
   framework, if there is one. A report by framework is text only. `--gate` counts

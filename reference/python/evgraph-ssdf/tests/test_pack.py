@@ -102,7 +102,11 @@ def test_tasks_match_the_agreed_mapping():
 
 def test_only_the_review_task_has_linked_rules():
     assert {t.id: [(link.rule_id, link.counts) for link in t.rules] for t in PACK.tasks if t.rules} == {
-        "PW.7.2": [("change-reviewed-by-second-person", True), ("code-analysis-ran-on-release", True)]
+        "PW.7.2": [
+            ("change-reviewed-by-second-person", True),
+            ("code-analysis-ran-on-release", True),
+            ("approval-covers-merged-code", False),
+        ]
     }
 
 

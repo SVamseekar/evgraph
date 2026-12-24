@@ -151,7 +151,7 @@ The chosen pack is checked against the installed rules. Each of these is an erro
 
 The findings of the linked rules are grouped under each task. No finding is changed.
 
-1. Only a finding with the outcome `EXPECTATION_MET`, from a rule linked with `use` = `counts`, is evidence for the task. A `related` rule is shown and changes nothing.
+1. Only a finding with the outcome `EXPECTATION_MET`, from a rule linked with `use` = `counts`, is evidence for the task. A `related` rule is shown and changes nothing. One case is left out of the text report: a related `approval-covers-merged-code` that has no approved change to judge, when `change-reviewed-by-second-person` is linked to the same task and already says so.
 2. With evidence, the task shows the strongest strength among the counting rules that have such a finding. The strength in the link and the task's `strongest` limit it.
 3. Without evidence, the task shows the reasons of the counting rules' findings. A task without linked rules has the reason `DID_NOT_LOOK`. A `claimed-only` task has neither a strength nor a reason.
 4. A linked rule that returned no finding is reported as having given no answer.

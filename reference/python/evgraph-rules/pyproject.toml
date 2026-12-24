@@ -53,6 +53,7 @@ change_reviewed_by_second_person = "evgraph_rules.release_reviews:ChangeReviewed
 approval_covers_merged_code = "evgraph_rules.release_reviews:ApprovalCoversMergedCodeRule"
 checks_passed_before_merge = "evgraph_rules.release_checks:ChecksPassedBeforeMergeRule"
 release_checks_passed = "evgraph_rules.release_checks:ReleaseChecksPassedRule"
+code_analysis_ran_on_release = "evgraph_rules.release_code_analysis:CodeAnalysisRanOnReleaseRule"
 
 [tool.setuptools.packages.find]
 where = ["src"]

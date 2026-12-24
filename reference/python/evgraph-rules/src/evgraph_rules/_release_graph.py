@@ -1,8 +1,9 @@
-"""What the six release rules share: reading a release graph, and building findings.
+"""What the release rules share: reading a release graph, and building findings.
 
 The graph shape is the one the GitHub release adapter documents. A graph
 without a target Release node gives every rule nothing to say. With one, every
-rule answers, and a finding that rests on missing evidence gives its reason.
+rule answers, except code-analysis-ran-on-release, which also needs the lookup
+it reports on. A finding that rests on missing evidence gives its reason.
 """
 
 from __future__ import annotations

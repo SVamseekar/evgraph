@@ -49,16 +49,23 @@ classDiagram
     source : dict
     type : str
   }
+  class EvidenceStrength {
+    name
+  }
   class Finding {
     cited_node_ids : tuple[str, ...]
     id : str
     level
     outcome
+    reason : Reason | None
     rule_id : str
     statement : str
     trace : tuple[EvidenceEdge, ...]
   }
   class Outcome {
+    name
+  }
+  class Reason {
     name
   }
   class Rule {

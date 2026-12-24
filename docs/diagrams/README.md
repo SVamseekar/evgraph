@@ -5,8 +5,9 @@ Do not edit by hand; re-run the script after code or workflow changes.
 
 ## Module dependencies
 
-Import graph across all four packages (pydeps). `evgraph_rules` does not
-appear because rules are loaded at run time, not imported.
+Import graph across the packages that hold code (pydeps). `evgraph_rules`
+does not appear because rules are loaded at run time, not imported.
+`evgraph-ssdf` has no diagrams because it holds only data.
 
 ![Module dependencies](generated/module-deps.svg)
 
@@ -65,6 +66,8 @@ classDiagram
   }
   class evidence_level {
   }
+  class evidence_strength {
+  }
   class finding {
   }
   class graph {
@@ -75,6 +78,7 @@ classDiagram
   }
   evgraph_core --> adapter
   evgraph_core --> evidence_level
+  evgraph_core --> evidence_strength
   evgraph_core --> finding
   evgraph_core --> graph
   evgraph_core --> rule
@@ -88,6 +92,7 @@ classDiagram
   rule --> graph
   serialization --> finding
   serialization --> graph
+  evidence_strength ..> rule
 ```
 
 ### Classes
@@ -144,16 +149,23 @@ classDiagram
     source : dict
     type : str
   }
+  class EvidenceStrength {
+    name
+  }
   class Finding {
     cited_node_ids : tuple[str, ...]
     id : str
     level
     outcome
+    reason : Reason | None
     rule_id : str
     statement : str
     trace : tuple[EvidenceEdge, ...]
   }
   class Outcome {
+    name
+  }
+  class Reason {
     name
   }
   class Rule {
@@ -177,22 +189,79 @@ classDiagram
 classDiagram
   class evgraph_rules {
   }
+  class _release_graph {
+  }
   class approval_precedes_deployment {
   }
   class dataset_manifest_complete {
   }
   class model_version_has_training_provenance {
   }
+  class release_changes {
+  }
+  class release_checks {
+  }
+  class release_code_analysis {
+  }
+  class release_history {
+  }
+  class release_reviews {
+  }
   evgraph_rules --> approval_precedes_deployment
   evgraph_rules --> dataset_manifest_complete
   evgraph_rules --> model_version_has_training_provenance
+  evgraph_rules --> release_changes
+  evgraph_rules --> release_checks
+  evgraph_rules --> release_code_analysis
+  evgraph_rules --> release_history
+  evgraph_rules --> release_reviews
+  release_changes --> _release_graph
+  release_checks --> _release_graph
+  release_code_analysis --> _release_graph
+  release_history --> _release_graph
+  release_reviews --> _release_graph
 ```
 
 ### Classes
 
 ```mermaid
 classDiagram
+  class ApprovalCoversMergedCodeRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    name : str
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
   class ApprovalPrecedesDeploymentRule {
+    id : str
+    name : str
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class ChangeHasPullRequestRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    name : str
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class ChangeReviewedBySecondPersonRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    name : str
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class ChecksPassedBeforeMergeRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    name : str
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class CodeAnalysisRanOnReleaseRule {
+    evidence_strength : RECORDED_BY_PLATFORM
     id : str
     name : str
     reasoning_class : CONSISTENCY
@@ -210,6 +279,36 @@ classDiagram
     reasoning_class : STRUCTURAL
     evaluate(graph: EvidenceGraph) list[Finding]
   }
+  class ReleaseChecksPassedRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    name : str
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class ReleaseGraph {
+    target
+    approvals_by_deleted_accounts(pull: EvidenceNode) list[EvidenceNode]
+    commits() list[EvidenceNode]
+    counting_approvals(pull: EvidenceNode) list[EvidenceNode]
+    decisions(pull: EvidenceNode) list[EvidenceNode]
+    direct_commits() list[EvidenceNode]
+    has_changes() bool
+    linked(node_id: str, edge_type: str) list[EvidenceNode]
+    lookup(place: str) EvidenceNode | None
+    previous() EvidenceNode | None
+    pull_requests() list[EvidenceNode]
+    reviews_before_merge(pull: EvidenceNode) list[EvidenceNode]
+    rewritten_commits() list[EvidenceNode]
+    with_lookup(cited: list[EvidenceNode], place: str) list[EvidenceNode]
+  }
+  class ReleaseHistoryContinuousRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    name : str
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
 ```
 
 ## `evgraph`
@@ -220,9 +319,17 @@ classDiagram
 classDiagram
   class evgraph {
   }
+  class _text {
+  }
   class adapters {
   }
+  class _github_client {
+  }
+  class _github_release_data {
+  }
   class dataset_manifest {
+  }
+  class github_release {
   }
   class mlflow_adapter {
   }
@@ -232,11 +339,23 @@ classDiagram
   }
   class discovery {
   }
+  class framework {
+  }
   class gate {
+  }
+  class packs {
+  }
+  class discovery {
+  }
+  class model {
+  }
+  class oscal {
   }
   class report {
   }
   class reporters {
+  }
+  class framework_text_reporter {
   }
   class json_reporter {
   }
@@ -246,21 +365,49 @@ classDiagram
   }
   class sarif_reporter {
   }
+  class text_reporter {
+  }
   class scan {
   }
   evgraph --> gate
+  evgraph --> packs
   evgraph --> report
   evgraph --> scan
+  _github_release_data --> _github_client
+  github_release --> _github_client
+  github_release --> _github_release_data
+  framework --> model
   gate --> report
+  packs --> discovery
+  packs --> model
+  packs --> oscal
+  discovery --> discovery
+  discovery --> model
+  discovery --> oscal
+  model --> _text
+  oscal --> model
+  oscal --> oscal_reporter
+  report --> framework
+  report --> framework_text_reporter
   report --> json_reporter
   report --> markdown_reporter
   report --> oscal_reporter
   report --> sarif_reporter
+  report --> text_reporter
+  framework_text_reporter --> _text
+  framework_text_reporter --> framework
+  framework_text_reporter --> model
+  framework_text_reporter --> text_reporter
+  text_reporter --> _text
+  scan --> _github_client
   scan --> dataset_manifest
+  scan --> github_release
   scan --> mlflow_adapter
   scan --> model_card
   scan --> compose
   scan --> discovery
+  scan --> framework
+  scan --> packs
   scan --> report
 ```
 
@@ -268,6 +415,26 @@ classDiagram
 
 ```mermaid
 classDiagram
+  class CheckInfo {
+    completed_at : datetime | None
+    conclusion : str | None
+    group : str
+    id : str
+    name : str
+    started_at : datetime | None
+  }
+  class CommitInfo {
+    sha : str
+    subject : str
+    tree_sha : str
+  }
+  class CommitRange {
+    commits : tuple[CommitInfo, ...]
+    previous : ReleaseInfo | None
+    release
+    same_content : dict[str, str]
+    status : str
+  }
   class DatasetManifestAdapter {
     assumptions : list
     evidence_level : STRUCTURAL
@@ -280,9 +447,36 @@ classDiagram
   class DatasetManifestArtifact {
     manifest_path : Path
   }
+  class FrameworkResult {
+    pack
+    tasks : tuple[TaskResult, ...]
+  }
   class GateResult {
     reasons : tuple[str, ...]
     should_fail : bool
+  }
+  class GitHubClient {
+    get(path: str, params: dict | None) Any
+    get_all(path: str, params: dict | None, key: str | None) list
+    graphql(query: str, variables: dict) dict
+  }
+  class GitHubError {
+    status : NoneType
+  }
+  class GitHubReleaseAdapter {
+    assumptions : list
+    evidence_level : STRUCTURAL
+    extraction_method : str
+    name : str
+    supported_source_kinds : list
+    version : str
+    scan(client: Any, source: GitHubReleaseSource) EvidenceGraph
+  }
+  class GitHubReleaseSource {
+    extended : bool
+    repo : str
+    since : str | None
+    tag : str | None
   }
   class MLflowAdapter {
     assumptions : list
@@ -313,8 +507,49 @@ classDiagram
   }
   class NoRulesDiscoveredError {
   }
+  class Pack {
+    framework : str
+    name : str
+    origin : str
+    questions : tuple[Question, ...]
+    tasks : tuple[Task, ...]
+    version : str
+  }
+  class PackError {
+  }
+  class PullInfo {
+    author : str | None
+    author_is_bot : bool
+    checks : tuple[CheckInfo, ...]
+    commit_authors : tuple[str, ...]
+    has_unknown_author : bool
+    head_sha : str
+    merge_authors : tuple[str, ...]
+    merged_at : datetime
+    merged_by : str | None
+    number : int
+    reviews : tuple[ReviewInfo, ...]
+  }
+  class Question {
+    id : str
+    text : str
+  }
+  class ReleaseInfo {
+    commit_sha : str
+    prerelease : bool
+    published_at : datetime | None
+    tag : str
+  }
+  class ReleaseSnapshot {
+    pull_for_commit : dict[str, int]
+    pulls : tuple[PullInfo, ...]
+    range
+    release_checks : tuple[CheckInfo, ...]
+    repo : str
+  }
   class Report {
     findings : tuple[Finding, ...]
+    framework : FrameworkResult | None
     graph : EvidenceGraph
     to_dict() dict
     to_json() str
@@ -323,8 +558,84 @@ classDiagram
     to_oscal_assessment_results_dict() dict
     to_sarif() str
     to_sarif_dict() dict
+    to_text() str
     trace(node_id: str) list[EvidenceEdge]
   }
+  class Review {
+    date : date
+    fingerprint : str
+    link : str
+    reviewer : str
+  }
+  class ReviewInfo {
+    can_push : bool
+    commit_sha : str | None
+    id : str
+    is_bot : bool
+    reviewer : str | None
+    state : str
+    submitted_at : datetime
+  }
+  class RuleLink {
+    basis : str
+    counts : bool
+    looks_for : str
+    rule_id : str
+    strength : EvidenceStrength | None
+  }
+  class RuleResult {
+    findings : tuple[Finding, ...]
+    is_silent : bool
+    link
+    met : tuple[Finding, ...]
+    not_met : tuple[Finding, ...]
+    rule_name : str
+    strength : EvidenceStrength
+    unknown : tuple[Finding, ...]
+  }
+  class Task {
+    changed_on : date | None
+    does_not_show : str | None
+    id : str
+    is_reviewed : bool
+    position : int | None
+    question_id : str | None
+    review : Review | None
+    rules : tuple[RuleLink, ...]
+    source : str
+    statement : str
+    strongest : EvidenceStrength | None
+    title : str
+  }
+  class TaskResult {
+    reasons : tuple[Reason, ...]
+    results : tuple[RuleResult, ...]
+    strength : EvidenceStrength | None
+    task
+  }
+  class _Builder {
+    edges : list[EvidenceEdge]
+    extended : bool
+    nodes : dict[str, EvidenceNode]
+    observed_at : datetime
+    snapshot
+    build() EvidenceGraph
+  }
+  class _Changes {
+    among(findings: Iterable[Finding]) list[str]
+    is_about_one(finding: Finding) bool
+  }
+  class _NoRedirect {
+    redirect_request() None
+  }
+  class _Problem {
+  }
+  ReleaseSnapshot --> CommitRange : range
+  CommitRange --> ReleaseInfo : release
+  FrameworkResult --> Pack : pack
+  RuleResult --> RuleLink : link
+  TaskResult --> Task : task
+  ReleaseSnapshot --o _Builder : snapshot
 ```
 
 ## `evgraph_cli`

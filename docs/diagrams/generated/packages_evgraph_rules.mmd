@@ -1,12 +1,34 @@
 classDiagram
   class evgraph_rules {
   }
+  class _release_graph {
+  }
   class approval_precedes_deployment {
   }
   class dataset_manifest_complete {
   }
   class model_version_has_training_provenance {
   }
+  class release_changes {
+  }
+  class release_checks {
+  }
+  class release_code_analysis {
+  }
+  class release_history {
+  }
+  class release_reviews {
+  }
   evgraph_rules --> approval_precedes_deployment
   evgraph_rules --> dataset_manifest_complete
   evgraph_rules --> model_version_has_training_provenance
+  evgraph_rules --> release_changes
+  evgraph_rules --> release_checks
+  evgraph_rules --> release_code_analysis
+  evgraph_rules --> release_history
+  evgraph_rules --> release_reviews
+  release_changes --> _release_graph
+  release_checks --> _release_graph
+  release_code_analysis --> _release_graph
+  release_history --> _release_graph
+  release_reviews --> _release_graph

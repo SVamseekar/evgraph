@@ -5,6 +5,8 @@ classDiagram
   }
   class evidence_level {
   }
+  class evidence_strength {
+  }
   class finding {
   }
   class graph {
@@ -15,6 +17,7 @@ classDiagram
   }
   evgraph_core --> adapter
   evgraph_core --> evidence_level
+  evgraph_core --> evidence_strength
   evgraph_core --> finding
   evgraph_core --> graph
   evgraph_core --> rule
@@ -28,3 +31,4 @@ classDiagram
   rule --> graph
   serialization --> finding
   serialization --> graph
+  evidence_strength ..> rule

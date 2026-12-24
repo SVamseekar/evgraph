@@ -1,9 +1,17 @@
 classDiagram
   class evgraph {
   }
+  class _text {
+  }
   class adapters {
   }
+  class _github_client {
+  }
+  class _github_release_data {
+  }
   class dataset_manifest {
+  }
+  class github_release {
   }
   class mlflow_adapter {
   }
@@ -13,11 +21,23 @@ classDiagram
   }
   class discovery {
   }
+  class framework {
+  }
   class gate {
+  }
+  class packs {
+  }
+  class discovery {
+  }
+  class model {
+  }
+  class oscal {
   }
   class report {
   }
   class reporters {
+  }
+  class framework_text_reporter {
   }
   class json_reporter {
   }
@@ -27,19 +47,47 @@ classDiagram
   }
   class sarif_reporter {
   }
+  class text_reporter {
+  }
   class scan {
   }
   evgraph --> gate
+  evgraph --> packs
   evgraph --> report
   evgraph --> scan
+  _github_release_data --> _github_client
+  github_release --> _github_client
+  github_release --> _github_release_data
+  framework --> model
   gate --> report
+  packs --> discovery
+  packs --> model
+  packs --> oscal
+  discovery --> discovery
+  discovery --> model
+  discovery --> oscal
+  model --> _text
+  oscal --> model
+  oscal --> oscal_reporter
+  report --> framework
+  report --> framework_text_reporter
   report --> json_reporter
   report --> markdown_reporter
   report --> oscal_reporter
   report --> sarif_reporter
+  report --> text_reporter
+  framework_text_reporter --> _text
+  framework_text_reporter --> framework
+  framework_text_reporter --> model
+  framework_text_reporter --> text_reporter
+  text_reporter --> _text
+  scan --> _github_client
   scan --> dataset_manifest
+  scan --> github_release
   scan --> mlflow_adapter
   scan --> model_card
   scan --> compose
   scan --> discovery
+  scan --> framework
+  scan --> packs
   scan --> report

@@ -52,8 +52,9 @@ echo "==> Index ($INDEX)"
   echo
   echo "## Module dependencies"
   echo
-  echo "Import graph across all four packages (pydeps). \`evgraph_rules\` does not"
-  echo "appear because rules are loaded at run time, not imported."
+  echo "Import graph across the packages that hold code (pydeps). \`evgraph_rules\`"
+  echo "does not appear because rules are loaded at run time, not imported."
+  echo "\`evgraph-ssdf\` has no diagrams because it holds only data."
   echo
   echo "![Module dependencies](generated/module-deps.svg)"
   echo

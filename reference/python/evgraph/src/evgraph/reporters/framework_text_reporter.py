@@ -9,9 +9,10 @@ from __future__ import annotations
 import textwrap
 from typing import Iterable
 
+from evgraph._text import one_line
 from evgraph.framework import FrameworkResult, RuleResult, TaskResult
 from evgraph.packs.model import Pack
-from evgraph.reporters.text_reporter import WIDTH, heading, one_line
+from evgraph.reporters.text_reporter import WIDTH, heading
 from evgraph_core import EvidenceGraph, EvidenceNode, EvidenceStrength, Finding, Reason
 
 _STRENGTHS = {
@@ -27,8 +28,8 @@ _REASONS = {
 }
 _MAX_NAMED = 5
 _INDENT = "  "
-# Text starts below the first word after the task numbers, unless they leave too little room for it.
-_LAST_TEXT_COLUMN = 70
+# Lines continue below the first word after the task numbers, unless the numbers pass this column.
+_LAST_NUMBER_COLUMN = 40
 
 
 class _Changes:
@@ -105,17 +106,20 @@ def _rule_text(result: RuleResult, changes: _Changes) -> str:
         if total and result.link.rule_id == "change-reviewed-by-second-person":
             parts.append(_approvals(met, not_met, unknown))
         elif total:
-            parts.append(f"{result.rule_name}: met for {len(met)} of {total}.{_could_not_tell(unknown)}")
+            text = f"{result.rule_name}: met for {len(met)} of {_count(total, 'change')} it judged."
+            if not_met:
+                text += f" Not met: {_listed(not_met)}."
+            parts.append(text + _could_not_tell(unknown))
         parts += [_sentence(f.statement) for f in result.findings if not changes.is_about_one(f)]
-        text = " ".join(parts)
+        text = " ".join(dict.fromkeys(parts))
     return one_line(text if result.link.counts else f"Related: {text}")
 
 
 def _entry(task_ids: list[str], texts: list[str]) -> list[str]:
     """The task numbers, and each text on lines of its own beside them."""
-    label = f"{_INDENT}{one_line(', '.join(task_ids))}  "
-    indent = " " * len(label) if len(label) <= _LAST_TEXT_COLUMN else _INDENT * 2
-    lines = _wrap(label + texts[0], indent)
+    numbers = _INDENT + one_line(", ".join(task_ids))
+    indent = " " * (len(numbers) + 2) if len(numbers) <= _LAST_NUMBER_COLUMN else _INDENT * 2
+    lines = _wrap(f"{numbers}  {texts[0]}", indent)
     for text in texts[1:]:
         lines += _wrap(indent + text, indent)
     return lines
@@ -136,14 +140,24 @@ def _task_lines(result: TaskResult, changes: _Changes) -> list[str]:
         texts.append(f"{_STRENGTHS[result.strength]}.{limit}")
     elif result.reasons:
         texts.append(f"Reason: {'; '.join(_REASONS[reason] for reason in result.reasons)}.")
-    return _entry([result.task.id], texts)
+    # Several rules can say the same, for example that the release has no changes.
+    return _entry([result.task.id], list(dict.fromkeys(texts)))
+
+
+def _has_record(result: TaskResult) -> bool:
+    """Whether a record was read that speaks to the task. A finding that lacks its evidence has a reason."""
+    return any(finding.reason is None for each in result.results if each.link.counts for finding in each.findings)
 
 
 def _question_lines(results: list[TaskResult], changes: _Changes) -> list[str]:
-    """Tasks with evidence first, and tasks no rule speaks to last, in one entry."""
+    """Tasks with evidence, tasks whose records speak against them or leave them open, then the others.
+
+    Tasks no rule speaks to come last, in one entry.
+    """
     with_evidence = [each for each in results if each.strength is not None]
-    without = [each for each in results if each.strength is None]
-    lines = [line for each in with_evidence for line in _task_lines(each, changes)]
+    with_record = [each for each in results if each.strength is None and _has_record(each)]
+    without = [each for each in results if each.strength is None and not _has_record(each)]
+    lines = [line for each in [*with_evidence, *with_record] for line in _task_lines(each, changes)]
     if without:
         lines.append(f"{_INDENT}Not visible from here:")
         lines += [line for each in without if each.results for line in _task_lines(each, changes)]

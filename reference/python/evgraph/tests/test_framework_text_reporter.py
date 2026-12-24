@@ -7,8 +7,9 @@ from evgraph.adapters.github_release import GitHubReleaseAdapter, GitHubReleaseS
 from evgraph.discovery import discover_rules
 from evgraph.framework import group_findings
 from evgraph.packs import check_rules, read_pack, task_fingerprint
+from evgraph.reporters.framework_text_reporter import _entry
 from evgraph_core import EvidenceLevel, EvidenceStrength, Finding, Outcome, Reason
-from github_fakes import FakeClient, add_pull, commit, range_routes, review, small_routes
+from github_fakes import FakeClient, add_checks, add_pull, check_run, commit, range_routes, review, small_routes
 from pack_files import catalog, raw, rule, task
 
 REVIEWED = "change-reviewed-by-second-person"
@@ -165,12 +166,28 @@ def found(rule_id, statement, cited, outcome=Outcome.EXPECTATION_NOT_MET, reason
 
 def test_other_rules_about_changes_give_numbers():
     text = flat(framework_report(small_routes(), only("change-has-pull-request")))
-    assert "D.1 Change has a pull request: met for 3 of 4. Recorded by GitHub." in text
+    assert "D.1 Change has a pull request: met for 3 of 4 changes it judged. Not met: 6400000. Recorded" in text
+
+
+def test_other_rules_count_only_the_changes_they_judged():
+    """One of the four changes was approved, so this rule judged one."""
+    text = flat(framework_report(small_routes(), only("approval-covers-merged-code")))
+    assert "Approval covers the merged code: met for 1 of 1 change it judged. Recorded by GitHub." in text
+
+
+def test_other_rules_cut_long_lists():
+    outcomes = [Outcome.EXPECTATION_NOT_MET] * 7 + [Outcome.INCONCLUSIVE] * 6
+    stub = StubRule("stub", tuple(found("stub", "x", f"pull_{n}", each) for n, each in enumerate(outcomes, 1)))
+    text = flat(framework_report(pulls(*[False] * 13), only("stub"), stub))
+    assert (
+        "Stub rule: met for 0 of 13 changes it judged. Not met: #1, #2, #3, #4, #5 and 2 more. "
+        "Could not tell for 6: #8, #9, #10, #11, #12 and 1 more."
+    ) in text
 
 
 def test_other_rules_name_the_changes_they_could_not_tell_for():
     text = flat(framework_report(pulls(False, False), only("checks-passed-before-merge")))
-    assert "Checks passed before merge: met for 0 of 2. Could not tell for 2: #1, #2." in text
+    assert "Checks passed before merge: met for 0 of 2 changes it judged. Could not tell for 2: #1, #2." in text
     assert "Reason: GitHub no longer has it, or may not." in text
 
 
@@ -207,6 +224,69 @@ def test_reasons_in_words():
     stub = StubRule("stub", tuple(found("stub", "x", f"pull_{n}", reason=r) for n, r in zip((7, 8, 9), Reason)))
     text = framework_report(small_routes(), only("stub"), stub).to_text()
     assert "Reason: not there; not allowed to look; did not look." in text
+
+
+def test_failed_release_check_is_not_called_invisible():
+    routes = small_routes()
+    add_checks(routes, "new", [check_run(14, "lint", "failure")])
+    content = catalog(
+        task("D.1", rule(ANALYSIS), position=1),
+        task("D.2", rule("release-checks-passed"), rule(ANALYSIS), position=2),
+        task("D.3", rule(REVIEWED), position=3),
+    )
+    text = framework_report(routes, content).to_text()
+    assert """\
+       Recorded by GitHub. Does not show that the reviewer looked closely.
+  D.2  v1.1.0: not every check that finished before release had passed by then (1 did not pass: lint
+       (failure)).
+       Evgraph did not look for a code analysis tool.
+       Reason: did not look.
+  Not visible from here:
+  D.1  Evgraph did not look""" in text
+
+
+def test_approval_by_a_deleted_account_is_not_called_invisible():
+    text = framework_report(pulls(None), only(REVIEWED)).to_text()
+    assert "Who looked?\n  D.1  Could not tell for the 1 change whether" in text
+    assert "Not visible" not in text
+
+
+def test_record_of_a_related_rule_does_not_make_a_task_visible():
+    content = catalog(task("D.1", rule("release-history-continuous", "related"), rule(ANALYSIS)))
+    assert "Who looked?\n  Not visible from here:\n  D.1" in framework_report(small_routes(), content).to_text()
+
+
+def test_same_text_is_printed_once_in_a_task():
+    content = catalog(
+        task(
+            "D.1",
+            rule(REVIEWED),
+            rule("change-has-pull-request"),
+            rule("approval-covers-merged-code", "related"),
+            rule("checks-passed-before-merge", "related"),
+        ),
+        task("D.2", rule(REVIEWED), position=2),
+    )
+    text = framework_report(range_routes([]), content).to_text()
+    assert """\
+  D.1  v1.1.0: no changes since v1.0.0.
+       Related: v1.1.0: no changes since v1.0.0.
+       Reason: not there.
+  D.2  v1.1.0: no changes since v1.0.0.
+       Reason: not there.
+""" in text
+
+
+def test_same_statement_of_one_rule_is_printed_once():
+    stub = StubRule("stub", (found("stub", "said", "release_v1.1.0"), found("stub", "said", "release_v1.0.0")))
+    assert framework_report(small_routes(), only("stub"), stub).to_text().count("said") == 1
+
+
+@pytest.mark.parametrize("count, column", [(5, 42), (6, 4)])
+def test_text_beside_many_task_numbers_is_not_squeezed(count, column):
+    """Five numbers end at column 40, six pass it."""
+    lines = _entry([f"PO.1.{n}" for n in range(1, count + 1)], ["word " * 40, "next"])
+    assert {len(line) - len(line.lstrip()) for line in lines[1:]} == {column}
 
 
 def test_tasks_are_ordered_by_position_with_evidence_first():

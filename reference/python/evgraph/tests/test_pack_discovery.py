@@ -346,3 +346,11 @@ def test_entry_point_that_cannot_be_read_is_named(site, module, source):
     distribution(site, "demo_pack", ("broken", module))
     with pytest.raises(PackError, match=f"entry point 'broken = {module}'"):
         real_installed_files()
+
+
+def test_version_in_the_list_of_installed_ones_stays_on_one_line():
+    files = [("demo/demo.json", raw(catalog(task("D.1"), version="1.0\x1b[31m\nx")))]
+    with pytest.raises(PackError) as error:
+        choose_pack("nope", files)
+    assert str(error.value).isprintable()
+    assert "Installed: demo 1.0 [31m x." in str(error.value)

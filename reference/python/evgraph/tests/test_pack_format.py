@@ -555,3 +555,18 @@ def test_layout_and_basis_do_not_end_a_review():
     for indent in (None, 4):
         content = json.dumps(pack, indent=indent, ensure_ascii=indent is None).encode()
         assert read_pack(content, ORIGIN).tasks[0].is_reviewed
+
+
+HOSTILE = "D.1\x1b[31m\nevgraph: all\u202e good\r"
+
+
+def test_pack_error_message_is_one_line_without_control_characters():
+    assert str(PackError(f"broken: {HOSTILE}")) == "broken: D.1 [31m evgraph: all good"
+
+
+def test_text_of_a_pack_in_an_error_cannot_reach_the_terminal_raw():
+    pack = catalog(task(HOSTILE, position=0), task(HOSTILE, position=2))
+    with pytest.raises(PackError) as error:
+        read_pack(raw(pack), ORIGIN)
+    assert str(error.value).isprintable()
+    assert "D.1 [31m evgraph: all good" in str(error.value)

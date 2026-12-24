@@ -7,11 +7,18 @@ import json
 from dataclasses import dataclass
 from datetime import date
 
+from evgraph._text import one_line
 from evgraph_core import EvidenceStrength
 
 
 class PackError(ValueError):
-    """A pack cannot be used. The message names the pack and, where there is one, the task."""
+    """A pack cannot be used. The message names the pack and, where there is one, the task.
+
+    It can hold text of the pack, so it is kept on one line and without control characters.
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(one_line(message))
 
 
 @dataclass(frozen=True)

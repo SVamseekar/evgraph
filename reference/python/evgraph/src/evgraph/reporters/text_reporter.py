@@ -13,6 +13,7 @@ from __future__ import annotations
 import textwrap
 from typing import Iterable
 
+from evgraph._text import one_line
 from evgraph_core import EvidenceGraph, EvidenceNode, Finding, Outcome
 
 _LABELS = {
@@ -44,11 +45,6 @@ _RULE_ORDER = list(_RULES)
 _INDENT = " " * 16
 _SUBJECT_LENGTH = 60
 WIDTH = 100
-
-
-def one_line(text: str) -> str:
-    """The text without control characters, line breaks or repeated spaces."""
-    return " ".join("".join(c if c.isprintable() else " " for c in text).split())
 
 
 def _subject(node: EvidenceNode) -> tuple[str, str, str] | None:

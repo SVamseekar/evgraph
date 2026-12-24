@@ -10,6 +10,22 @@ Package versions in this monorepo (`evgraph-core`, `evgraph-rules`, `evgraph`,
 
 ## [Unreleased]
 
+### Added
+
+- **`evgraph release`** reports what GitHub recorded about one release: what
+  changed, how each change came in, who approved it, and whether the checks had
+  passed in time. It needs a token with read access and no configuration. Text
+  is its default output; JSON, Markdown, SARIF and OSCAL also work.
+- `scan_release()` for the same in Python, `Report.to_text()`, and the GitHub
+  release adapter behind them.
+- Six rules: `release-history-continuous`, `change-has-pull-request`,
+  `change-reviewed-by-second-person`, `approval-covers-merged-code`,
+  `checks-passed-before-merge` and `release-checks-passed`. They say nothing
+  about other kinds of evidence, so existing scans give the same findings.
+- `--ignore RULE_ID` for `evgraph release --gate`, and `ignore=` for
+  `evaluate_gate`, leave a rule out of the gate decision. The finding stays in
+  the report. An unknown rule id is an error on the command line.
+
 ## [0.2.0] - 2026-12-23
 
 ### Changed

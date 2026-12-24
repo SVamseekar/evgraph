@@ -49,6 +49,7 @@ If a future version of EGS adds any of the above, it must cite the specific refe
 | **EvidenceEdge** | A directed, typed relationship between two nodes (e.g., `DERIVED_FROM`, `APPROVED_BY`). |
 | **Adapter** | A component that converts an external artifact into nodes and edges. See APS-Core (companion spec) for the adapter contract; EGS defines only what an adapter *produces*, not how it produces it. |
 | **Source Reference** | A pointer from a node back to the raw artifact/location it was derived from (file path, row range, API record ID, etc.), for traceability. |
+| **Change** | In a graph about a software release: one pull request, or one commit that came in without a pull request. The commits of one pull request are never counted as separate changes, and neither is a commit whose content was already in the previous release. |
 | **Snapshot** | One complete, immutable Evidence Graph as returned by a single `scan()` (or equivalent) call. |
 
 Terms not defined here (`Finding`, `Verdict`, `Rule`, `Requirement`) belong to RES and are out of scope for this document.

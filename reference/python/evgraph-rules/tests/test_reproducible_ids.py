@@ -5,10 +5,17 @@ from datetime import datetime, timezone
 from evgraph_core import EvidenceEdge, EvidenceGraph, EvidenceLevel, EvidenceNode
 
 from evgraph_rules import (
+    ApprovalCoversMergedCodeRule,
     ApprovalPrecedesDeploymentRule,
+    ChangeHasPullRequestRule,
+    ChangeReviewedBySecondPersonRule,
+    ChecksPassedBeforeMergeRule,
     DatasetManifestCompleteRule,
     ModelVersionHasTrainingProvenanceRule,
+    ReleaseChecksPassedRule,
+    ReleaseHistoryContinuousRule,
 )
+from release_graphs import pull, release_graph, review
 
 NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
@@ -43,3 +50,19 @@ def test_every_built_in_rule_produces_the_same_ids_twice():
         second = rule.evaluate(GRAPH)
         assert first, rule.id
         assert first == second, rule.id
+
+
+def test_every_release_rule_produces_the_same_ids_twice():
+    graph = release_graph([pull(7, reviews=[review()]), pull(8, reviews=[review()])], commits=[("c", "s"), ("d", "s")])
+    for rule in (
+        ReleaseHistoryContinuousRule(),
+        ChangeHasPullRequestRule(),
+        ChangeReviewedBySecondPersonRule(),
+        ApprovalCoversMergedCodeRule(),
+        ChecksPassedBeforeMergeRule(),
+        ReleaseChecksPassedRule(),
+    ):
+        first = rule.evaluate(graph)
+        assert first, rule.id
+        assert first == rule.evaluate(graph), rule.id
+        assert len({f.id for f in first}) == len(first), rule.id

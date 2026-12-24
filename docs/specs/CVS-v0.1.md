@@ -39,6 +39,7 @@ Organized by originating specification, in the dependency order they were writte
 | **EvidenceEdge** | A directed, typed relationship between two nodes. | EGS §2, §3.3 |
 | **Evidence Level** | The epistemic status a node was produced under: `STRUCTURAL → CONSISTENCY → HEURISTIC → INTERPRETIVE`, ordered most to least certain. Set by the adapter that produced the node. | EGS §3.4 |
 | **Source Reference** | A pointer from a node back to the raw artifact/location it was derived from, for traceability. Adapter-defined shape in v0.1 — not standardized. | EGS §2, Appendix |
+| **Change** | In a graph about a software release: one pull request, or one commit that came in without a pull request. | EGS §2 |
 | **Snapshot** | One complete, immutable Evidence Graph as returned by a single `scan()` (or equivalent) call. | EGS §2 |
 | **Adapter** (structural sense) | A component that converts an external artifact into nodes and edges. EGS defines only what an adapter produces; APS-Core defines the adapter contract itself. | EGS §2 |
 | **Trace** (operation) | `trace(node_id)`: the edge path connecting a node back to its root ancestor(s). One of four guaranteed traversal operations, alongside `neighbors`, `ancestors`, `descendants`. | EGS §6 |

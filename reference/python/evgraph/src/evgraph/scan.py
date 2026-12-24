@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
-from evgraph_core import EvidenceGraph
+from evgraph_core import AdapterError, EvidenceGraph
 
+from evgraph.adapters._github_client import GitHubClient, GitHubError, find_token, repo_from_git_remote
 from evgraph.adapters.dataset_manifest import DatasetManifestAdapter, DatasetManifestArtifact
+from evgraph.adapters.github_release import ADAPTER_NAME, ADAPTER_VERSION, GitHubReleaseAdapter, GitHubReleaseSource
 from evgraph.adapters.mlflow_adapter import MLflowAdapter, MLflowModelSource
 from evgraph.adapters.model_card import ModelCardAdapter, ModelCardArtifacts
 from evgraph.compose import compose_graphs
@@ -117,3 +120,27 @@ def scan_dataset_manifest(manifest_path: str | Path) -> Report:
     artifact = DatasetManifestArtifact(manifest_path=Path(manifest_path))
     graph = DatasetManifestAdapter().scan(artifact)
     return _evaluate_graph(graph)
+
+
+def scan_release(
+    tag: str | None = None, *, repo: str | None = None, since: str | None = None, token: str | None = None
+) -> Report:
+    """What GitHub recorded about one release: its changes, their reviews and their checks.
+
+    `tag` defaults to the latest release, `repo` ("OWNER/NAME") to the GitHub `origin` remote of the
+    current folder, and `since` to the release before `tag`. The token is the first one found of
+    `token`, GH_TOKEN, GITHUB_TOKEN and `gh auth token`; read access is enough.
+
+    The report of a private repository contains private information.
+    """
+    if repo is not None:
+        parts = repo.split("/")
+        if len(parts) != 2 or any(not re.fullmatch(r"[A-Za-z0-9._-]+", p) or p in (".", "..") for p in parts):
+            raise ValueError(f"repo must have the form OWNER/NAME, not {repo!r}")
+    try:
+        if repo is None:
+            repo = repo_from_git_remote()
+        client = GitHubClient(find_token(token))
+    except GitHubError as exc:
+        raise AdapterError(ADAPTER_NAME, ADAPTER_VERSION, str(exc)) from exc
+    return _evaluate_graph(GitHubReleaseAdapter().scan(client, GitHubReleaseSource(repo=repo, tag=tag, since=since)))

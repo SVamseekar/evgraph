@@ -20,7 +20,9 @@ def evaluate_gate(
     report_or_findings: ReportOrFindings,
     *,
     fail_on_inconclusive: bool = False,
+    ignore: frozenset[str] = frozenset(),
 ) -> GateResult:
+    """Decides whether a pipeline should fail. `ignore` names rules left out of the decision."""
     findings = (
         list(report_or_findings.findings)
         if isinstance(report_or_findings, Report)
@@ -32,6 +34,12 @@ def evaluate_gate(
         return GateResult(
             should_fail=True,
             reasons=("No findings: no rule evaluated any evidence, so there is nothing to pass.",),
+        )
+    findings = [f for f in findings if f.rule_id not in ignore]
+    if not findings:
+        return GateResult(
+            should_fail=True,
+            reasons=("Every finding was ignored, so there is nothing to pass.",),
         )
     reasons: list[str] = []
     for f in findings:

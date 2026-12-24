@@ -47,6 +47,12 @@ test = ["pytest>=7"]
 approval_precedes_deployment = "evgraph_rules.approval_precedes_deployment:ApprovalPrecedesDeploymentRule"
 dataset_manifest_complete = "evgraph_rules.dataset_manifest_complete:DatasetManifestCompleteRule"
 model_version_has_training_provenance = "evgraph_rules.model_version_has_training_provenance:ModelVersionHasTrainingProvenanceRule"
+release_history_continuous = "evgraph_rules.release_history:ReleaseHistoryContinuousRule"
+change_has_pull_request = "evgraph_rules.release_changes:ChangeHasPullRequestRule"
+change_reviewed_by_second_person = "evgraph_rules.release_reviews:ChangeReviewedBySecondPersonRule"
+approval_covers_merged_code = "evgraph_rules.release_reviews:ApprovalCoversMergedCodeRule"
+checks_passed_before_merge = "evgraph_rules.release_checks:ChecksPassedBeforeMergeRule"
+release_checks_passed = "evgraph_rules.release_checks:ReleaseChecksPassedRule"
 
 [tool.setuptools.packages.find]
 where = ["src"]

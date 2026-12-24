@@ -11,6 +11,7 @@ from evgraph.reporters.oscal_reporter import (
     to_oscal_assessment_results_dict,
 )
 from evgraph.reporters.sarif_reporter import to_sarif, to_sarif_dict
+from evgraph.reporters.text_reporter import to_text
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,10 @@ class Report:
 
     def to_markdown(self) -> str:
         return to_markdown(self.graph, list(self.findings))
+
+    def to_text(self, *, ignored: frozenset[str] = frozenset()) -> str:
+        """Grouped text for a terminal. `ignored` names rules the gate leaves out; they are marked."""
+        return to_text(self.graph, self.findings, ignored=ignored)
 
     def to_sarif_dict(self) -> dict:
         return to_sarif_dict(self.graph, list(self.findings))

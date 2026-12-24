@@ -10,6 +10,8 @@ For current project status, sequencing, and what's implemented so far, see `READ
 
 Evgraph is an open-source Python **library ecosystem** for executable governance engineering. Its purpose is to transform governance artifacts into a common evidence representation that can be evaluated, traced, and reported through deterministic, explainable software components that people install and run in their own environments.
 
+It should be useful to a developer who has never heard of the project, on their own repository, at the first run (ADR-0008). It serves any governance framework, not only those for AI, and its engine knows none of them (ADR-0009).
+
 The product is libraries (`evgraph-core`, `evgraph-rules`, `evgraph`, `evgraph-cli`)—not a hosted service, dashboard, or certification authority.
 
 Evgraph evaluates evidence. It does not issue legal or regulatory judgment. A missing approval timestamp stays inconclusive. The scan does not invent the field. Every other statement in this document is a consequence of that boundary.
@@ -199,6 +201,30 @@ Architectural decisions are recorded here as they're made, so debates aren't re-
 
 **Status:** Accepted.
 
+### ADR-0008 — Evgraph is a tool that strangers can use
+
+**Decision:** Evgraph aims to give a correct and useful result to a developer who does not know the project, on their own repository, at the first run and without a configuration file. This refines ADR-0007: Evgraph is still not proposed as an industry standard, and wide adoption is still a hypothesis.
+
+**Reasoning:** Until now a scan needed files in a shape that Evgraph defines, so only people who already knew it could try it. Most developers already have evidence that somebody else recorded: GitHub keeps the pull requests, reviews and checks behind each release. Reading that needs no preparation. It also shows sooner whether the project helps anyone, which ADR-0007 left open.
+
+**Consequences:** `evgraph release` reads one GitHub release and is the first command built for this purpose. A person reads its output first, so it prints text by default. A wrong statement about a stranger's project counts as a defect that blocks a release, and an incomplete read is an error rather than a partial report. The existing commands and their defaults do not change.
+
+**Alternatives considered:** Asking developers to write an evidence file first (rejected: it moves the work to them, and a claim they write is weaker than a record). Judging general repository health (rejected: OpenSSF Scorecard covers it).
+
+**Status:** Accepted.
+
+### ADR-0009 — The engine knows no governance framework
+
+**Decision:** Evgraph serves any governance framework, not only those about AI. No framework is built into `evgraph-core`, the adapters or the built-in rules. A framework arrives as a separate package that maps its requirements onto evidence.
+
+**Reasoning:** The release rules ask general questions: did a change have a pull request, did a second person approve it, had the checks passed. Secure development, audit and AI governance frameworks all ask versions of them. Building one framework into the engine would make the others exceptions.
+
+**Consequences:** Built-in rules describe evidence in their own words and name no framework. Reports never say that a framework's requirement is met. (OSCAL output uses that format's own word, `satisfied`, for a rule's expectation.) Packages for frameworks do not exist yet; their design still has to meet the Grounding Discipline (§2) and ADR-0006.
+
+**Alternatives considered:** Staying with AI governance only (rejected: the graph, the rules and the release evidence are not specific to AI). Building the first framework into the core (rejected for the reason above).
+
+**Status:** Accepted.
+
 ---
 
 ## Related documents
@@ -209,4 +235,5 @@ Architectural decisions are recorded here as they're made, so debates aren't re-
 - `docs/specs/RES-v0.1.md` — Rule Evaluation Specification.
 - `docs/research/standards-comparison.md` — technical comparison against OSCAL, PROV-O, OpenLineage; grounds ADR-0007.
 - `docs/research/practitioner-and-market-check.md` — practitioner/market validation check; grounds ADR-0007.
+- `docs/research/release-story-validation.md` — how `evgraph release` was checked against real releases; relates to ADR-0008.
 - `architecture.md` (repo root) — the original pre-critique blueprint. Superseded by this document; kept for project history, not as a source of current principles.

@@ -4,7 +4,7 @@ Per docs/ARCHITECTURE.md's Developer First principle: this module contains no
 logic that doesn't already exist in `evgraph`. Each subcommand does argument
 parsing and output-format selection only; scanning and reporting are entirely
 delegated to `evgraph.scan`/`evgraph.scan_promotion`/`evgraph.scan_dataset_manifest`/
-`evgraph.evaluate_gate`/`Report`.
+`evgraph.scan_release`/`evgraph.evaluate_gate`/`Report`.
 """
 
 from __future__ import annotations
@@ -13,7 +13,8 @@ import argparse
 import sys
 from importlib.metadata import PackageNotFoundError, version
 
-from evgraph import evaluate_gate, scan, scan_dataset_manifest, scan_promotion
+from evgraph import evaluate_gate, scan, scan_dataset_manifest, scan_promotion, scan_release
+from evgraph.discovery import check_rule_ids
 from evgraph_core import AdapterError
 
 _FORMAT_TO_METHOD = {
@@ -24,10 +25,15 @@ _FORMAT_TO_METHOD = {
 }
 
 
-def _print_report(report, output_format: str) -> None:
-    method_name = _FORMAT_TO_METHOD[output_format]
-    method = getattr(report, method_name)
-    print(method())
+def _print_report(report, output_format: str, ignored: frozenset[str]) -> None:
+    if output_format == "text":
+        output = report.to_text(ignored=ignored)
+    else:
+        output = getattr(report, _FORMAT_TO_METHOD[output_format])()
+    if hasattr(sys.stdout, "reconfigure"):
+        # A character the terminal cannot show is escaped; a crash would look like a failed gate.
+        sys.stdout.reconfigure(errors="backslashreplace")
+    print(output)
 
 
 def _add_format_argument(subparser: argparse.ArgumentParser) -> None:
@@ -49,6 +55,36 @@ def _add_gate_arguments(subparser: argparse.ArgumentParser) -> None:
         "--strict",
         action="store_true",
         help="With --gate, also fail on inconclusive findings.",
+    )
+
+
+def _add_release_parser(subparsers) -> None:
+    release_parser = subparsers.add_parser(
+        "release",
+        help="Report what GitHub recorded about one release: changes, reviews and checks.",
+        description="Report what GitHub recorded about one release: changes, reviews and checks. Reads "
+        "GitHub only. Needs a token with read access: GH_TOKEN, GITHUB_TOKEN or `gh auth login`.",
+    )
+    release_parser.add_argument("tag", nargs="?", help="Release tag (default: the latest release)")
+    release_parser.add_argument(
+        "--repo", metavar="OWNER/NAME", help="GitHub repository (default: the origin remote of this folder)"
+    )
+    release_parser.add_argument(
+        "--since", metavar="TAG", help="Compare with this tag (default: the release before)"
+    )
+    release_parser.add_argument(
+        "--format",
+        choices=sorted([*_FORMAT_TO_METHOD, "text"]),
+        default="text",
+        help="Output format (default: text)",
+    )
+    _add_gate_arguments(release_parser)
+    release_parser.add_argument(
+        "--ignore",
+        action="append",
+        default=[],
+        metavar="RULE_ID",
+        help="With --gate, leave this rule out of the decision. Repeat for more rules.",
     )
 
 
@@ -93,6 +129,8 @@ def build_parser() -> argparse.ArgumentParser:
     _add_format_argument(promotion_parser)
     _add_gate_arguments(promotion_parser)
 
+    _add_release_parser(subparsers)
+
     return parser
 
 
@@ -103,8 +141,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.strict and not args.gate:
         print("evgraph: error: --strict requires --gate", file=sys.stderr)
         return 2
+    ignored = frozenset(getattr(args, "ignore", ()))
+    if ignored and not args.gate:
+        print("evgraph: error: --ignore requires --gate", file=sys.stderr)
+        return 2
 
     try:
+        check_rule_ids(ignored)
         if args.command == "scan":
             report = scan(args.model_card_path, args.approval_path, args.deployment_path)
         elif args.command == "scan-dataset-manifest":
@@ -118,6 +161,8 @@ def main(argv: list[str] | None = None) -> int:
                 mlflow_model_name=args.mlflow_model_name,
                 mlflow_model_version=args.mlflow_model_version,
             )
+        elif args.command == "release":
+            report = scan_release(args.tag, repo=args.repo, since=args.since)
         else:
             parser.error(f"unknown command: {args.command}")
             return 2
@@ -128,9 +173,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"evgraph: error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
 
-    _print_report(report, args.format)
+    _print_report(report, args.format, ignored)
+    if ignored:
+        print(f"evgraph: ignored by the gate: {', '.join(sorted(ignored))}", file=sys.stderr)
     if args.gate:
-        gate = evaluate_gate(report, fail_on_inconclusive=args.strict)
+        gate = evaluate_gate(report, fail_on_inconclusive=args.strict, ignore=ignored)
         return 1 if gate.should_fail else 0
     return 0
 

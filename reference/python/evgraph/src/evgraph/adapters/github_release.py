@@ -1,0 +1,243 @@
+"""A GitHub release adapter, conforming to APS-Core v0.1.
+
+Maps one published release to the commits it brought, the pull requests those
+commits were merged through, and the reviews and checks GitHub recorded for
+them. It reads GitHub only, never writes, and raises AdapterError instead of
+returning a graph built from an incomplete read.
+
+Usernames are recorded; email addresses never are. The graph of a private
+repository contains private information.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+from urllib.parse import quote
+
+from evgraph.adapters._github_client import GitHubError
+from evgraph.adapters._github_release_data import CheckInfo, ReleaseInfo, ReleaseSnapshot, fetch_release
+from evgraph_core import (
+    AdapterError,
+    AdapterInvocation,
+    Assumption,
+    EvidenceEdge,
+    EvidenceGraph,
+    EvidenceLevel,
+    EvidenceNode,
+)
+
+ADAPTER_NAME = "evgraph-adapter-github-release"
+ADAPTER_VERSION = "0.1.0"
+EVIDENCE_LEVEL = EvidenceLevel.STRUCTURAL
+EXTRACTION_METHOD = "github api read"
+SUPPORTED_SOURCE_KINDS = ["github-release"]
+ASSUMPTIONS = [
+    Assumption(
+        id="GHR-001",
+        statement=(
+            "whether a reviewer can push is what GitHub reports at the time of the scan, "
+            "not what it was when the review was made"
+        ),
+    ),
+    Assumption(
+        id="GHR-002",
+        statement=(
+            "two commits with an equal git tree and an equal first message line are the same content "
+            "under a new commit id"
+        ),
+    ),
+    Assumption(
+        id="GHR-003",
+        statement="a co-author that GitHub cannot link to an account is not considered",
+    ),
+    Assumption(
+        id="GHR-004",
+        statement=(
+            "commit author names and commit dates are not used as evidence, because whoever makes "
+            "the commit can set them to anything"
+        ),
+    ),
+]
+
+# A character of a domain label: ASCII letters, digits, "_" and "-", and anything beyond ASCII except spaces
+# and general punctuation. "\w" alone misses the combining marks that many scripts are written with.
+_LABEL = r"[^\x00-,./:-@\[-^`{-\x7f\s\u2000-\u206f]"
+_DOMAIN = rf"(?:{_LABEL}+\.)+[^\W\d_]{_LABEL}+"
+# Two unusual forms that hold a separator themselves: "jo bloggs"@example.com and jo@[10.0.0.1].
+_QUOTED_ADDRESS = re.compile(
+    rf'"[^"]*"@{_DOMAIN}'
+    r'|[^\s@]{1,64}@\[[0-9A-Za-z]{1,45}[.:][0-9A-Za-z.:]{1,255}\]'
+)
+_OTHER_AT_SIGNS = str.maketrans({"\uff20": "@", "\ufe6b": "@"})
+# A word is what stands between spaces, brackets, quotes and separators. A word holding an address is
+# removed whole, so addresses joined by other signs cannot survive.
+_WORD = re.compile(r"[^\s<>()\[\]:;,\"']+")
+# The last label starts with a letter, so package versions such as api@1.4.0 are kept.
+_ADDRESS = re.compile(rf"[^@]@{_DOMAIN}")
+# Control, invisible formatting (which can reorder text on screen), surrogates, line and paragraph separators.
+_UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+
+
+@dataclass(frozen=True)
+class GitHubReleaseSource:
+    """Which release to scan. `tag` defaults to the latest one, `since` to the release before it."""
+
+    repo: str
+    tag: str | None = None
+    since: str | None = None
+
+
+def _visible(value: str) -> str:
+    return "".join(c for c in value if unicodedata.category(c) not in _UNSAFE_CATEGORIES)
+
+
+def clean_text(value: str) -> str:
+    """The first line of a text from GitHub, without control characters or email addresses."""
+    lines = value.lstrip().splitlines()
+    line = _visible(lines[0]).translate(_OTHER_AT_SIGNS) if lines else ""
+    line = _QUOTED_ADDRESS.sub("[email removed]", line)
+    return _WORD.sub(lambda word: "[email removed]" if _ADDRESS.search(word[0]) else word[0], line)
+
+
+def _iso(moment: datetime | None) -> str | None:
+    return None if moment is None else moment.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+class GitHubReleaseAdapter:
+    """APS-Core §3.1 Adapter."""
+
+    name = ADAPTER_NAME
+    version = ADAPTER_VERSION
+    evidence_level = EVIDENCE_LEVEL
+    extraction_method = EXTRACTION_METHOD
+    assumptions = ASSUMPTIONS
+    supported_source_kinds = SUPPORTED_SOURCE_KINDS
+
+    def scan(self, client: Any, source: GitHubReleaseSource) -> EvidenceGraph:
+        """`client` offers get, get_all and graphql, as GitHubClient does."""
+        try:
+            snapshot = fetch_release(client, source.repo, source.tag, source.since)
+        except GitHubError as exc:
+            raise AdapterError(self.name, self.version, str(exc)) from exc
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise AdapterError(
+                self.name, self.version, "GitHub sent an unexpected answer. Run the command again later."
+            ) from exc
+        return _Builder(snapshot).build()
+
+
+class _Builder:
+    def __init__(self, snapshot: ReleaseSnapshot) -> None:
+        self.snapshot = snapshot
+        self.observed_at = datetime.now(timezone.utc)
+        self.nodes: dict[str, EvidenceNode] = {}
+        self.edges: list[EvidenceEdge] = []
+
+    def build(self) -> EvidenceGraph:
+        found = self.snapshot.range
+        target = self._release(found.release, is_target=True)
+        if found.previous is not None:
+            self._edge(target, "PRECEDED_BY", self._release(found.previous, is_target=False))
+
+        pull_ids = {pull.number: f"pull_{pull.number}" for pull in self.snapshot.pulls}
+        for commit in found.commits:
+            node = self._commit(commit.sha, commit.subject)
+            self._edge(target, "INCLUDES", node)
+            if commit.sha in found.same_content:
+                self._edge(node, "SAME_CONTENT_AS", self._commit(found.same_content[commit.sha], commit.subject))
+            elif commit.sha in self.snapshot.pull_for_commit:
+                self._edge(node, "MERGED_THROUGH", pull_ids[self.snapshot.pull_for_commit[commit.sha]])
+
+        for pull in self.snapshot.pulls:
+            node = self._node(
+                pull_ids[pull.number],
+                "PullRequest",
+                f"pull/{pull.number}",
+                {
+                    "number": pull.number,
+                    "author": pull.author,
+                    "author_is_bot": pull.author_is_bot,
+                    "merged_at": _iso(pull.merged_at),
+                    "merged_by": pull.merged_by,
+                    "head_sha": pull.head_sha,
+                    "commit_authors": list(pull.commit_authors),
+                    "merge_authors": list(pull.merge_authors),
+                    "has_unknown_author": pull.has_unknown_author,
+                },
+            )
+            for review in pull.reviews:
+                attributes = {
+                    "reviewer": review.reviewer,
+                    "is_bot": review.is_bot,
+                    "can_push": review.can_push,
+                    "state": review.state,
+                    "submitted_at": _iso(review.submitted_at),
+                    "commit_sha": review.commit_sha,
+                }
+                page = f"pull/{pull.number}#pullrequestreview-{review.id}"
+                self._edge(node, "REVIEWED_BY", self._node(f"review_{review.id}", "Review", page, attributes))
+            self._checks(node, pull.checks, pull.head_sha)
+        self._checks(target, self.snapshot.release_checks, found.release.commit_sha)
+
+        return EvidenceGraph(
+            graph_id=f"scan_{self.observed_at.isoformat()}_{uuid.uuid4().hex[:6]}",
+            created_at=self.observed_at,
+            nodes=tuple(self.nodes.values()),
+            edges=tuple(self.edges),
+            adapter_manifest=(AdapterInvocation(adapter=ADAPTER_NAME, version=ADAPTER_VERSION),),
+        )
+
+    def _node(self, node_id: str, node_type: str, page: str, attributes: dict) -> str:
+        repo = self.snapshot.repo
+        self.nodes.setdefault(
+            node_id,
+            EvidenceNode(
+                id=node_id,
+                type=node_type,
+                observed_at=self.observed_at,
+                source={"repo": repo, "url": f"https://github.com/{repo}/{page}"},
+                evidence_level=EVIDENCE_LEVEL,
+                attributes=attributes,
+            ),
+        )
+        return node_id
+
+    def _edge(self, source_id: str, edge_type: str, target_id: str) -> None:
+        self.edges.append(
+            EvidenceEdge(source_id=source_id, target_id=target_id, type=edge_type, observed_at=self.observed_at)
+        )
+
+    def _release(self, release: ReleaseInfo, *, is_target: bool) -> str:
+        # A tag with invisible characters is shown percent-encoded, so it cannot pass for another tag.
+        tag = release.tag if _visible(release.tag) == release.tag else quote(release.tag)
+        attributes = {
+            "repo": self.snapshot.repo,
+            "tag": tag,
+            "published_at": _iso(release.published_at),
+            "commit_sha": release.commit_sha,
+            "is_target": is_target,
+        }
+        if is_target:
+            attributes["compare_status"] = self.snapshot.range.status
+        kind = "tree" if release.published_at is None else "releases/tag"
+        return self._node(f"release_{tag}", "Release", f"{kind}/{quote(release.tag)}", attributes)
+
+    def _commit(self, sha: str, subject: str) -> str:
+        return self._node(f"commit_{sha}", "Commit", f"commit/{sha}", {"sha": sha, "subject": clean_text(subject)})
+
+    def _checks(self, owner_id: str, checks: tuple[CheckInfo, ...], sha: str) -> None:
+        for check in checks:
+            page = f"commit/{sha}/checks" if check.group == "status" else f"runs/{check.id}"
+            attributes = {
+                "group": check.group,
+                "name": clean_text(check.name),
+                "conclusion": check.conclusion,
+                "started_at": _iso(check.started_at),
+                "completed_at": _iso(check.completed_at),
+            }
+            self._edge(owner_id, "CHECKED_BY", self._node(f"check_{check.id}", "Check", page, attributes))

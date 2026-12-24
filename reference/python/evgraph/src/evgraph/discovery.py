@@ -13,6 +13,7 @@ constructed directly — neither has demonstrated a need for discovery yet
 from __future__ import annotations
 
 from importlib.metadata import entry_points
+from typing import Iterable
 
 from evgraph_core import Rule
 
@@ -30,3 +31,11 @@ def discover_rules() -> list[Rule]:
         rule_class = ep.load()
         rules.append(rule_class())
     return rules
+
+
+def check_rule_ids(ids: Iterable[str]) -> None:
+    """Raises ValueError when an id belongs to no discovered rule, so a typo cannot go unnoticed."""
+    known = {rule.id for rule in discover_rules()}
+    unknown = sorted(set(ids) - known)
+    if unknown:
+        raise ValueError(f"unknown rule id: {', '.join(unknown)}. Known ids: {', '.join(sorted(known))}")

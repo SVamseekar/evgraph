@@ -341,8 +341,14 @@ def _on_pull(number: int, fields: str) -> str:
     return f"pullRequest(number: {number}) {{ {fields} }}"
 
 
-def _query(client: Any, repo: str, selections: list[str], after: str | None = None) -> list[dict]:
-    """The answer to each selection, in order."""
+def _query(
+    client: Any,
+    repo: str,
+    selections: list[str],
+    after: str | None = None,
+    listed: str = "commit or pull request",
+) -> list[dict]:
+    """The answer to each selection, in order. `listed` is what an error message calls them."""
     owner, name = repo.split("/")
     fields = " ".join(f"q{i}: {selection}" for i, selection in enumerate(selections))
     declared = "$owner: String!, $name: String!" + (", $after: String" if after else "")
@@ -352,9 +358,7 @@ def _query(client: Any, repo: str, selections: list[str], after: str | None = No
     )["repository"]
     answers = [data[f"q{i}"] for i in range(len(selections))]
     if any(answer is None for answer in answers):
-        raise GitHubError(
-            f"GitHub could not find a commit, pull request or file it listed for {repo}. Run the command again."
-        )
+        raise GitHubError(f"GitHub could not find a {listed} it listed for {repo}. Run the command again.")
     return answers
 
 

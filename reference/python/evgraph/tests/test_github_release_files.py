@@ -142,11 +142,95 @@ def test_a_listing_that_does_not_say_whether_it_was_cut_stops_the_report():
         scanned(change=lambda routes: routes.update({TREE: {"tree": []}}))
 
 
-@pytest.mark.parametrize("name", ["docs", "doc", ".github"])
-@pytest.mark.parametrize("mode, kind", [("160000", "commit"), (LINK, "blob")])
-def test_a_place_that_is_a_link_was_not_read(name, mode, kind):
-    graph, _ = scanned(extra=[tree_entry(name, mode=mode, kind=kind)])
-    assert place(graph, "files")["unread_places"] == [name]
+def submodule(path):
+    return tree_entry(path, mode="160000", kind="commit", size=None)
+
+
+def unread(graph):
+    return place(graph, "files")["unread_documents"], place(graph, "files")["unread_places"]
+
+
+@pytest.mark.parametrize("name", ["docs", "doc", ".github", "adr", "adrs", "decisions"])
+def test_a_place_that_is_a_link_was_not_read(name):
+    assert unread(scanned(extra=[submodule(name)])[0]) == (0, [name])
+    assert unread(scanned(links={name: "../elsewhere"})[0]) == (0, [name])
+    assert unread(scanned({"site/pages/a.md": "x"}, links={name: "site/pages"})[0]) == (0, [name])
+
+
+@pytest.mark.parametrize("path, places", [
+    ("docs/guide", ["docs/guide"]), ("docs/a/threat-model.md", ["docs/a/threat-model.md"]),
+    ("adr/old", ["adr/old"]), ("decisions/x", ["decisions/x"]), ("docs/jo@example.org", ["[email removed]"]),
+    ("vendor", []), (".github/actions", []), ("src/docs", []), ("SECURITY.md", []), ("Makefile", []),
+    ("CODEOWNERS", []), ("uv.lock", []), ("lib/go.mod", []), ("lib/threat-model.md", []),
+])
+def test_a_submodule_is_a_folder(path, places):
+    graph, _ = scanned(extra=[submodule(path)])
+    assert unread(graph) == (0, places)
+    assert files_of(graph) == set()
+    assert "jo@" not in json.dumps(graph_to_dict(graph))
+
+
+REAL = dict.fromkeys(["README.md", "docs/a.md", "docs/en/b.md", "src/model.md", "src/deep/c.md", "LICENSE"], "x")
+
+
+@pytest.mark.parametrize("path, target, expected", [
+    # Nothing is lost: the target was read, or is searched itself.
+    ("CLAUDE.md", "README.md", (0, [])),
+    ("docs/readme.md", "../README.md", (0, [])),
+    ("docs/latest", "en", (0, [])),
+    ("docs/LICENSE", "../LICENSE", (0, [])),
+    ("doc", "docs", (0, [])),
+    # A document that was not read.
+    ("docs/model.md", "../src/model.md", (1, [])),
+    ("MODEL.md", "src/model.md", (1, [])),
+    ("docs/gone.md", "../gone.md", (1, [])),
+    ("docs/a2.md", "/etc/a.md", (1, [])),
+    ("docs/a2.md", "../../other/a.md", (1, [])),
+    ("docs/a2.md", "", (1, [])),
+    # A folder, or perhaps one.
+    ("docs/src", "../src", (0, ["docs/src"])),
+    ("docs/v1.2", "../src", (0, ["docs/v1.2"])),
+    ("docs/gone", "../gone", (0, ["docs/gone"])),
+    ("docs/away", "../../away", (0, ["docs/away"])),
+    ("docs/top", "..", (0, ["docs/top"])),
+    ("adr", "src/deep", (0, ["adr"])),
+    # Other names in the top folder.
+    ("COPYING", "LICENSE", (0, [])),
+    ("COPYING", "src/model.md", (1, [])),
+    ("COPYING", "gone", (0, [])),
+    ("COPYING", "/etc/x", (1, [])),
+    ("source", "src", (0, [])),
+    # Not documents, or not in a searched place.
+    ("docs/logo.png", "../src/logo.png", (0, [])),
+    ("lib/model.md", "../src/model.md", (0, [])),
+])
+def test_where_a_link_leads(path, target, expected):
+    assert unread(scanned(REAL, links={path: target})[0]) == expected
+
+
+@pytest.mark.parametrize("answer", [
+    {"text": None, "isTruncated": False}, {"text": "../README.md", "isTruncated": True}])
+def test_a_link_whose_target_did_not_come(answer):
+    def change(routes):
+        routes[f"object:{blob_id('docs/a2.md')}"] = answer
+
+    assert unread(scanned(REAL, links={"docs/a2.md": "../README.md"}, change=change)[0]) == (1, [])
+
+
+def test_a_document_that_was_not_read_counts_once():
+    large = tree_entry("docs/big.md", size=512_001)
+    assert unread(scanned(links={"BIG.md": "docs/big.md"}, extra=[large])[0]) == (1, [])
+
+
+def test_a_binary_without_an_ending_is_no_document():
+    def change(routes):
+        for path in ("docs/tool", "docs/threat-model", "docs/b.md"):
+            routes[f"object:{blob_id(path)}"] = {"text": None, "isTruncated": False}
+
+    graph, _ = scanned({"docs/tool": "", "docs/threat-model": "", "docs/b.md": ""}, change=change)
+    assert unread(graph) == (1, [])
+    assert files_of(graph) == {("threat-model", "docs/threat-model", "not-opened")}
+    assert unread(scanned(extra=[tree_entry("docs/tool", size=512_001)])[0]) == (1, [])
 
 
 def test_a_folder_is_no_link():
@@ -194,14 +278,15 @@ PROJECT_FILES = {
 }
 
 
-@pytest.mark.parametrize("entry", [{"mode": LINK}, {"mode": "160000", "kind": "commit", "size": None}])
-def test_links_are_not_opened(entry):
-    names = ["SECURITY.md", "CODEOWNERS", "go.mod", "Makefile", "uv.lock"]
-    graph, client = scanned(extra=[tree_entry(name, **entry) for name in names])
+def test_links_are_not_opened():
+    names = ["SECURITY.md", "docs/threat-model.pdf", "CODEOWNERS", "go.mod", "Makefile", "uv.lock"]
+    graph, _ = scanned({"README.md": "x"}, links=dict.fromkeys(names, "README.md"))
     assert files_of(graph) == PROJECT_FILES | {
-        ("security-policy", "SECURITY.md", "not-opened"), ("lockfile", "uv.lock", "not-opened")}
-    assert place(graph, "files")["unread_documents"] == 0
-    assert not any(route == f"object:{blob_id(name)}" for route in client.requests for name in names)
+        ("security-policy", "SECURITY.md", "not-opened"),
+        ("threat-model", "docs/threat-model.pdf", "not-opened"),
+        ("lockfile", "uv.lock", "not-opened"),
+    }
+    assert unread(graph) == (0, [])
 
 
 def test_large_project_files_are_not_opened():
@@ -290,6 +375,8 @@ def test_policy_of_the_owner_is_as_of_today():
     assert node.source == {"repo": "o/.github", "url": "https://github.com/o/.github/blob/HEAD/SECURITY.md"}
     assert place(graph, "owner-security-policy") == {
         "place": "owner-security-policy", "result": "looked", "as_of": "scan"}
+    assert graph.node("lookup_owner-security-policy").source == {
+        "repo": "o/.github", "url": "https://github.com/o/.github"}
 
 
 @pytest.mark.parametrize("paths, used", [
@@ -329,6 +416,7 @@ def test_no_policy_of_the_owner(change, result):
     assert files_of(graph) == set()
     assert place(graph, "owner-security-policy")["result"] == result
     assert "missing_permission" not in place(graph, "owner-security-policy")
+    assert graph.node("lookup_owner-security-policy").source["url"] == "https://github.com/o"
 
 
 def test_other_errors_of_the_owners_repository_stop_the_report():
@@ -363,7 +451,7 @@ def test_a_refused_read_of_files_stops_the_report(route, monkeypatch):
 
 
 def test_a_text_that_github_does_not_find_stops_the_report():
-    with pytest.raises(AdapterError, match="could not find"):
+    with pytest.raises(AdapterError, match="could not find a file it listed"):
         scanned({"README.md": "x"}, change=lambda routes: routes.update({f"object:{sha('README.md')}": None}))
 
 

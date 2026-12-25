@@ -240,6 +240,11 @@ def test_unexpected_answer_becomes_adapter_error():
         scan(routes)
 
 
+def test_a_commit_that_github_does_not_find_is_named():
+    with pytest.raises(AdapterError, match="could not find a commit or pull request it listed for o/r"):
+        scan({**range_routes([commit("a")]), f"object:{sha('a')}": None})
+
+
 def test_adapter_declares_assumptions():
     assert [a.id for a in GitHubReleaseAdapter.assumptions] == ["GHR-001", "GHR-002", "GHR-003", "GHR-004", "GHR-005"]
 

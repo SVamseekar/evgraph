@@ -239,14 +239,16 @@ class _Builder:
         )
 
     def _node(self, node_id: str, node_type: str, page: str, attributes: dict, repo: str | None = None) -> str:
+        """`page` is a page of `repo`, or a whole address."""
         repo = repo or self.snapshot.repo
+        url = page if page.startswith("https://") else f"https://github.com/{repo}/{page}"
         self.nodes.setdefault(
             node_id,
             EvidenceNode(
                 id=node_id,
                 type=node_type,
                 observed_at=self.observed_at,
-                source={"repo": repo, "url": f"https://github.com/{repo}/{page}"},
+                source={"repo": repo, "url": url},
                 evidence_level=EVIDENCE_LEVEL,
                 attributes=attributes,
             ),
@@ -298,7 +300,8 @@ class _Builder:
         release = self.snapshot.range.release
         release_page = f"releases/tag/{quote(release.tag)}"
         release_files_as_of = "release" if release.immutable else "scan"
-        owner_repo = f"{self.snapshot.repo.split('/')[0]}/.github"
+        owner = self.snapshot.repo.split("/")[0]
+        owner_repo = f"{owner}/.github"
 
         def looked_at(place: str, page: str, attributes: dict, repo: str | None = None) -> None:
             node = self._node(f"lookup_{place}", "Lookup", page, {"place": place, **attributes}, repo)
@@ -308,12 +311,15 @@ class _Builder:
             "result": "looked" if files.complete else "incomplete",
             "has_c_files": files.has_c_files,
             "unread_documents": files.unread_documents,
-            "unread_places": list(files.unread_places),
+            "unread_places": [clean_text(path) for path in files.unread_places],
         })
         looked_at("release-files", release_page, {
             "result": "looked", "count": files.release_file_count, "as_of": release_files_as_of})
         if files.owner_policy is not None:
-            looked_at("owner-security-policy", "", {"result": files.owner_policy, "as_of": "scan"}, owner_repo)
+            # Without a file from it, the repository may not exist, and a link to it would lead nowhere.
+            shown = owner_repo if any(file.source == "owner" for file in files.found) else owner
+            page = f"https://github.com/{shown}"
+            looked_at("owner-security-policy", page, {"result": files.owner_policy, "as_of": "scan"}, owner_repo)
 
         numbers: Counter[str] = Counter()
         for file in files.found:

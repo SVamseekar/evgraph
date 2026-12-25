@@ -39,8 +39,8 @@ MAX_TEXT_BYTES = 512_000  # GitHub cuts a longer text
 TEXTS_PER_QUERY = 50
 BYTES_PER_QUERY = 1_000_000
 
-_LINK_MODES = {"120000", "160000"}  # a symbolic link and a submodule
-_PLACES = {"docs", "doc", ".github"}
+_SYMBOLIC_LINK = "120000"
+_SUBMODULE = "160000"
 _POLICY = "security-policy"
 _POLICY_FOLDERS = (".github", "", "docs")  # GitHub uses the first of these
 
@@ -61,27 +61,26 @@ class FoundFile:
 class FilesRead:
     complete: bool  # False if GitHub sent only part of the listing
     has_c_files: bool
-    unread_documents: int
-    unread_places: tuple[str, ...]  # searched folders that are links, so their files are not listed
+    unread_documents: int  # too large, cut, beyond the limit, no text despite its ending, or behind a link
+    unread_places: tuple[str, ...]  # submodules and links in searched places whose files evgraph did not see
     found: tuple[FoundFile, ...]
     release_file_count: int
     owner_policy: str | None  # looked or not-allowed; None if it was not needed
 
 
 def _is_link(entry: dict) -> bool:
-    return entry["mode"] in _LINK_MODES
+    return entry["mode"] == _SYMBOLIC_LINK
 
 
-def _can_read(entry: dict) -> bool:
+def _fits(entry: dict) -> bool:
     size = entry.get("size")
-    return entry["type"] == "blob" and not _is_link(entry) and size is not None and size <= MAX_TEXT_BYTES
+    return size is not None and size <= MAX_TEXT_BYTES
 
 
 def _listing(client: Any, repo: str, commit: str) -> tuple[bool, list[dict]]:
-    """Whether the listing is complete, and its files and links in path order."""
+    """Whether the listing is complete, and its entries in path order."""
     answer = client.get(f"/repos/{repo}/git/trees/{commit}", {"recursive": 1})
-    entries = sorted((e for e in answer["tree"] if e["type"] != "tree"), key=lambda e: e["path"])
-    return answer["truncated"] is False, entries
+    return answer["truncated"] is False, sorted(answer["tree"], key=lambda entry: entry["path"])
 
 
 def _text_batches(sizes: dict[str, int]) -> list[list[str]]:
@@ -96,23 +95,59 @@ def _text_batches(sizes: dict[str, int]) -> list[list[str]]:
     return batches
 
 
-def _read_texts(client: Any, repo: str, entries: Iterable[dict]) -> dict[str, str]:
-    """Path -> text, without the files that are too large, not text, or that GitHub cut."""
-    readable = [entry for entry in entries if _can_read(entry)]
+def _read_texts(client: Any, repo: str, entries: Iterable[dict]) -> dict[str, str | None]:
+    """Path -> text, or None if the file is not text. Files that are too large or that GitHub cut are left out."""
+    readable = [entry for entry in entries if _fits(entry)]
 
-    def read(batch: list[str]) -> list[str | None]:
-        answers = _query(client, repo, [f'object(oid: "{b}") {{ ... on Blob {{ text isTruncated }} }}' for b in batch])
-        return [answer["text"] if answer["isTruncated"] is False else None for answer in answers]
+    def read(batch: list[str]) -> list[dict]:
+        selections = [f'object(oid: "{blob}") {{ ... on Blob {{ text isTruncated }} }}' for blob in batch]
+        return _query(client, repo, selections, listed="file")
 
     batches = _text_batches({entry["sha"]: entry["size"] for entry in readable})
-    texts: dict[str, str | None] = {}
+    read_blobs: dict[str, dict] = {}
     pool = ThreadPoolExecutor(max_workers=PARALLEL_REQUESTS)
     try:
         for batch, answers in zip(batches, pool.map(read, batches)):
-            texts.update(zip(batch, answers))
+            read_blobs.update(zip(batch, answers))
     finally:
         pool.shutdown(cancel_futures=True)  # after an error, do not send the requests still waiting
-    return {entry["path"]: texts[entry["sha"]] for entry in readable if texts[entry["sha"]] is not None}
+    answers_by_path = {entry["path"]: read_blobs[entry["sha"]] for entry in readable}
+    return {path: answer["text"] for path, answer in answers_by_path.items() if answer["isTruncated"] is False}
+
+
+def _has_ending(path: str) -> bool:
+    return posixpath.splitext(path)[1] != ""
+
+
+def _is_place(folder: str) -> bool:
+    """Whether documents directly in this folder are searched."""
+    return is_searched(f"{folder}/x")
+
+
+def _target(link: str, text: str | None) -> str | None:
+    """The path a symbolic link leads to, or None if it leaves the repository or did not come."""
+    if not text or text.startswith("/"):
+        return None
+    path = posixpath.normpath(posixpath.join(posixpath.dirname(link), text))
+    return None if path.split("/")[0] == ".." else path
+
+
+def _behind_links(
+    targets: dict[str, str | None], files: set[str], folders: set[str], seen: set[str]
+) -> tuple[set[str], list[str]]:
+    """The documents and the places that evgraph did not see because only a link leads to them.
+
+    `targets` holds the links in searched places, `seen` the documents that need no second look.
+    """
+    documents, places = set(), []
+    for link, target in targets.items():
+        if target in seen or (target in folders and _is_place(target)):
+            continue
+        if _is_place(link) and (target in folders or not _has_ending(link)):
+            places.append(link)
+        elif wants_text(link) and (_has_ending(link) or target is None or target in files):
+            documents.add(target or link)
+    return documents, places
 
 
 def _document(match: Match, source: str, blob: str) -> FoundFile:
@@ -197,7 +232,7 @@ def _read_owner_policy(client: Any, repo: str) -> tuple[str, FoundFile | None]:
         return "looked" if complete else "not-allowed", None
     entry = min(policies, key=_policy_rank)
     path = entry["path"]
-    text = _read_texts(client, repo, [entry]).get(path)
+    text = None if _is_link(entry) else _read_texts(client, repo, [entry]).get(path)
     matches = match_unread(path) if text is None else match_document(path, text, repo)
     return "looked", next(_document(match, "owner", entry["sha"]) for match in matches if match.kind == _POLICY)
 
@@ -218,18 +253,29 @@ def _owner_policy(client: Any, owner: str) -> tuple[str, FoundFile | None]:
 
 def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
     """The documents and files evgraph knows, at the commit of the release and on the release itself."""
-    complete, entries = _listing(client, repo, release.commit_sha)
+    complete, listed = _listing(client, repo, release.commit_sha)
+    folders = {entry["path"] for entry in listed if entry["type"] == "tree"}
+    entries = [entry for entry in listed if entry["type"] == "blob"]
     paths = {entry["path"] for entry in entries}
     owner_file = next((path for path in OWNER_FILES if path in paths), None)
     kinds = {path: kind for path in paths if (kind := _project_kind(path, owner_file)) is not None}
 
-    documents = [e for e in entries if e["type"] == "blob" and not _is_link(e) and wants_text(e["path"])]
-    to_read = {entry["path"]: entry for entry in documents[:MAX_DOCUMENTS]}
+    documents = [entry for entry in entries if not _is_link(entry) and wants_text(entry["path"])]
+    links = [entry for entry in entries if _is_link(entry) and is_searched(entry["path"])]
+    to_read = {entry["path"]: entry for entry in (*documents[:MAX_DOCUMENTS], *links[:MAX_DOCUMENTS])}
     for entry in entries:
         path = entry["path"]
         if path == owner_file or ("/" not in path and kinds.get(path) in ("version-file", "build-file")):
             to_read[path] = entry
     texts = _read_texts(client, repo, to_read.values())
+    # The text of a link is the path it leads to, never the text of a document.
+    targets = {link["path"]: _target(link["path"], texts.pop(link["path"], None)) for link in links}
+
+    names = {entry["path"] for entry in documents}
+    # A file without an ending that is not text is a program, not a document.
+    seen = {path for path in names & texts.keys() if texts[path] is not None or not _has_ending(path)}
+    behind_links, linked_places = _behind_links(targets, paths, folders, seen)
+    submodules = [entry["path"] for entry in listed if entry["mode"] == _SUBMODULE and _is_place(entry["path"])]
 
     found: list[FoundFile] = []
     for entry in entries:
@@ -251,9 +297,9 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
 
     return FilesRead(
         complete=complete,
-        has_c_files=any(e["type"] == "blob" and e["path"].lower().endswith(C_ENDINGS) for e in entries),
-        unread_documents=sum(entry["path"] not in texts for entry in documents),
-        unread_places=tuple(e["path"] for e in entries if _is_link(e) and e["path"].lower() in _PLACES),
+        has_c_files=any(path.lower().endswith(C_ENDINGS) for path in paths),
+        unread_documents=len((names - seen) | behind_links),
+        unread_places=tuple(sorted([*linked_places, *submodules])),
         found=tuple(found),
         release_file_count=release_file_count,
         owner_policy=owner_policy,

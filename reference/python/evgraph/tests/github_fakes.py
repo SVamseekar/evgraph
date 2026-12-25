@@ -171,11 +171,20 @@ def tree_entry(path, *, size=10, mode="100644", kind="blob", blob=None) -> dict:
     return entry if size is None else {**entry, "size": size}
 
 
-def add_files(routes, files: dict[str, str], *, truncated=False, extra=()) -> None:
-    """The files at the release tag, path -> text. `extra` takes entries of the listing as GitHub sends them."""
-    tree = [tree_entry(path, size=len(text.encode())) for path, text in files.items()]
+def add_files(routes, files: dict[str, str], *, links: dict[str, str] | None = None, truncated=False, extra=()) -> None:
+    """The files at the release tag, path -> text, and symbolic links, path -> target.
+
+    `extra` takes entries of the listing as GitHub sends them.
+    """
+    links = links or {}
+    folders = {path[:at] for path in (*files, *links) for at, char in enumerate(path) if char == "/"}
+    tree = [
+        *(tree_entry(path, mode="040000", kind="tree", size=None) for path in folders),
+        *(tree_entry(path, size=len(text.encode())) for path, text in files.items()),
+        *(tree_entry(path, size=len(target.encode()), mode="120000") for path, target in links.items()),
+    ]
     routes[f"/repos/o/r/git/trees/{sha('new')}"] = {"tree": [*tree, *extra], "truncated": truncated}
-    for path, text in files.items():
+    for path, text in (files | links).items():
         routes[f"object:{blob_id(path)}"] = {"text": text, "isTruncated": False}
 
 

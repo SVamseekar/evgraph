@@ -11,6 +11,8 @@ from github_fakes import (
     FakeClient,
     add_attestations,
     add_branch,
+    add_files,
+    add_history,
     add_pull,
     add_release_files,
     attestation,
@@ -143,6 +145,11 @@ def test_a_branch_name_with_a_separator():
 def test_tag_rules(rulesets, tagged, result, types):
     found = place(scanned(answers({f"{BASE}/rulesets": rulesets, TAG_REF: tagged}))[0], "tag-rules")
     assert (found["result"], found.get("types"), found["as_of"]) == (result, types, "scan")
+
+
+def test_all_rulesets_for_tags_are_asked_for():
+    _, client = scanned()
+    assert client.params[f"{BASE}/rulesets"] == {"targets": "tag", "includes_parents": "true"}
 
 
 def test_tag_rules_past_the_first_page_are_read():
@@ -310,6 +317,17 @@ def test_signature_of_an_annotated_tag(verification, expected):
         f"{BASE}/git/tags/t2": {"object": {"type": "commit", "sha": sha("new")}, "verification": {"verified": True}},
     }))
     assert place(graph, "signatures")["tag_signature"] == expected
+
+
+def test_no_query_asks_for_an_email_address():
+    def change(routes):
+        add_pull(routes, 7, ["a"])
+        add_files(routes, {"THREAT_MODEL.md": "# Threat model"})
+        add_history(routes, "THREAT_MODEL.md", ("a", "# Threat model"))
+
+    _, client = scanned(change, files=["a.zip"])
+    assert any("signature {" in query for query in client.queries)
+    assert not any("email" in query.lower() for query in client.queries)
 
 
 def test_more_commits_and_pull_requests_than_one_query_holds():

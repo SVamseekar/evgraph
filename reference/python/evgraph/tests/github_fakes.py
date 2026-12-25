@@ -34,6 +34,8 @@ class FakeClient:
     def __init__(self, routes: dict) -> None:
         self.routes = routes
         self.requests: list[str] = []
+        self.params: dict[str, dict | None] = {}  # of the last read of all pages, by path
+        self.queries: list[str] = []
 
     def _answer(self, route: str):
         self.requests.append(route)
@@ -52,11 +54,13 @@ class FakeClient:
         return self._answer(from_commit if from_commit in self.routes else route)
 
     def get_all(self, path, params=None, key=None):
+        self.params[path] = params
         predicate = (params or {}).get("predicate_type")
         answer = self._answer(path if predicate is None else f"{path}?predicate_type={predicate}")
         return list(answer[key] if key is not None else answer)
 
     def graphql(self, query, variables):
+        self.queries.append(query)
         suffix = f":after:{variables['after']}" if variables.get("after") else ""
         found = {
             alias: self._answer(f"{named}:{json.loads(text)}{suffix}" if named else f"{kind}:{name}{suffix}")

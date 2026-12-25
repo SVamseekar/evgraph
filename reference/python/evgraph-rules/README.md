@@ -87,7 +87,7 @@ by convention.
   | `checksum-file-on-release` | A file on the release that is named like a checksum file |
   | `signature-file-on-release` | A file on the release that is named like a signature |
   | `sbom-file-on-release` | A file on the release that is named like an SBOM |
-  | `design-document-change-reviewed` | A second person who can push approved the pull request that last changed the text of a threat model |
+  | `design-document-change-reviewed` | A second person who can push approved the pull request that a threat model got its released text from |
 
   A document counts by its name or a heading. Its content is not judged. "Not
   there" is said only when nothing stood in the way of seeing the file; otherwise

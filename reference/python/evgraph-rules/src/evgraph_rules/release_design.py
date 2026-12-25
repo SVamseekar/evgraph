@@ -1,4 +1,4 @@
-"""Whether the last change to the text of a threat model was approved.
+"""Whether the change that gave a threat model its released text was approved.
 
 The adapter links a threat model by TEXT_LAST_CHANGED_IN to the commit that last altered its text, when
 it could tell. That commit is not one of the changes of the release.
@@ -90,8 +90,8 @@ class DesignDocumentChangeReviewedRule:
         pull = next(iter(release.linked(commit.id, "MERGED_THROUGH")), None)
         if pull is None:
             statement = (
-                f"Released text of the threat model in {where} came with commit {commit.attributes['sha'][:7]}, for which GitHub shows no pull "
-                "request merged before the release"
+                f"Commit {commit.attributes['sha'][:7]} gave the threat model in {where} its released text, and GitHub "
+                "shows no pull request for it merged before the release"
             )
             cited = release.with_lookup([file, commit], "reviews")
             return self._finding(Outcome.EXPECTATION_NOT_MET, statement, cited, Reason.NOT_THERE)

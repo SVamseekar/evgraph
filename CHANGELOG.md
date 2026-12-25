@@ -64,7 +64,8 @@ form `vX.Y.Z`.
     `exact-build-tool-version-found` and `compiler-safety-option-found`.
   - 3 about files on the release: `checksum-file-on-release`,
     `signature-file-on-release` and `sbom-file-on-release`.
-  - `design-document-change-reviewed`, about the last change to a threat model.
+  - `design-document-change-reviewed`, about the change that gave a threat model
+    its released text.
 - **With a framework, plain `--gate` now also fails when a document or file was not
   found**, which is so for nearly every release. Leave rules out with
   `--ignore RULE`, or use `--framework none`.

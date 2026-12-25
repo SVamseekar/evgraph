@@ -8,7 +8,7 @@ from release_graphs import AFTER_MERGE, MERGED, NOW, node, pull, release_graph, 
 MET, NOT_MET, UNKNOWN = Outcome.EXPECTATION_MET, Outcome.EXPECTATION_NOT_MET, Outcome.INCONCLUSIVE
 NOT_THERE, DID_NOT = Reason.NOT_THERE, Reason.DID_NOT_LOOK
 RULE = DesignDocumentChangeReviewedRule()
-LAST_CHANGE = "Released text of the threat model in SECURITY.md came with "
+CAME_WITH = "Released text of the threat model in SECURITY.md came with "
 LISTING = {"result": "looked", "has_c_files": False, "unread_documents": 0, "unread_places": []}
 
 
@@ -47,7 +47,7 @@ def design_graph(reviews=(), *, link=True, **file_attributes):
 def test_design_change_was_approved():
     found = only(RULE, design_graph([review("bob")]))
     assert (found.outcome, found.reason) == (MET, None)
-    assert found.statement == LAST_CHANGE + "pull request #70: approved before merge by bob"
+    assert found.statement == CAME_WITH + "pull request #70: approved before merge by bob"
     assert found.cited_node_ids == ("file_threat-model_1", "pull_70", "review_d0")
 
 
@@ -56,7 +56,7 @@ def test_design_change_was_approved():
 def test_design_change_without_a_counting_approval(reviews):
     found = only(RULE, design_graph(reviews))
     assert (found.outcome, found.reason) == (NOT_MET, NOT_THERE)
-    assert found.statement.startswith(LAST_CHANGE + "pull request #70: no approval before merge")
+    assert found.statement.startswith(CAME_WITH + "pull request #70: no approval before merge")
     assert found.cited_node_ids[0] == "file_threat-model_1"
     assert found.cited_node_ids[-1] == "lookup_reviews"
 
@@ -64,8 +64,10 @@ def test_design_change_without_a_counting_approval(reviews):
 def test_design_change_without_a_pull_request():
     found = only(RULE, design_graph(link=False))
     assert (found.outcome, found.reason) == (NOT_MET, NOT_THERE)
-    assert found.statement == (LAST_CHANGE + "commit 1234567, for which GitHub shows no pull request merged "
-                               "before the release")
+    assert found.statement == (
+        "Commit 1234567 gave the threat model in SECURITY.md its released text, and GitHub shows no pull request "
+        "for it merged before the release"
+    )
     assert found.cited_node_ids == ("file_threat-model_1", "commit_d1", "lookup_reviews")
 
 
@@ -125,7 +127,7 @@ def test_says_how_it_knows():
     assert rule_strength(RULE) is EvidenceStrength.RECORDED_BY_PLATFORM
 
 
-APPROVED = LAST_CHANGE + "pull request #70: approved before merge by "
+APPROVED = CAME_WITH + "pull request #70: approved before merge by "
 EARLIER = "; that approval was given on an earlier commit of the pull request"
 
 

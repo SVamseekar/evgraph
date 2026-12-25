@@ -3,7 +3,8 @@
 Maps one published release to the commits it brought, the pull requests those
 commits were merged through, and the reviews and checks GitHub recorded for
 them. It reads GitHub only, never writes, and raises AdapterError instead of
-returning a graph built from an incomplete read.
+returning a graph built from an incomplete read. If GitHub refuses an optional
+read, the graph is built without it and says so.
 
 The target release is linked by LOOKED_AT to one Lookup node per place, whose
 result is "looked", "did-not-look" or "not-allowed", so that missing evidence

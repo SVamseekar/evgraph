@@ -289,6 +289,12 @@ def test_fine_grained_token_on_a_private_repository(route, in_actions, monkeypat
     assert text.endswith(f"{FINE_GRAINED_MESSAGE} GitHub said: {BY_PERSONAL}")
 
 
+def test_refused_required_read_keeps_its_status():
+    with pytest.raises(AdapterError) as raised:
+        scan({**range_routes([commit("a")]), REQUIRED[-1]: refused(BY_INTEGRATION)})
+    assert raised.value.__cause__.status == 403
+
+
 @pytest.mark.parametrize("route", REQUIRED)
 def test_missing_permission_in_a_workflow(route, monkeypatch):
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
@@ -314,8 +320,10 @@ def test_agreed_words():
         "GitHub does not let fine-grained tokens read checks on a private repository, and offers no permission "
         "for it. Run evgraph in GitHub Actions, or use `gh auth login`."
     )
-    for permission in ("contents: read", "pull-requests: read", "checks: read", "statuses: read"):
-        assert f"`{permission}`" in WORKFLOW_MESSAGE
+    assert WORKFLOW_MESSAGE == (
+        "The workflow's token may not read everything evgraph needs. Add this to the job: `permissions:` with "
+        "`contents: read`, `pull-requests: read`, `checks: read`, `statuses: read`."
+    )
 
 
 RUNS = "/repos/o/r/actions/runs"
@@ -381,3 +389,4 @@ def test_required_refusal_comes_first(monkeypatch):
     client.routes[f"/repos/o/r/commits/{sha('new')}/check-suites"] = refused(BY_INTEGRATION)
     with pytest.raises(AdapterError, match="The workflow's token"):
         scan()
+    assert RUNS not in client.requests

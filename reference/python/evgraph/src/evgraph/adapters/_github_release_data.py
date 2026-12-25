@@ -1,6 +1,7 @@
 """Reads what GitHub recorded about one release into plain dataclasses.
 
-A read that is incomplete raises GitHubError; nothing here returns part of the data.
+A read that is incomplete raises GitHubError, so nothing here returns part of the data.
+An optional read that GitHub refuses is no error: its OptionalRead result says so.
 """
 
 from __future__ import annotations

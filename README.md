@@ -292,9 +292,9 @@ env:
   GH_TOKEN: ${{ github.token }}
 ```
 
-These keys belong to the job. On a private repository evgraph stops without the first four. Without
-`actions: read` the report by framework is still made, and its first lines name the missing
-permission. Evgraph does not look for code analysis tools yet, so adding this permission does not
+These keys belong to the job. On a private repository evgraph stops without the first four. On a
+private repository without `actions: read`, the report by framework is still made, and its first
+lines name the missing permission. Evgraph does not look for code analysis tools yet, so adding this permission does not
 bring more evidence today. If your job needs other permissions, list them too: GitHub sets every
 permission that is not listed to `none`.
 

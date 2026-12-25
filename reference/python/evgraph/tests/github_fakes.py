@@ -120,9 +120,24 @@ def pull_commit(name, *logins, parents=1) -> dict:
     return {"commit": {"oid": sha(name), "parents": {"totalCount": parents}, "author": users[0], "authors": page(users)}}
 
 
-def merge_commit(*parents) -> dict:
-    """The commit that a pull request was merged with. One made by a squash or rebase has one parent."""
-    return {"parents": {"totalCount": len(parents), "nodes": [{"oid": sha(parent)} for parent in parents[:1]]}}
+def merge_commit(name, *parents) -> dict:
+    """The commit that a pull request was merged with. For one with a single parent, see land."""
+    nodes = [{"oid": sha(parent)} for parent in parents[:1]]
+    return {"oid": sha(name), "parents": {"totalCount": len(parents), "nodes": nodes}}
+
+
+def land(routes, number, *names, onto="base") -> None:
+    """Merges a pull request as these commits, oldest first: one for a squash, or each for a rebase."""
+    history = [
+        {
+            "oid": sha(name),
+            "parents": {"nodes": [{"oid": sha(parent)}]},
+            "associatedPullRequests": {"nodes": [{"number": by}]},
+        }
+        for name, parent, by in zip((onto, *names), ("earlier", onto, *names), (number + 1000, *[number] * len(names)))
+    ]
+    routes[f"pullRequest:{number}"]["mergeCommit"] = merge_commit(names[-1], (onto, *names)[-2])
+    routes[f"object:{sha(names[-1])}"]["history"] = {"nodes": history[::-1]}
 
 
 def pull(number, *, author="alice", kind="User", merged=MERGED, merged_by="alice", head=None, reviews=None, commits=None):
@@ -136,7 +151,7 @@ def pull(number, *, author="alice", kind="User", merged=MERGED, merged_by="alice
         "headRefOid": sha(head),
         "reviews": reviews if isinstance(reviews, dict) else page(reviews or []),
         "commits": commits if isinstance(commits, dict) else page(commits or [pull_commit(head)]),
-        "mergeCommit": merge_commit("base"),
+        "mergeCommit": merge_commit(f"merge{number}", "base", head),
     }
 
 
@@ -217,6 +232,7 @@ def add_history(routes, path, *versions, parents=None, start=None) -> None:
             answer = {"text": content, "isTruncated": False} if isinstance(content, str) else content
             routes[f"object:{sha(at)}:{path}"] = answer
         routes.setdefault(f"object:{sha(name)}", {"associatedPullRequests": page([])})
+    routes.setdefault(f"object:{sha('base')}:{path}", {"text": "before", "isTruncated": False})
     routes[f"/repos/o/r/commits?path={path}" + (f"&sha={sha(start)}" if start else "")] = listed
 
 

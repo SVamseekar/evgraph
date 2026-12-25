@@ -21,6 +21,7 @@ from github_fakes import (
     merge_commit,
     not_found,
     owner_repo,
+    land,
     page,
     policy,
     range_routes,
@@ -732,10 +733,10 @@ UNDONE = [("c2", model("new")), ("c1", model("tried")), ("direct", model("new"))
 
 
 @pytest.mark.parametrize("versions, merge_commit, base", [
-    (UNDONE, merge_commit("main", "c2"), text(model("new"))),  # altered and undone in the pull request
-    (ALTERED, merge_commit("main", "c2"), text(model("new", "b"))),  # a commit that main had already
-    (ALTERED, merge_commit("main", "c2", "other"), text(model("new"))),
-    (ALTERED, merge_commit("main", "c2"), CUT),
+    (UNDONE, merge_commit("merge", "main", "c2"), text(model("new"))),  # altered and undone in the pull request
+    (ALTERED, merge_commit("merge", "main", "c2"), text(model("new", "b"))),  # a commit that main had already
+    (ALTERED, merge_commit("merge", "main", "c2", "other"), text(model("new"))),
+    (ALTERED, merge_commit("merge", "main", "c2"), CUT),
     (ALTERED, None, None),
 ])
 def test_a_pull_request_that_left_the_model_as_it_was_is_not_named(versions, merge_commit, base):
@@ -745,21 +746,96 @@ def test_a_pull_request_that_left_the_model_as_it_was_is_not_named(versions, mer
     assert not {"PullRequest", "Review"} & {n.type for n in graph.nodes}
 
 
-@pytest.mark.parametrize("merge_commit, base", [
-    (merge_commit("main", "c2"), text(model("old"))),
-    (merge_commit("main", "c2"), None),  # the file was not there
-    (merge_commit("main"), text(model("new"))),  # squash or rebase: the commit itself is on the main branch
-])
-def test_a_pull_request_that_brought_the_text_is_named(merge_commit, base):
-    found, graph = merged_as(merge_commit, *ALTERED, base=base)
+def test_a_pull_request_that_brought_the_text_is_named():
+    found, graph = merged_as(merge_commit("merge", "main", "c2"), *ALTERED, base=text(model("old")))
     assert found == commit_ids("c2")
     assert targets(graph, "MERGED_THROUGH") == ["pull_70"]
+
+
+def landed(versions, names, *, before, parents=None, brought=None, files=None):
+    """The commit named for a model, with #70 landed as these commits on a branch that held `before`."""
+
+    def more(routes):
+        add_pull(routes, 70, brought or names, reviews=[review(1)])
+        routes.setdefault(f"object:{sha(names[-1])}", {})
+        land(routes, 70, *names, onto="main")
+        routes[f"object:{sha('main')}:SECURITY.md"] = before
+        if files is not None:
+            routes[f"/repos/o/r/compare/{sha('main')}...{sha(names[-1])}"] = {"files": files}
+
+    found, graph, _ = changed(*versions, parents=parents, more=more)
+    assert looked_at(graph) is None
+    assert targets(graph, "MERGED_THROUGH") == (["pull_70"] if found else [])
+    return found
+
+
+ONTO = {"c1": ("main", model("old"))}
+
+
+def test_a_squash_that_brought_the_text_is_named():
+    assert landed([("c1", model("new"))], ["c1"], parents=ONTO, before=text(model("old"))) == commit_ids("c1")
+
+
+def test_a_rebase_that_brought_the_text_is_named():
+    """GitHub names only the last commit as the merge commit. The text before the first one decides."""
+    versions = [("c1", model("new"))]
+    for names in (["c1", "later"], ["first", "c1"], ["first", "c1", "later"]):
+        assert landed(versions, names, parents=ONTO, before=text(model("old"))) == commit_ids("c1")
+
+
+def test_a_rebase_that_altered_the_text_and_undid_it_is_not_named():
+    versions = [("c2", model("new")), ("c1", model("tried"))]
+    for names in (["c1", "c2"], ["c1", "c2", "later"]):
+        assert landed(versions, names, parents={"c1": ("main", model("new"))}, before=text(model("new"))) == []
+
+
+def test_a_pull_request_on_top_of_a_squashed_one():
+    """The commits of the squashed one come in with the next, but it left the text as it was."""
+    versions = [("c2", model("new", "b")), ("c1", model("tried"))]
+    found = landed(
+        versions, ["squash"], parents={"c1": ("main", model("new"))}, before=text(model("new")), brought=["c1", "c2"]
+    )
+    assert found == []
+
+
+def test_a_rebase_of_more_commits_than_are_read():
+    names = ["c1", *(f"n{number}" for number in range(50))]
+
+    def more(routes):
+        add_pull(routes, 70, names)
+        land(routes, 70, *names, onto="main")
+        history = routes[f"object:{sha(names[-1])}"]["history"]
+        history["nodes"] = history["nodes"][:50]
+
+    found, graph, _ = changed(("c1", model("new")), parents=ONTO, more=more)
+    assert (found, looked_at(graph)) == ([], None)
+
+
+ADDED = {"filename": "SECURITY.md", "status": "added"}
+MOVED = {"filename": "SECURITY.md", "status": "renamed"}
+REMOVED = {"filename": "a.md", "status": "removed"}
+
+
+@pytest.mark.parametrize("files, found", [
+    ([REMOVED, ADDED], ["c1"]), ([MOVED], []), ([REMOVED], []), ([], [])])
+def test_a_pull_request_that_brought_a_file_the_branch_did_not_have(files, found):
+    """A file that was copied in one commit and removed in the next was moved."""
+
+    def merged(routes):
+        routes.update(file_status("c1", "added"))
+        add_pull(routes, 70, ["c1", "c2"], reviews=[review(1)])
+        routes["pullRequest:70"]["mergeCommit"] = merge_commit("merge", "main", "c2")
+        routes[f"object:{sha('main')}:SECURITY.md"] = None
+        routes[f"/repos/o/r/compare/{sha('main')}...{sha('merge')}"] = {"files": files}
+
+    assert changed(("c1", model("x")), parents={"c1": ("c0", None)}, more=merged)[0] == commit_ids(*found)
+    assert landed([("c1", model("x"))], ["c1", "c2"], before=None, files=files) == commit_ids(*found)
 
 
 def test_a_pull_request_of_the_release_that_left_the_model_as_it_was():
     """The release still has it, but not as the last change to the threat model."""
     versions = [("a", model("new")), ("c1", model("old"))]
-    found, graph = merged_as(merge_commit("main", "a"), *versions, base=text(model("new")), name="a")
+    found, graph = merged_as(merge_commit("merge", "main", "a"), *versions, base=text(model("new")), name="a")
     assert (found, looked_at(graph)) == ([], None)
     assert targets(graph, "MERGED_THROUGH") == ["pull_70"]
 
@@ -767,7 +843,7 @@ def test_a_pull_request_of_the_release_that_left_the_model_as_it_was():
 def test_one_of_two_models_was_brought_by_the_pull_request():
     def change(routes):
         two_models(routes)
-        routes["pullRequest:70"]["mergeCommit"] = merge_commit("main", "c2")
+        routes["pullRequest:70"]["mergeCommit"] = merge_commit("merge", "main", "c2")
         routes[f"object:{sha('main')}:docs/a.md"] = text(model("new"))
         routes[f"object:{sha('main')}:docs/b.md"] = text(model("old"))
 

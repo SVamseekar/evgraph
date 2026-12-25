@@ -23,13 +23,14 @@ and the library can never drift in behavior. A missing approval timestamp stays 
 - **`evgraph scan-dataset-manifest MANIFEST`** — runs the dataset-manifest
   adapter over a CSV file and prints a `Report`.
 - **`evgraph release [TAG]`** — *not yet released.* Reports what GitHub recorded
-  about one release: changes, reviews and checks. With a framework it also looks for
-  documents and files. It reads GitHub only and needs a
-  GitHub token: `GH_TOKEN`, `GITHUB_TOKEN` or `gh auth login`. Any GitHub token
-  works for a public repository. For a private one, run evgraph in GitHub Actions
-  with read permissions, or use `gh auth login`, which can also write.
-  Fine-grained tokens do not work there, because GitHub does not let them read
-  checks. Its default format is `text`.
+  about one release: changes, reviews and checks. With a framework it also looks
+  for documents and files, and for [settings and
+  signatures](https://github.com/SVamseekar/evgraph#settings-and-signatures). It
+  reads GitHub only and needs a GitHub token: `GH_TOKEN`, `GITHUB_TOKEN` or
+  `gh auth login`. Any GitHub token works for a public repository. For a private one,
+  run evgraph in GitHub Actions with read permissions, or use `gh auth login`,
+  which can also write. Fine-grained tokens do not work there, because GitHub does
+  not let them read checks. Its default format is `text`.
 - **`--framework NAME`** (`release` only) — reports by the tasks of an installed
   framework pack, such as `evgraph-ssdf`. `NAME@VERSION` chooses a version, and
   `none` gives the plain report. Without the option, the installed framework is
@@ -43,7 +44,8 @@ and the library can never drift in behavior. A missing approval timestamp stays 
   findings at all (nothing was checked, so nothing can pass).
 - **`--gate --strict`** — also return exit code `1` when gate evaluation finds
   inconclusive evidence. For `evgraph release` with a framework, plain `--gate` now
-  also fails when a document or file was not found; see below.
+  also fails when a document or file was not found, or when a rule about settings and
+  signatures is not met; see below.
 - **`--ignore RULE_ID`** (`release` only, with `--gate`) — leaves a rule out of
   the gate decision. Repeat it for more rules.
 
@@ -57,10 +59,11 @@ answers "could not tell". To leave that rule out, add
 `--ignore code-analysis-ran-on-release` or use `--framework none`, where the rule
 says nothing.
 
-Plain `--gate` now also fails when a document or file was not found, which is so for
-nearly every release. Leave rules out with `--ignore RULE`, or use
-`--framework none`. The ids are in the
-[list of rules](https://github.com/SVamseekar/evgraph/blob/main/reference/python/evgraph-rules/README.md).
+Plain `--gate` now also fails when a document or file was not found, or when a
+rule about settings and signatures is not met, which is so for nearly every
+release. Leave rules out with `--ignore RULE`, or use `--framework none`. The ids
+are in the [list of
+rules](https://github.com/SVamseekar/evgraph/blob/main/reference/python/evgraph-rules/README.md).
 
 A release without changes fails `--gate`, and a first release fails
 `--gate --strict`. If you work alone, nobody else can approve your changes, so add
@@ -75,9 +78,10 @@ By default, completed scans are report-only: findings are printed and the CLI
 returns `0`, even when the report contains unmet evidence expectations. Use
 `--gate` when a shell script or CI pipeline should trip on those findings, and
 `--gate --strict` when inconclusive findings should also trip the gate. For
-`evgraph release` with a framework, plain `--gate` now also fails when a document or
-file was not found, which is so for nearly every release. Leave rules out with
-`--ignore RULE`, or use `--framework none`.
+`evgraph release` with a framework, plain `--gate` now also fails when a document
+or file was not found, or when a rule about settings and signatures is not met,
+which is so for nearly every release. Leave rules out with `--ignore RULE`, or use
+`--framework none`.
 
 - `0` — the command completed and no requested gate tripped.
 - `1` — `--gate` was requested and gate evaluation tripped.

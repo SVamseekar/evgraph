@@ -161,7 +161,7 @@ A reason explains a missing piece of evidence. It does not replace the outcome:
 - `NOT_THERE` MUST be used only where absence is certain. A platform that refuses access, or that may have deleted the record, does not show absence.
 - The last row is for evidence that exists but is unclear. Two examples from the release rules: `approval-covers-merged-code` when the only approval is by an account that no longer exists, and `release-history-continuous` when GitHub answers a comparison with a result the rule does not know. When there is no earlier release to compare with, `release-history-continuous` has the reason `DID_NOT_LOOK`.
 - A rule that gives no reason stays valid. A consumer MUST NOT guess one from the `statement`.
-- Two built-in rules use `NOT_ALLOWED_TO_LOOK`: `code-analysis-ran-on-release` when GitHub did not show the workflow runs, and `security-policy-found` when it did not show whether the owner has a policy for all repositories.
+- Built-in rules use `NOT_ALLOWED_TO_LOOK` in these cases: `code-analysis-ran-on-release` when GitHub did not show the workflow runs, `security-policy-found` when it did not show whether the owner has a policy for all repositories, and the rules about settings, attestations and immutable releases when it did not show what they rest on.
 
 ### 4.3 Confidence-Inheritance Invariant (Finding.level)
 

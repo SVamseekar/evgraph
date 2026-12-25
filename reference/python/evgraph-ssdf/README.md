@@ -19,16 +19,19 @@ something, it also gives
 - the strongest evidence that a GitHub repository could show,
 - what that evidence does not show.
 
-It links evgraph rules to 18 tasks:
+It links evgraph rules to 22 tasks:
 
 | Task | Rules |
 | --- | --- |
 | PO.1.2 | `security-requirements-found` |
-| PO.2.1 | `code-owners-file-found` |
+| PO.2.1 | `code-owner-review-required-by-branch-rule`, `code-owners-file-found` |
 | PO.3.1 | `security-tool-list-found` |
 | PO.4.1 | `security-criteria-found` |
-| PS.2.1 | `checksum-file-on-release`, `signature-file-on-release` |
-| PS.3.2 | `sbom-file-on-release` |
+| PO.5.1 | `environment-has-protection-rules` |
+| PS.1.1 | `change-reviewed-by-second-person`, `code-signed-by-person`, `branch-rule-limits-changes`, `tag-rule-limits-changes` |
+| PS.2.1 | `attestation-listed-for-release-files`, `release-immutable`, `checksum-file-on-release`, `signature-file-on-release` |
+| PS.3.1 | `release-immutable` |
+| PS.3.2 | `provenance-or-sbom-attestation-listed`, `sbom-file-on-release` |
 | PW.1.1 | `threat-model-found` |
 | PW.1.2 | `security-decision-record-found` |
 | PW.2.1 | `design-document-change-reviewed` |
@@ -36,10 +39,11 @@ It links evgraph rules to 18 tasks:
 | PW.5.1 | `secure-coding-standard-found`; related: `style-guide-found` |
 | PW.6.1 | `exact-build-tool-version-found` |
 | PW.6.2 | `compiler-safety-option-found` |
-| PW.7.1 | `code-review-rule-found` |
+| PW.7.1 | `approval-required-by-branch-rule`, `code-review-rule-found` |
 | PW.7.2 | `change-reviewed-by-second-person`, `code-analysis-ran-on-release`; related: `approval-covers-merged-code` |
 | PW.8.1 | `security-test-plan-found` |
 | PW.9.2 | `secure-settings-found` |
+| RV.1.1 | `private-reporting-enabled` |
 | RV.1.3 | `security-policy-found` |
 
 A related rule adds a line to the report and never changes the status of the task.
@@ -51,16 +55,18 @@ What each rule expects is in the
 - **NIST did not make or endorse this pack.** The text of the tasks is NIST's.
   Everything else is evgraph's own reading of it.
 - **The mapping was not reviewed by an expert.**
-- **Most of the 18 tasks can only say "Found only" yet.** A document or file with
-  such a name was found, and nothing else confirms it. Its content is not judged.
-- 12 tasks are not checked yet.
+- **12 of the 22 tasks can only say "Found only".** A document or file with such a
+  name was found, and nothing else confirms it. Its content is not judged. The other
+  10 can show something that GitHub itself recorded.
+- 8 tasks are not checked yet.
 - 12 of the 42 tasks, such as security training, cannot be seen in a repository
   at all.
 - **`--gate --strict` fails for every release for now**, because evgraph does not
   look for code analysis tools yet. To leave that rule out, add
   `--ignore code-analysis-ran-on-release` or use `--framework none`. Plain `--gate`
-  now also fails when a document or file was not found, which is so for nearly every
-  release. Leave rules out with `--ignore RULE`, or use `--framework none`.
+  now also fails when a document or file was not found, or when a rule about settings
+  and signatures is not met, which is so for nearly every release. Leave rules out
+  with `--ignore RULE`, or use `--framework none`.
 - A report says what evidence was found. It does not say whether a project
   follows the SSDF.
 

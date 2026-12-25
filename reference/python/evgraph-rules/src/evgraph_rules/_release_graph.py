@@ -64,10 +64,10 @@ def commit_name(commit: EvidenceNode) -> str:
     return f'Commit {commit.attributes["sha"][:7]} "{commit.attributes["subject"]}"'
 
 
-def listed(names: list[str], separator: str = ", ") -> str:
+def listed(names: list[str], separator: str = ", ", limit: int = MAX_LISTED) -> str:
     """The first names, and how many more there are."""
-    if len(names) > MAX_LISTED:
-        return f"{separator.join(names[:MAX_LISTED])} and {len(names) - MAX_LISTED} more"
+    if len(names) > limit:
+        return f"{separator.join(names[:limit])} and {len(names) - limit} more"
     if separator == ", " and len(names) > 1:
         return f"{separator.join(names[:-1])} and {names[-1]}"
     return separator.join(names)

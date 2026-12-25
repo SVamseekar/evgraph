@@ -19,6 +19,7 @@ from evgraph_rules._release_graph import (
 
 _POLICY = "security-policy"
 _TEMPLATE = "the unfilled text of GitHub's template"
+_MAX_HOSTS = 2
 
 
 def _unread(count: int) -> str:
@@ -52,7 +53,7 @@ def _found(release: ReleaseGraph, files: list[EvidenceNode]) -> str:
     # Only the hosts of the files that are named.
     hosts = list(dict.fromkeys(host for f in files[:MAX_LISTED] for host in f.attributes.get("hosts", ())))
     if hosts:
-        text += f". Links to {listed(hosts)} were not opened"
+        text += f". Links to {listed(hosts, limit=_MAX_HOSTS)} were not opened"
     return text
 
 

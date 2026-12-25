@@ -48,11 +48,13 @@ def test_silent_without_a_listing():
     ([file(heading="Threat Model")], {"result": "incomplete"}, MET, None,
      'Threat model: SECURITY.md, heading "Threat Model"'),
     ([file(hosts=["a.org", "b.org", "c.org", "d.org"])], {}, MET, None,
-     "Threat model: SECURITY.md. Links to a.org, b.org, c.org and 1 more were not opened"),
+     "Threat model: SECURITY.md. Links to a.org, b.org and 2 more were not opened"),
+    ([file(hosts=["a.org", "b.org", "c.org"])], {}, MET, None,
+     "Threat model: SECURITY.md. Links to a.org, b.org and 1 more were not opened"),
     ([file(hosts=["a.org", "b.org"]), file(path="docs/a.md", hosts=["b.org"])], {}, MET, None,
      "Threat model: SECURITY.md; docs/a.md. Links to a.org and b.org were not opened"),
     ([file(path=f"docs/{n}.md", hosts=[f"{n}.org"]) for n in "abcde"], {}, MET, None,
-     "Threat model: docs/a.md; docs/b.md; docs/c.md and 2 more. Links to a.org, b.org and c.org were not opened"),
+     "Threat model: docs/a.md; docs/b.md; docs/c.md and 2 more. Links to a.org, b.org and 1 more were not opened"),
     ([file(path="docs/a.pdf", state="not-opened"), file()], {}, MET, None, "Threat model: SECURITY.md"),
     ([file(path="docs/threat-model.pdf", state="not-opened")], {}, UNKNOWN, DID_NOT,
      "Threat model: docs/threat-model.pdf has a matching name, but evgraph did not open it"),
@@ -145,6 +147,7 @@ def test_every_file_that_counts_is_cited():
 def test_listed():
     assert [listed(list("abcde"[:n])) for n in range(1, 6)] == [
         "a", "a and b", "a, b and c", "a, b, c and 1 more", "a, b, c and 2 more"]
+    assert listed(list("abc"), limit=2) == "a, b and 1 more"
 
 
 def test_every_document_rule_says_how_it_knows():

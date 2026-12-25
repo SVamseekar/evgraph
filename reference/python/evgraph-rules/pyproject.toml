@@ -79,6 +79,10 @@ branch_rule_limits_changes = "evgraph_rules.release_settings:BranchRuleLimitsCha
 tag_rule_limits_changes = "evgraph_rules.release_settings:TagRuleLimitsChangesRule"
 environment_has_protection_rules = "evgraph_rules.release_settings:EnvironmentHasProtectionRulesRule"
 private_reporting_enabled = "evgraph_rules.release_settings:PrivateReportingEnabledRule"
+code_signed_by_person = "evgraph_rules.release_integrity:CodeSignedByPersonRule"
+release_immutable = "evgraph_rules.release_integrity:ReleaseImmutableRule"
+attestation_listed_for_release_files = "evgraph_rules.release_integrity:AttestationListedForReleaseFilesRule"
+provenance_or_sbom_attestation_listed = "evgraph_rules.release_integrity:ProvenanceOrSbomAttestationListedRule"
 
 [tool.setuptools.packages.find]
 where = ["src"]

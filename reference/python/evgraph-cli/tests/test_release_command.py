@@ -336,13 +336,18 @@ def _rules_about_files():
     return [*found_only, "design-document-change-reviewed"]
 
 
-# The repository of these tests has no rules, environments or private reporting, so these are not met.
+# The repository of these tests has no rules, environments or private reporting, and its release has no
+# signature, no files and can be changed, so these are not met.
 SETTINGS_RULES = [
     "approval-required-by-branch-rule",
+    "attestation-listed-for-release-files",
     "branch-rule-limits-changes",
     "code-owner-review-required-by-branch-rule",
+    "code-signed-by-person",
     "environment-has-protection-rules",
     "private-reporting-enabled",
+    "provenance-or-sbom-attestation-listed",
+    "release-immutable",
     "tag-rule-limits-changes",
 ]
 

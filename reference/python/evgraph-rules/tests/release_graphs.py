@@ -63,9 +63,11 @@ def release_graph(
     previous=True,
     lookups: dict[str, str | dict] | None = None,
     files=(),
+    release: dict | None = None,
 ) -> EvidenceGraph:
     """`pulls` come from pull(); `commits` and `rewritten` are (sha, subject) pairs; `lookups` maps place to a result, or to the
-    lookup's attributes. `files` are File attributes; a "repo" among them is the repository that holds the file."""
+    lookup's attributes. `files` are File attributes; a "repo" among them is the repository that holds the file.
+    `release` are more attributes of the target release."""
     target = "release_v1.1.0"
     nodes = [
         node(
@@ -78,6 +80,7 @@ def release_graph(
                 "commit_sha": "head",
                 "is_target": True,
                 "compare_status": compare_status if previous else "first",
+                **(release or {}),
             },
         )
     ]

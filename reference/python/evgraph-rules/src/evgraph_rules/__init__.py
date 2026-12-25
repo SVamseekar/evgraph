@@ -30,6 +30,12 @@ from evgraph_rules.release_files import (
     SignatureFileOnReleaseRule,
 )
 from evgraph_rules.release_history import ReleaseHistoryContinuousRule
+from evgraph_rules.release_integrity import (
+    AttestationListedForReleaseFilesRule,
+    CodeSignedByPersonRule,
+    ProvenanceOrSbomAttestationListedRule,
+    ReleaseImmutableRule,
+)
 from evgraph_rules.release_reviews import ApprovalCoversMergedCodeRule, ChangeReviewedBySecondPersonRule
 from evgraph_rules.release_settings import (
     ApprovalRequiredByBranchRule,
@@ -44,6 +50,7 @@ __all__ = [
     "ApprovalCoversMergedCodeRule",
     "ApprovalPrecedesDeploymentRule",
     "ApprovalRequiredByBranchRule",
+    "AttestationListedForReleaseFilesRule",
     "BranchRuleLimitsChangesRule",
     "ChangeHasPullRequestRule",
     "ChangeReviewedBySecondPersonRule",
@@ -53,6 +60,7 @@ __all__ = [
     "CodeOwnerReviewRequiredByBranchRule",
     "CodeOwnersFileFoundRule",
     "CodeReviewRuleFoundRule",
+    "CodeSignedByPersonRule",
     "CompilerSafetyOptionFoundRule",
     "DatasetManifestCompleteRule",
     "DesignDocumentChangeReviewedRule",
@@ -61,8 +69,10 @@ __all__ = [
     "LockfileFoundRule",
     "ModelVersionHasTrainingProvenanceRule",
     "PrivateReportingEnabledRule",
+    "ProvenanceOrSbomAttestationListedRule",
     "ReleaseChecksPassedRule",
     "ReleaseHistoryContinuousRule",
+    "ReleaseImmutableRule",
     "SbomFileOnReleaseRule",
     "SecureCodingStandardFoundRule",
     "SecureSettingsFoundRule",

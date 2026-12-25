@@ -22,9 +22,10 @@ A threat model in the repository is linked by TEXT_LAST_CHANGED_IN to the commit
 last changed its text, and that commit by MERGED_THROUGH to its pull request. If the
 release did not bring that commit, no INCLUDES edge leads to it, and the checks of a
 pull request read only for it are not recorded. If the previous release has the commit
-under another id, that one is linked. If no such commit was found, "changes_looked_at"
-says how many commits of the file were compared; it is 0 for a threat model after the
-third.
+under another id, that one is linked. "changes_looked_at" is 30 if none of the newest
+30 commits of the file changed the text, and 0 for a threat model after the third,
+which is not looked at. With neither the edge nor this attribute, evgraph could not
+tell which commit it was.
 
 Usernames are recorded; email addresses never are. Code owners are counted, not
 named. The graph of a private
@@ -43,7 +44,7 @@ from typing import Any
 from urllib.parse import quote
 
 from evgraph.adapters._github_client import GitHubError
-from evgraph.adapters._github_files import FilesRead, FoundFile
+from evgraph.adapters._github_files import MAX_CHANGES, FilesRead, FoundFile
 from evgraph.adapters._github_release_data import CheckInfo, ReleaseInfo, ReleaseSnapshot, fetch_release
 from evgraph_core import (
     AdapterError,
@@ -350,8 +351,10 @@ class _Builder:
             if file.is_read_threat_model:
                 change = changes.get(file.path)
                 changed_in = None if change is None else change.commit
-                if changed_in is None:
-                    attributes["changes_looked_at"] = 0 if change is None else change.looked_at
+                if change is None:
+                    attributes["changes_looked_at"] = 0
+                elif changed_in is None and change.looked_at == MAX_CHANGES:
+                    attributes["changes_looked_at"] = MAX_CHANGES
             node = self._node(f"file_{file.kind}_{numbers[file.kind]}", "File", page, attributes, repo)
             self._edge(release_id, "HAS_FILE", node)
             if changed_in is not None:

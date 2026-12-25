@@ -104,7 +104,6 @@ def test_file_nodes():
                 "as_of": "release",
                 "heading": "Threat model",
                 "hosts": ["example.org"],
-                "changes_looked_at": 0,
             },
         ),
         "file_threat-model_2": (
@@ -116,7 +115,6 @@ def test_file_nodes():
                 "as_of": "release",
                 "heading": "Threat model",
                 "hosts": ["example.org"],
-                "changes_looked_at": 0,
             },
         ),
         "file_version-file_1": (
@@ -611,6 +609,12 @@ def test_no_change_among_the_last_30():
     assert looked_at(graph) == 30
 
 
+def test_no_listed_commit():
+    """0 would mean that evgraph did not look."""
+    graph, _ = scanned({"SECURITY.md": model("x")})
+    assert (changed_in(graph), looked_at(graph)) == ([], None)
+
+
 def test_the_30th_change_is_looked_at():
     versions = [(f"c{n}", model("x", str(n))) for n in range(30)]
     assert changed(*versions, parents={"c29": ("c30", model("old"))})[0] == commit_ids("c29")
@@ -618,7 +622,7 @@ def test_the_30th_change_is_looked_at():
 
 def test_fewer_changes_and_none_in_the_section():
     found, graph, _ = changed(("c2", model("x", "b")), ("c1", model("x")), parents={"c1": ("c0", model("x", "z"))})
-    assert (found, looked_at(graph)) == ([], 2)
+    assert (found, looked_at(graph)) == ([], None)
 
 
 def test_each_commit_is_compared_with_its_first_parent():
@@ -630,8 +634,10 @@ def test_each_commit_is_compared_with_its_first_parent():
 
 @pytest.mark.parametrize("answer", [CUT, BINARY])
 def test_a_text_that_did_not_come_whole_makes_the_change_unknown(answer):
-    found, graph, _ = changed(("c3", model("x", "b")), ("c2", model("x")), ("c1", answer), ("c0", model("old")))
-    assert (found, looked_at(graph)) == ([], 1)
+    versions = [("c3", model("x", "b")), ("c2", model("x")), ("c1", answer), ("c0", model("old"))]
+    for at in (0, 1):  # the first change that is compared, or a later one
+        found, graph, _ = changed(*versions[at:])
+        assert (found, looked_at(graph)) == ([], None)
     assert "MERGED_THROUGH" not in {e.type for e in graph.edges}
 
 

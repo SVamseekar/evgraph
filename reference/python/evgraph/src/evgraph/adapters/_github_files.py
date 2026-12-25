@@ -253,7 +253,7 @@ def _release_files(client: Any, repo: str, release: ReleaseInfo) -> tuple[int, l
 
 
 def _policy_rank(entry: dict) -> int | None:
-    """The place in GitHub's order of a file that is the policy for all repositories of an owner."""
+    """The place in GitHub's order of a file that GitHub takes for the security policy."""
     folder, _, name = entry["path"].lower().rpartition("/")
     is_policy = entry["type"] == "blob" and posixpath.splitext(name)[0] == "security" and wants_text(entry["path"])
     return _POLICY_FOLDERS.index(folder) if is_policy and folder in _POLICY_FOLDERS else None
@@ -327,7 +327,10 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
     found += release_files
 
     owner, name = repo.split("/")
-    has_policy = any(file.kind == _POLICY and file.state == "found" for file in found)
+    # GitHub uses the owner's policy only without such a file here, whatever that file holds.
+    has_policy = any(_policy_rank(entry) is not None for entry in entries) or any(
+        file.kind == _POLICY and file.state == "found" for file in found
+    )
     owner_policy = None
     if complete and not has_policy and name.lower() != ".github":
         owner_policy, policy = _owner_policy(client, owner)

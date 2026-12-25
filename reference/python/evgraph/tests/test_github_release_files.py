@@ -466,10 +466,42 @@ def test_other_errors_of_the_owners_repository_stop_the_report():
         scanned(change=owner_repo(GitHubError("answered 502", status=502)))
 
 
-def test_the_owners_repository_is_asked_unless_a_policy_was_found():
-    empty, client = scanned({"SECURITY.md": ""})
-    assert OWNER in client.requests and files_of(empty) == {("security-policy", "SECURITY.md", "empty")}
-    assert OWNER not in scanned({"SECURITY.md": "Mail us."})[1].requests
+TEMPLATE = "# Reporting a Vulnerability\nUse this section to tell people how to report a vulnerability."
+
+
+@pytest.mark.parametrize("files, options, state", [
+    ({"SECURITY.md": "Mail us."}, {}, "found"),
+    ({"SECURITY.md": ""}, {}, "empty"),
+    ({".github/security.md": TEMPLATE}, {}, "template"),
+    ({"docs/SECURITY": ""}, {}, "empty"),
+    ({}, {"links": {"SECURITY.md": "gone.md"}}, "not-opened"),
+    ({}, {"extra": [tree_entry("SECURITY.rst", size=512_001)]}, "not-opened"),
+    ({"README.md": "# Security policy\nMail us."}, {}, "found"),
+])
+def test_the_owners_repository_is_not_asked(files, options, state):
+    """GitHub uses it only for a repository without a SECURITY file of its own, whatever that file holds."""
+    graph, client = scanned(files, change=owner_repo(POLICY), **options)
+    assert [n.attributes["state"] for n in file_nodes(graph)] == [state]
+    assert OWNER not in client.requests
+    assert place(graph, "owner-security-policy") is None
+
+
+@pytest.mark.parametrize("files, own", [
+    ({"README.md": "# Security policy\n"}, {("security-policy", "README.md", "empty")}),
+    ({"docs/security-policy.md": ""}, {("security-policy", "docs/security-policy.md", "empty")}),
+    ({"lib/SECURITY.md": "Mail us."}, set()),
+    ({"docs/a/SECURITY.md": "", "SECURITY.pdf": "x"}, set()),
+    ({}, set()),
+])
+def test_the_owners_repository_is_asked_without_an_own_policy(files, own):
+    graph, _ = scanned(files, change=owner_repo(POLICY))
+    assert own | {("security-policy", "SECURITY.md", "found")} <= files_of(graph)
+    assert place(graph, "owner-security-policy")["result"] == "looked"
+
+
+def test_a_folder_named_security_is_no_policy():
+    folder = tree_entry("docs/security", mode="040000", kind="tree", size=None)
+    assert OWNER in scanned(extra=[folder, submodule("SECURITY")])[1].requests
 
 
 def test_the_owners_repository_does_not_inherit_from_itself():

@@ -9,6 +9,8 @@ from evgraph.reporters.text_reporter import to_text
 from evgraph_core import AdapterError, graph_to_dict
 from github_fakes import (
     BY_INTEGRATION,
+    OWNER,
+    POLICY,
     FakeClient,
     add_files,
     add_history,
@@ -17,7 +19,9 @@ from github_fakes import (
     blob_id,
     commit,
     not_found,
+    owner_repo,
     page,
+    policy,
     range_routes,
     refused,
     review,
@@ -26,7 +30,6 @@ from github_fakes import (
 )
 
 TREE = f"/repos/o/r/git/trees/{sha('new')}"
-OWNER = "/repos/o/.github"
 LINK = "120000"
 
 
@@ -392,22 +395,6 @@ def test_texts_are_read_in_small_queries():
     sizes.clear()
     scanned({f"docs/{number}.md": "x" * 400_000 for number in range(5)}, client=Client)
     assert sorted(sizes) == [(1, 400_000), (2, 800_000), (2, 800_000)]
-
-
-def owner_repo(tree, private=False, name="o/.github"):
-    def change(routes):
-        routes[OWNER] = {"full_name": name, "private": private}
-        routes[f"{OWNER}/git/trees/HEAD"] = tree
-        routes[f"object:{sha('p')}"] = {"text": "Mail us.", "isTruncated": False}
-
-    return change
-
-
-def policy(*paths, truncated=False, **entry):
-    return {"truncated": truncated, "tree": [tree_entry(path, blob=sha("p"), **entry) for path in paths]}
-
-
-POLICY = policy("SECURITY.md")
 
 
 def test_policy_of_the_owner_is_as_of_today():

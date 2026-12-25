@@ -14,6 +14,7 @@ _ALIAS = re.compile(
 PUBLISHED = "2026-01-10T00:00:00Z"
 MERGED = "2026-01-05T00:00:00Z"
 BY_INTEGRATION = "Resource not accessible by integration"
+OWNER = "/repos/o/.github"  # the repository of o that holds files for all of its repositories
 
 
 class FakeClient:
@@ -214,6 +215,25 @@ def add_history(routes, path, *versions, parents=None, start=None) -> None:
 
 def add_release_files(routes, *names, size=10) -> None:
     routes["/repos/o/r/releases/1/assets"] = [{"name": name, "size": size, "state": "uploaded"} for name in names]
+
+
+def owner_repo(tree, private=False, name="o/.github"):
+    """A change to routes that gives the owner a .github repository with this listing."""
+
+    def change(routes):
+        routes[OWNER] = {"full_name": name, "private": private}
+        routes[f"{OWNER}/git/trees/HEAD"] = tree
+        routes[f"object:{sha('p')}"] = {"text": "Mail us.", "isTruncated": False}
+
+    return change
+
+
+def policy(*paths, truncated=False, **entry):
+    """The listing of the owner's repository with these files, which all read "Mail us."."""
+    return {"truncated": truncated, "tree": [tree_entry(path, blob=sha("p"), **entry) for path in paths]}
+
+
+POLICY = policy("SECURITY.md")
 
 
 def range_routes(new, old=(), *, status="ahead", tag="v1.1.0", previous="v1.0.0") -> dict:

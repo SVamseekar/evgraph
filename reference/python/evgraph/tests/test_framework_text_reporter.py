@@ -12,12 +12,17 @@ from evgraph.packs import check_rules, read_pack, task_fingerprint
 from evgraph.reporters.framework_text_reporter import _entry
 from evgraph_core import EvidenceLevel, EvidenceNode, EvidenceStrength, Finding, Outcome, Reason
 from github_fakes import (
+    POLICY,
     FakeClient,
     add_checks,
+    add_files,
+    add_history,
     add_pull,
+    add_release_files,
     check_run,
     commit,
     not_found,
+    owner_repo,
     range_routes,
     review,
     small_routes,
@@ -479,3 +484,107 @@ def test_a_permission_is_not_split_between_lines():
     )
     text = replace(report, graph=replace(report.graph, nodes=nodes)).to_text()
     assert f"\n`{'x' * 90}: read`." in text
+
+
+# The rules whose answer rests on the listing of the files.
+LISTING_RULES = (
+    "security-policy-found",
+    "threat-model-found",
+    "security-requirements-found",
+    "security-decision-record-found",
+    "secure-coding-standard-found",
+    "code-review-rule-found",
+    "security-test-plan-found",
+    "security-tool-list-found",
+    "security-criteria-found",
+    "secure-settings-found",
+    "style-guide-found",
+    "code-owners-file-found",
+    "lockfile-found",
+    "exact-build-tool-version-found",
+    "compiler-safety-option-found",
+    "design-document-change-reviewed",
+)
+TODAY = " (as of today, not at the release)"
+
+
+def with_files(files, **options):
+    routes = range_routes([commit("a")])
+    add_files(routes, files, **options)
+    return routes
+
+
+def owner_policy_routes():
+    routes = range_routes([commit("a")])
+    owner_repo(POLICY)(routes)
+    return routes
+
+
+def test_inherited_policy_is_marked_as_of_today():
+    text = flat(framework_report(owner_policy_routes(), only("security-policy-found")))
+    assert f"Security policy: SECURITY.md in o/.github{TODAY}. Found only." in text
+
+
+def test_document_at_the_tag_is_not_marked():
+    text = flat(framework_report(with_files({"SECURITY.md": "Mail us."}), only("security-policy-found")))
+    assert "Security policy: SECURITY.md. Found only." in text
+    assert "as of today" not in text
+
+
+def test_absence_that_rests_on_the_owners_repository_is_marked_as_of_today():
+    routes = range_routes([commit("a")])
+    owner_repo({"truncated": False, "tree": []})(routes)
+    text = flat(framework_report(routes, only("security-policy-found")))
+    assert f"None found in a public .github repository of the owner either{TODAY}. Reason: not there." in text
+
+
+@pytest.mark.parametrize("immutable", [False, True])
+def test_files_of_a_release_that_can_change_are_marked_as_of_today(immutable):
+    routes = range_routes([commit("a")])
+    routes["/repos/o/r/releases/latest"]["immutable"] = immutable
+    add_release_files(routes, "checksums.txt")
+    mark = "" if immutable else TODAY
+    found = flat(framework_report(routes, only("checksum-file-on-release")))
+    assert f"named like a checksum file: checksums.txt{mark}. Found only." in found
+    missing = flat(framework_report(routes, only("sbom-file-on-release")))
+    assert f"The 1 file on the release is not named like an SBOM{mark}. Reason: not there." in missing
+
+
+@pytest.mark.parametrize("rule_id", LISTING_RULES)
+def test_a_cut_listing_never_says_not_there(rule_id):
+    text = flat(framework_report(with_files({}, truncated=True), only(rule_id)))
+    assert "not there" not in text
+    assert "No " not in text.split("Who looked?")[1].split("This reports")[0]
+
+
+def test_report_of_documents_files_and_a_reviewed_threat_model():
+    routes = owner_policy_routes()
+    path = "docs/threat-model.md"
+    add_files(routes, {path: "# Threat model\nnew\n", "docs/style-guide.md": "Use tabs."})
+    add_history(routes, path, ("c2", "# Threat model\nnew\n"), ("c1", "# Threat model\nold\n"))
+    add_pull(routes, 70, ["c2"], reviews=[review(1, on="head70")])
+    add_release_files(routes, "checksums.txt")
+    limit = "that anyone acts on it"
+    content = catalog(
+        task("RV.1.3", rule("security-policy-found"), position=1, does_not_show=limit),
+        task("PW.1.1", rule("threat-model-found"), position=2, does_not_show=limit),
+        task("PW.2.1", rule("design-document-change-reviewed"), position=3, does_not_show=limit),
+        task("PS.2.1", rule("checksum-file-on-release"), rule("signature-file-on-release"), position=4,
+             does_not_show=limit),
+        task("PW.5.1", rule("secure-coding-standard-found"), rule("style-guide-found", "related"), position=5,
+             does_not_show=limit),
+    )
+    text = framework_report(routes, content).to_text()
+    found = f"Found only. Does not show {limit}."
+    said = " ".join(text.split("Who looked?")[1].split("This reports")[0].split())
+    assert said == (
+        f"RV.1.3 Security policy: SECURITY.md in o/.github{TODAY}. {found} "
+        f"PW.1.1 Threat model: {path}. {found} "
+        f"PW.2.1 Last change to the threat model in {path}: pull request #70: approved before "
+        f"merge by bob. Recorded by GitHub. Does not show {limit}. "
+        f"PS.2.1 The release has a file that is named like a checksum file: checksums.txt{TODAY}. "
+        f"The 1 file on the release is not named like a signature{TODAY}. {found} "
+        "Not visible from here: "
+        "PW.5.1 No secure coding standard found under the names evgraph knows, in the top folder, .github/ "
+        "or docs/. Related: Style guide: docs/style-guide.md. Reason: not there."
+    )

@@ -1,6 +1,5 @@
-import time
-
 import pytest
+from growth import SIZE, read_fast
 
 from evgraph.adapters._documents import (
     DOCUMENTS,
@@ -16,17 +15,10 @@ from evgraph.adapters._documents import (
 )
 
 TEMPLATE = "# Security Policy\n\n## Reporting a Vulnerability\n\nUse this section to tell people how to report a vulnerability.\n"
-SIZE = 512_000
 
 
 def states(path, text):
     return {m.kind: m.state for m in match_document(path, text, "o/r")}
-
-
-def fast(call):
-    started = time.perf_counter()
-    call()
-    assert time.perf_counter() - started < 2
 
 
 @pytest.mark.parametrize("text, restructured, expected", [
@@ -179,27 +171,28 @@ HOSTILE = [
 @pytest.mark.parametrize("part", HOSTILE)
 @pytest.mark.parametrize("path", ["docs/adr/SECURITY.md", "SECURITY.md", "SECURITY.rst"])
 def test_hostile_text_is_read_fast(path, part):
-    fast(lambda: match_document(path, (part * SIZE)[:SIZE], "o/r"))
+    read_fast(lambda size: match_document(path, (part * size)[:size], "o/r"))
 
 
 @pytest.mark.parametrize("start", [
-    "# threat model\nx\n",  # a section with text before many headings of the same kind
-    "# threat model\n" + "\n" * (SIZE // 2),  # a long section without text before them
+    lambda size: "# threat model\nx\n",  # a section with text before many headings of the same kind
+    lambda size: "# threat model\n" + "\n" * (size // 2),  # a long section without text before them
 ])
 def test_many_headings_of_one_kind_are_read_fast(start):
-    fast(lambda: match_document("a.md", (start + "## threat model\n" * SIZE)[:SIZE], "o/r"))
+    read_fast(lambda size: match_document("a.md", (start(size) + "## threat model\n" * size)[:size], "o/r"))
 
 
 @pytest.mark.parametrize("restructured", [False, True])
 def test_hostile_headings_are_compared_fast(restructured):
-    fast(lambda: [plain(s.heading) for s in sections(("# [" * SIZE)[:SIZE], restructured)])
+    read_fast(lambda size: [plain(s.heading) for s in sections(("# [" * size)[:size], restructured)])
 
 
 def test_many_levels_are_read_fast():
-    fast(lambda: match_document("a.md", "\n".join("#" * (1 + i % 6) + " a\nx" for i in range(40000)), "o/r"))
+    levels = "\n".join("#" * (1 + i % 6) + " a\nx" for i in range(SIZE // 7))
+    read_fast(lambda size: match_document("a.md", levels[:size], "o/r"))
     # Every heading in a style of its own would nest each one inside the last.
     text = "".join(f"a\n{chr(code) * 3}\n" for code in range(0x2190, 0x2BFF))
-    fast(lambda: match_document("a.rst", (text * 30)[:SIZE], "o/r"))
+    read_fast(lambda size: match_document("a.rst", (text * 60)[:size], "o/r"))
 
 
 @pytest.mark.parametrize("text, expected", [

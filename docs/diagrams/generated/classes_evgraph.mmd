@@ -250,6 +250,7 @@ classDiagram
   }
   class TextChange {
     commit : CommitInfo | None
+    in_previous : bool
     looked_at : int | None
     path : str
   }

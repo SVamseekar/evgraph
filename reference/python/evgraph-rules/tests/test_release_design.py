@@ -97,12 +97,16 @@ def test_one_finding_for_each_threat_model():
 
 
 COULD_NOT = "Could not tell whether there is a threat model, so no review of one was looked for"
-NONE_FOUND = "No threat model found under the English names evgraph knows, so no review of one was looked for"
+NONE_FOUND = (
+    "No threat model with content of its own was found in the places evgraph searches, "
+    "so no review of one was looked for"
+)
 
 
 @pytest.mark.parametrize("files, listing, outcome, reason, statement", [
     ([], {}, NOT_MET, NOT_THERE, NONE_FOUND),
     ([threat_model(state="empty")], {}, NOT_MET, NOT_THERE, NONE_FOUND),
+    ([threat_model("lib/threat-model.md", "elsewhere")], {}, NOT_MET, NOT_THERE, NONE_FOUND),
     ([threat_model(state="not-opened")], {}, UNKNOWN, DID_NOT, COULD_NOT),
     ([], {"result": "incomplete"}, UNKNOWN, DID_NOT, COULD_NOT),
 ])

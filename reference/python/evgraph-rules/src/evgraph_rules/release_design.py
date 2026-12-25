@@ -74,7 +74,10 @@ class DesignDocumentChangeReviewedRule:
         if absent.outcome is Outcome.INCONCLUSIVE:
             statement = "Could not tell whether there is a threat model, so no review of one was looked for"
         else:
-            statement = "No threat model found under the English names evgraph knows, so no review of one was looked for"
+            statement = (
+                "No threat model with content of its own was found in the places evgraph searches, "
+                "so no review of one was looked for"
+            )
         return self._finding(absent.outcome, statement, [nodes[i] for i in absent.cited_node_ids], absent.reason)
 
     def _judge(self, release: ReleaseGraph, listing: EvidenceNode, file: EvidenceNode) -> Finding:

@@ -6,23 +6,25 @@ GitHub says about them; evgraph verifies none itself. Attestations are those lis
 
 from __future__ import annotations
 
-from evgraph_core import EvidenceGraph, EvidenceStrength, Finding, Outcome, Reason
+from evgraph_core import EvidenceGraph, EvidenceStrength, Finding
 
-from evgraph_rules._release_graph import REASONING_CLASS, ReleaseGraph, finding, listed
-from evgraph_rules.release_settings import _Answer, _met, _not_shown, _not_there, _SettingsRule
+from evgraph_rules._release_graph import (
+    REASONING_CLASS,
+    Answer,
+    LookupRule,
+    ReleaseGraph,
+    did_not_look,
+    finding,
+    left_open,
+    listed,
+    met,
+    not_shown,
+    not_there,
+)
 
 _WEBSITE = "by GitHub itself, which signs changes made on its website"
 # How a statement names each type, in this order.
 _TYPES = {"provenance": "provenance", "sbom": "an SBOM", "release": "release", "other": "another type"}
-
-
-def _open(statement: str) -> _Answer:
-    """No reason: evgraph saw the record, and it does not settle the question."""
-    return Outcome.INCONCLUSIVE, statement, None
-
-
-def _did_not_look(statement: str) -> _Answer:
-    return Outcome.INCONCLUSIVE, statement, Reason.DID_NOT_LOOK
 
 
 def _commits(count: int) -> str:
@@ -33,7 +35,7 @@ def _is(count: int) -> str:
     return "is" if count == 1 else "are"
 
 
-class CodeSignedByPersonRule(_SettingsRule):
+class CodeSignedByPersonRule(LookupRule):
     """GitHub verified a signature by a person on a commit of the release, or the signature of its tag.
 
     It does not show that the signer wrote the change, or that every commit is signed. GitHub signs what is
@@ -44,7 +46,7 @@ class CodeSignedByPersonRule(_SettingsRule):
     name = "Signed by a person"
     place = "signatures"
 
-    def _answer(self, found: dict, tag: str) -> _Answer:
+    def _answer(self, found: dict, tag: str) -> Answer:
         total, by_person, by_github = found["commits"], found["by_person"], found["by_github"]
         others = self._others(found)
         if by_person:
@@ -52,23 +54,23 @@ class CodeSignedByPersonRule(_SettingsRule):
             parts.append(f"{by_person} of {_commits(total)} by {self._signers(found)}")
             if by_github:
                 parts.append(f"{by_github} {_WEBSITE}")
-            return _met(f"Verified signatures: {'; '.join([*parts, *others])}")
+            return met(f"Verified signatures: {'; '.join([*parts, *others])}")
         if found["tag_verified"]:
-            return _met(self._tag_alone(total, by_github, others))
+            return met(self._tag_alone(total, by_github, others))
         if not total:
-            return _not_there(
+            return not_there(
                 "The release has no commits of its own, and its tag has no signature that GitHub verified"
             )
         if by_github:
             signed = f"{by_github} of {_commits(total)} {_is(by_github)} signed {_WEBSITE}"
             made = "it" if total == 1 else "them"
-            return _open(f"{'; '.join([signed, *others])}. This does not show who made {made}")
+            return left_open(f"{'; '.join([signed, *others])}. This does not show who made {made}")
         if found["unchecked"]:
-            return _open("; ".join(others))
+            return left_open("; ".join(others))
         none = "The only commit has no" if total == 1 else f"None of the {total} commits has a"
         # That all of them are unsigned needs no number.
         more = others if found["unverified"] else []
-        return _not_there("; ".join([f"{none} signature that GitHub verified", *more]))
+        return not_there("; ".join([f"{none} signature that GitHub verified", *more]))
 
     @staticmethod
     def _tag_alone(total: int, by_github: int, others: list[str]) -> str:
@@ -124,47 +126,47 @@ class ReleaseImmutableRule:
         return [finding(self.id, outcome, statement, [target], reason)]
 
     @staticmethod
-    def _answer(immutable: bool | None) -> _Answer:
+    def _answer(immutable: bool | None) -> Answer:
         if immutable is None:
-            return _not_shown("GitHub did not say whether the release is immutable")
+            return not_shown("GitHub did not say whether the release is immutable")
         if immutable:
-            return _met(
+            return met(
                 "GitHub marks the release as immutable: its tag and files cannot be changed. "
                 "The release can still be deleted"
             )
-        return _not_there("The release is not immutable: its owner can change its files")
+        return not_there("The release is not immutable: its owner can change its files")
 
 
-class _AttestationRule(_SettingsRule):
+class _AttestationRule(LookupRule):
     """The base of the rules about the attestations that GitHub lists for the files of the release."""
 
     place = "attestations"
 
-    def _answer(self, found: dict, tag: str) -> _Answer:
+    def _answer(self, found: dict, tag: str) -> Answer:
         files, asked = found["files"], found["asked"]
         if not files:
-            return _not_there("The release has no files")
+            return not_there("The release has no files")
         every = "the only release file" if files == 1 else f"any of the {files} release files"
         if found["result"] == "did-not-look":
-            return _did_not_look(
+            return did_not_look(
                 f"Evgraph could not ask for attestations, because GitHub gives no digest for {every}"
             )
         if found["result"] == "not-allowed":
             if "missing_permission" in found:
-                return _not_shown("GitHub did not show evgraph the attestations of the release files")
-            return _not_shown(
+                return not_shown("GitHub did not show evgraph the attestations of the release files")
+            return not_shown(
                 f"GitHub listed no attestation for {every}, "
                 "and its answer does not say whether there are none or whether it did not show them"
             )
         if found["listed"]:
             return self._judge(found, dict(found["types"]))
         if asked == files:
-            return _not_there(f"GitHub lists no attestation for {every}")
-        return _did_not_look(
+            return not_there(f"GitHub lists no attestation for {every}")
+        return did_not_look(
             f"GitHub lists no attestation for {_of_files(asked, found)}{_no_answer(asked, found)}"
         )
 
-    def _judge(self, found: dict, types: dict[str, int]) -> _Answer:
+    def _judge(self, found: dict, types: dict[str, int]) -> Answer:
         raise NotImplementedError
 
 
@@ -192,13 +194,13 @@ class AttestationListedForReleaseFilesRule(_AttestationRule):
     id = "attestation-listed-for-release-files"
     name = "Attestations listed for the release files"
 
-    def _judge(self, found: dict, types: dict[str, int]) -> _Answer:
+    def _judge(self, found: dict, types: dict[str, int]) -> Answer:
         count = found["listed"]
         if set(types) == {"release"}:
             kinds = ", but only release attestations, which are not build provenance"
         else:
             kinds = ": " + ", ".join(f"{words} for {types[kind]}" for kind, words in _TYPES.items() if kind in types)
-        return _met(f"GitHub lists attestations for {_of_files(count, found)}{kinds}{_no_answer(count, found)}")
+        return met(f"GitHub lists attestations for {_of_files(count, found)}{kinds}{_no_answer(count, found)}")
 
 
 class ProvenanceOrSbomAttestationListedRule(_AttestationRule):
@@ -210,15 +212,15 @@ class ProvenanceOrSbomAttestationListedRule(_AttestationRule):
     id = "provenance-or-sbom-attestation-listed"
     name = "Provenance or SBOM attestation listed"
 
-    def _judge(self, found: dict, types: dict[str, int]) -> _Answer:
+    def _judge(self, found: dict, types: dict[str, int]) -> Answer:
         found_types = [kind for kind in ("provenance", "sbom") if kind in types]
         if found_types:
             *first, last = found_types
             names = [f"{_TYPES[kind]} for {types[kind]} and " for kind in first]
             which = f"{''.join(names)}{_TYPES[last]} for {_of_files(types[last], found)}"
-            return _met(f"GitHub lists {which}{_no_answer(max(types[kind] for kind in found_types), found)}")
+            return met(f"GitHub lists {which}{_no_answer(max(types[kind] for kind in found_types), found)}")
         count = found["listed"]
         statement = f"GitHub lists attestations for {_of_files(count, found)}, but no provenance and no SBOM"
         if found["asked"] == found["files"]:
-            return _not_there(statement)
-        return _did_not_look(statement + _no_answer(count, found))
+            return not_there(statement)
+        return did_not_look(statement + _no_answer(count, found))

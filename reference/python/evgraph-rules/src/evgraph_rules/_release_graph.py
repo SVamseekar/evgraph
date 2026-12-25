@@ -18,6 +18,7 @@ from evgraph_core import (
     EvidenceGraph,
     EvidenceLevel,
     EvidenceNode,
+    EvidenceStrength,
     Finding,
     Outcome,
     Reason,
@@ -30,6 +31,30 @@ DECISIONS = frozenset({"APPROVED", "CHANGES_REQUESTED", "DISMISSED"})
 # How many things a statement names, so that it cannot grow without limit.
 MAX_LISTED = 3
 PARTIAL_LISTING = "GitHub sent only part of the list of files"
+
+# What a rule says about one release: the outcome, the statement, and the reason if evidence is missing.
+Answer = tuple[Outcome, str, "Reason | None"]
+
+
+def met(statement: str) -> Answer:
+    return Outcome.EXPECTATION_MET, statement, None
+
+
+def not_there(statement: str) -> Answer:
+    return Outcome.EXPECTATION_NOT_MET, statement, Reason.NOT_THERE
+
+
+def not_shown(statement: str) -> Answer:
+    return Outcome.INCONCLUSIVE, statement, Reason.NOT_ALLOWED_TO_LOOK
+
+
+def did_not_look(statement: str) -> Answer:
+    return Outcome.INCONCLUSIVE, statement, Reason.DID_NOT_LOOK
+
+
+def left_open(statement: str) -> Answer:
+    """No reason: evgraph saw the record, and it does not settle the question."""
+    return Outcome.INCONCLUSIVE, statement, None
 
 
 def parse_time(value: str | None) -> datetime | None:
@@ -176,6 +201,29 @@ class ReleaseGraph:
             for r in self.reviews_before_merge(pull)
             if r.attributes["reviewer"] is None and r.attributes["state"] == "APPROVED"
         ]
+
+
+class LookupRule:
+    """RES §3.1 Rule: evaluate(graph) -> list[Finding]. Pure; no graph mutation.
+
+    The base of the rules that read all they need from one lookup. They are silent without it.
+    """
+
+    reasoning_class = REASONING_CLASS
+    evidence_strength = EvidenceStrength.RECORDED_BY_PLATFORM
+    id: str
+    place: str
+
+    def evaluate(self, graph: EvidenceGraph) -> list[Finding]:
+        release = ReleaseGraph(graph)
+        lookup = release.lookup(self.place)
+        if lookup is None:
+            return []
+        outcome, statement, reason = self._answer(lookup.attributes, release.target.attributes["tag"])
+        return [finding(self.id, outcome, statement, [release.target, lookup], reason)]
+
+    def _answer(self, found: dict, tag: str) -> Answer:
+        raise NotImplementedError
 
 
 def related_sentence(release: ReleaseGraph, files: list[EvidenceNode]) -> str:

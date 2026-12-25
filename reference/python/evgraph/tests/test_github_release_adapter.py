@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from evgraph.adapters._github_client import GitHubError
+from evgraph.adapters._github_client import FINE_GRAINED_MESSAGE, WORKFLOW_MESSAGE, GitHubError, GitHubRefused
 from evgraph.adapters.github_release import GitHubReleaseAdapter, GitHubReleaseSource, clean_text
 from evgraph_core import AdapterError, EvidenceLevel, graph_to_dict
 from github_fakes import FakeClient, add_checks, add_pull, check_run, commit, not_found, range_routes, release, review, sha
@@ -252,3 +252,67 @@ def test_a_very_long_first_line_is_cleaned_quickly():
     for part in ("a@[", "a@[x", "a@[1.", '"', '"@', "a@b."):
         clean_text(part * 50_000)
     assert time.perf_counter() - started < 2
+
+
+BY_INTEGRATION = "Resource not accessible by integration"
+BY_PERSONAL = "Resource not accessible by personal access token"
+
+
+def refused(said, fine_grained=False):
+    return GitHubRefused("the usual message", status=403, said=said, fine_grained=fine_grained)
+
+
+def stopped(error, *, private=True, route=f"/repos/o/r/commits/{sha('new')}/check-suites"):
+    """What the user reads when GitHub refuses one required read."""
+    routes = range_routes([commit("a")])
+    routes["/repos/o/r"] = {"full_name": "o/r", "private": private}
+    routes[route] = error
+    with pytest.raises(AdapterError) as raised:
+        GitHubReleaseAdapter().scan(FakeClient(routes), GitHubReleaseSource("o/r"))
+    return str(raised.value)
+
+
+REQUIRED = [
+    "/repos/o/r/releases/latest",
+    f"object:{sha('a')}",
+    f"/repos/o/r/commits/{sha('new')}/check-suites",
+    f"/repos/o/r/commits/{sha('new')}/statuses",
+]
+
+
+@pytest.mark.parametrize("route", REQUIRED)
+@pytest.mark.parametrize("in_actions", [True, False])
+def test_fine_grained_token_on_a_private_repository(route, in_actions, monkeypatch):
+    if in_actions:
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    text = stopped(refused(BY_PERSONAL, fine_grained=True), route=route)
+    assert text.endswith(f"{FINE_GRAINED_MESSAGE} GitHub said: {BY_PERSONAL}")
+
+
+@pytest.mark.parametrize("route", REQUIRED)
+def test_missing_permission_in_a_workflow(route, monkeypatch):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert stopped(refused(BY_INTEGRATION), route=route).endswith(f"{WORKFLOW_MESSAGE} GitHub said: {BY_INTEGRATION}")
+
+
+def test_workflow_advice_only_for_the_workflows_token(monkeypatch):
+    assert stopped(refused(BY_INTEGRATION)).endswith("the usual message")  # not in Actions
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert stopped(refused("Resource protected by organization SAML enforcement.")).endswith("the usual message")
+    assert stopped(refused(BY_PERSONAL)).endswith("the usual message")  # the user's own token in a workflow
+
+
+def test_no_claim_about_a_private_repository():
+    assert stopped(refused(BY_PERSONAL, fine_grained=True), private=False).endswith("the usual message")
+    assert stopped(refused("The organization forbids this token.", fine_grained=True)).endswith("the usual message")
+    # Before the repository was read, evgraph does not know that it is private.
+    assert stopped(refused(BY_PERSONAL, fine_grained=True), route="/repos/o/r").endswith("the usual message")
+
+
+def test_agreed_words():
+    assert FINE_GRAINED_MESSAGE == (
+        "GitHub does not let fine-grained tokens read checks on a private repository, and offers no permission "
+        "for it. Run evgraph in GitHub Actions, or use `gh auth login`."
+    )
+    for permission in ("contents: read", "pull-requests: read", "checks: read", "statuses: read"):
+        assert f"`{permission}`" in WORKFLOW_MESSAGE

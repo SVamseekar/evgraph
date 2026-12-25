@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
-from evgraph.adapters._github_client import GitHubError
+from evgraph.adapters._github_client import GitHubError, GitHubRefused, required_read_message
 
 MAX_COMMITS = 1000
 
@@ -503,8 +503,18 @@ def _read_checks(client: Any, repo: str, shas: set[str]) -> dict[str, tuple[Chec
 
 def fetch_release(client: Any, repo: str, tag: str | None, since: str | None) -> ReleaseSnapshot:
     """Everything the rules need about one release."""
-    # GitHub answers to an old or differently cased name; its records carry the real one.
-    repo = client.get(f"/repos/{repo}")["full_name"]
+    private = False  # not known until the repository is read
+    try:
+        record = client.get(f"/repos/{repo}")
+        private = record.get("private") is True
+        # GitHub answers to an old or differently cased name; its records carry the real one.
+        return _read_snapshot(client, record["full_name"], tag, since)
+    except GitHubRefused as exc:
+        raise GitHubError(required_read_message(exc, private=private), status=exc.status) from exc
+
+
+def _read_snapshot(client: Any, repo: str, tag: str | None, since: str | None) -> ReleaseSnapshot:
+    """The reads that a report cannot do without."""
     found = fetch_range(client, repo, tag, since)
     released = found.release.commit_sha
 

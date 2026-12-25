@@ -32,6 +32,17 @@ _GITHUB_REMOTE = re.compile(
 _NEXT_LINK = re.compile(r'<([^>]*)>\s*;[^,<]*\brel="next"')
 # How GitHub begins its answer when the token lacks a permission.
 _LACKS_PERMISSION = "Resource not accessible by "
+# What GitHub says when it is the token of a workflow that lacks a permission.
+_BY_INTEGRATION = f"{_LACKS_PERMISSION}integration"
+
+FINE_GRAINED_MESSAGE = (
+    "GitHub does not let fine-grained tokens read checks on a private repository, and offers no permission for it. "
+    "Run evgraph in GitHub Actions, or use `gh auth login`."
+)
+WORKFLOW_MESSAGE = (
+    "The workflow's token may not read everything evgraph needs. Add this to the job: `permissions:` with "
+    "`contents: read`, `pull-requests: read`, `checks: read`, `statuses: read`."
+)
 
 
 class GitHubError(Exception):
@@ -59,6 +70,15 @@ class GitHubRefused(GitHubError):
         `said` joins several reasons with "; ", so each part must be one.
         """
         return all(part.startswith(_LACKS_PERMISSION) for part in self.said.split("; "))
+
+
+def required_read_message(refused: GitHubRefused, *, private: bool) -> str:
+    """What to do when GitHub refuses a read that evgraph cannot work without."""
+    if refused.lacks_permission and refused.fine_grained and private:
+        return f"{FINE_GRAINED_MESSAGE} GitHub said: {refused.said}"
+    if refused.said == _BY_INTEGRATION and os.environ.get("GITHUB_ACTIONS") == "true":
+        return f"{WORKFLOW_MESSAGE} GitHub said: {refused.said}"
+    return str(refused)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

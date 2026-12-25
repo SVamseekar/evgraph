@@ -1,6 +1,5 @@
-import time
-
 import pytest
+from growth import SIZE, read_fast
 
 from evgraph.adapters._project_files import (
     BUILD_FILES,
@@ -10,8 +9,6 @@ from evgraph.adapters._project_files import (
     exact_versions,
     release_file_kind,
 )
-
-SIZE = 512_000
 
 
 @pytest.mark.parametrize("name, text, count", [
@@ -82,10 +79,8 @@ def test_hostile_text_is_read_fast(part):
     text = (part * SIZE)[:SIZE]
     numbered = " ".join(f"-x{n}" for n in range(SIZE // 7))
     for text in (text, numbered):
-        calls = [lambda: count_owners(text)]
-        calls += [lambda name=name: exact_versions(name, text) for name in VERSION_FILES]
-        calls += [lambda name=name: compiler_options(name, text) for name in BUILD_FILES]
-        for call in calls:
-            started = time.perf_counter()
-            call()
-            assert time.perf_counter() - started < 2
+        read_fast(lambda size: count_owners(text[:size]))
+        for name in VERSION_FILES:
+            read_fast(lambda size: exact_versions(name, text[:size]))
+        for name in BUILD_FILES:
+            read_fast(lambda size: compiler_options(name, text[:size]))

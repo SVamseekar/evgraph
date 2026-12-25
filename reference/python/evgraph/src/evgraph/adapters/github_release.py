@@ -32,8 +32,10 @@ not tell which commit it was.
 A framework report also looks at these places:
 
 - "branch-rules": the rules of the branch that most pull requests of the release were merged
-  into, from rulesets and classic protection together. "not-allowed" means that not all of them
-  were shown; a rule that was seen is recorded all the same.
+  into, or of the default branch if there are none, from rulesets and classic protection
+  together. "not-allowed" means that not all of them were shown; a rule that was seen is
+  recorded all the same, and 0 and false then mean "not seen". "pull_request" is null if evgraph
+  could not tell: GitHub does not say whether classic protection asks for a pull request.
 - "tag-rules": the types of the rules that apply to the tag. Here "not-allowed" also means that
   the repository has rulesets for tags, but GitHub shows no rule for this tag.
 - "signatures": who signed the commits of the release, counted from GitHub's own check, and
@@ -118,7 +120,7 @@ ASSUMPTIONS = [
         id="GHR-006",
         statement=(
             "branch rules are those of the branch that most pull requests of the release were merged into, "
-            "at the time of the scan"
+            "or of the default branch if there are none, at the time of the scan"
         ),
     ),
 ]
@@ -455,7 +457,7 @@ class _Builder:
             "listed": attested.listed,
             "types": [list(each) for each in attested.types],
             **({} if permission is None else {"missing_permission": permission}),
-            "as_of": "release" if release.immutable is True else "scan",
+            "as_of": "scan",  # also for an immutable release, whose files can still get attestations
         })
 
     def _checks(self, owner_id: str, checks: tuple[CheckInfo, ...], sha: str) -> None:

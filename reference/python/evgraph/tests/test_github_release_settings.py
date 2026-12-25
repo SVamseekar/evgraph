@@ -89,6 +89,7 @@ def test_rules_of_classic_protection():
     found = place(graph, "branch-rules")
     assert (found["result"], found["code_owners"], found["approval_in_some_cases"]) == ("looked", True, True)
     assert found["blocks_force_push"] and found["blocks_deletion"]
+    assert found["pull_request"] is None  # GitHub does not tell
 
 
 def test_protection_that_is_not_shown_is_not_absent():
@@ -192,10 +193,12 @@ def test_a_failure_stops_the_report(route):
     (f"{BASE}/branches/main", {"name": "main"}),
     (f"{BASE}/branches/main", {"name": "main", "protection": {"enabled": None}}),
     (f"{BASE}/rules/branches/main", [{}]),
+    (f"{BASE}/rules/branches/main", [{"type": "pull_request"}]),
     (f"{BASE}/environments", {"environments": [{"name": None, "protection_rules": []}]}),
     (f"{BASE}/environments", {"environments": [{"name": "x"}]}),
     ("ref:refs/heads/main", {}),
     (TAG_REF, {}),
+    (TAG_REF, {"rules": page([{"type": None}])}),
     (f"object:{sha('a')}", {"associatedPullRequests": page([])}),
     (attestations_of("a.zip"), {}),
     (BASE, {"full_name": "o/r"}),
@@ -203,6 +206,29 @@ def test_a_failure_stops_the_report(route):
 def test_an_answer_of_the_wrong_form_stops_the_report(route, answer):
     with pytest.raises(AdapterError, match="unexpected answer"):
         scanned(answers({route: answer}), files=["a.zip"])
+
+
+@pytest.mark.parametrize("route", [f"{BASE}/environments", f"{BASE}/rulesets", f"object:{sha('a')}"])
+def test_after_a_failure_no_attestations_are_asked_for(route):
+    clients = []
+
+    class Client(FakeClient):
+        def __init__(self, routes):
+            super().__init__(routes)
+            clients.append(self)
+
+        def graphql(self, query, variables):
+            if "signature {" in query and route.startswith("object:"):
+                raise GitHubError("down", status=502)
+            return super().graphql(query, variables)
+
+    def change(routes):
+        if not route.startswith("object:"):
+            routes[route] = GitHubError("down", status=502)
+
+    with pytest.raises(AdapterError, match="down"):
+        scanned(change, files=["a.zip", "b.zip"], client=Client)
+    assert not any("/attestations/" in asked for asked in clients[0].requests)
 
 
 def test_a_refused_signature_stops_the_report_with_the_usual_message(monkeypatch):
@@ -322,7 +348,7 @@ def test_immutable_has_three_states(value, expected):
     graph, _ = scanned(lambda routes: routes[f"{BASE}/releases/latest"].update(immutable=value))
     assert graph.node("release_v1.1.0").attributes["immutable"] is expected
     assert "immutable" not in graph.node("release_v1.0.0").attributes
-    assert place(graph, "attestations")["as_of"] == ("release" if expected else "scan")
+    assert place(graph, "attestations")["as_of"] == "scan"  # one can be added after the release
 
 
 # --- Attestations ---
@@ -358,6 +384,27 @@ def test_a_type_that_can_be_read_beside_one_that_cannot():
         routes[attestations_of("a.zip")] = {"attestations": listed}
 
     assert place(scanned(change, files=["a.zip"])[0], "attestations")["types"] == [["other", 1], ["provenance", 1]]
+
+
+@pytest.mark.parametrize("read, hidden, provenance, sbom, asked, types", [
+    # The filter lists the one that was read already, with or without its content.
+    ("provenance", "release", [attestation("provenance")], [], True, [["provenance", 1], ["release", 1]]),
+    ("provenance", "release", [attestation("provenance", bundle=False)], [], True, [["provenance", 1], ["release", 1]]),
+    # GitHub's filter takes one for an SBOM that evgraph read as another type.
+    ("other", "release", [], [attestation("other")], True, [["other", 1], ["release", 1]]),
+    # The filtered answer holds the content that the first one left out.
+    ("release", "provenance", [attestation("provenance")], [], False, [["provenance", 1], ["release", 1]]),
+])
+def test_one_attestation_is_not_counted_twice(read, hidden, provenance, sbom, asked, types):
+    path = attestations_of("a.zip")
+    graph, client = scanned(answers({
+        path: {"attestations": [attestation(read), attestation(hidden, bundle=False)]},
+        f"{path}?predicate_type=provenance": {"attestations": provenance},
+        f"{path}?predicate_type=sbom": {"attestations": sbom},
+        f"{path}?predicate_type=release": {"attestations": [attestation("release", bundle=False)]},
+    }), files=["a.zip"])
+    assert place(graph, "attestations")["types"] == types
+    assert (f"{path}?predicate_type=release" in client.requests) is asked
 
 
 @pytest.mark.parametrize("nothing", [{"attestations": []}, not_found()])  # GitHub answers in both ways

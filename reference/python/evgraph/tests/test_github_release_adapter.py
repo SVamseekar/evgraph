@@ -253,6 +253,7 @@ def test_a_commit_that_github_does_not_find_is_named():
 
 def test_adapter_declares_assumptions():
     assert [a.id for a in GitHubReleaseAdapter.assumptions] == [f"GHR-00{number}" for number in range(1, 7)]
+    assert "or of the default branch if there are none" in GitHubReleaseAdapter.assumptions[-1].statement
 
 
 def test_graph_names_the_adapter_and_scan_time():

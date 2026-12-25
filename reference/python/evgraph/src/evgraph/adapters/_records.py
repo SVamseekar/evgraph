@@ -25,11 +25,18 @@ class BranchRules:
     complete: bool  # both systems of rules, rulesets and classic protection, were readable
     approvals: int = 0
     code_owners: bool = False
-    pull_request: bool = False  # changes only by pull request; known from rulesets only
+    # Changes only by pull request. None: could not tell, as GitHub does not say it for classic protection.
+    pull_request: bool | None = None
     blocks_force_push: bool = False
     blocks_deletion: bool = False
     # For certain files, by a code owner, or of the last push. Tells more than `approvals` only if that is 0.
     approval_in_some_cases: bool = False
+
+
+def _count(value: object) -> int:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise TypeError("expected a number of approvals")
+    return value
 
 
 def branch_rules(active: list[dict] | None, classic_enabled: bool | None, update_rule: dict | None) -> BranchRules:
@@ -37,13 +44,16 @@ def branch_rules(active: list[dict] | None, classic_enabled: bool | None, update
 
     `active` holds the rules of the rulesets, or is None if GitHub refused them. `classic_enabled` is
     protection.enabled of the branch, or None if unknown. `update_rule` is GraphQL's refUpdateRule, which is
-    null both when there is no classic protection and when it is not shown.
+    null both when there is no classic protection and when it is not shown. A rule of the wrong form raises
+    KeyError or TypeError, because it must not pass for one that asks for nothing.
     """
     seen = {rule["type"] for rule in active or ()}
-    asked = [rule.get("parameters") or {} for rule in active or () if rule["type"] == "pull_request"]
+    asked = [rule["parameters"] for rule in active or () if rule["type"] == "pull_request"]
     classic = update_rule or {}
-    counts = [parameters.get("required_approving_review_count") or 0 for parameters in asked]
-    counts.append(classic.get("requiredApprovingReviewCount") or 0)
+    counts = [0, *(_count(parameters["required_approving_review_count"]) for parameters in asked)]
+    if update_rule is not None and update_rule["requiredApprovingReviewCount"] is not None:
+        counts.append(_count(update_rule["requiredApprovingReviewCount"]))
+    by_pull_request = bool(seen & {"pull_request", "merge_queue"})
     code_owners = (
         any(parameters.get("require_code_owner_review") is True for parameters in asked)
         or classic.get("requiresCodeOwnerReviews") is True
@@ -52,7 +62,7 @@ def branch_rules(active: list[dict] | None, classic_enabled: bool | None, update
         complete=active is not None and (classic_enabled is False or update_rule is not None),
         approvals=max(counts),
         code_owners=code_owners,
-        pull_request=bool(seen & {"pull_request", "merge_queue"}),
+        pull_request=by_pull_request or (False if active is not None and classic_enabled is False else None),
         # "update" lets nobody change the branch without a bypass, so a force push is blocked too.
         blocks_force_push=bool(seen & {"non_fast_forward", "update"}) or classic.get("allowsForcePushes") is False,
         blocks_deletion="deletion" in seen or classic.get("allowsDeletions") is False,

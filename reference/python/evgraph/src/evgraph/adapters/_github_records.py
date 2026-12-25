@@ -90,18 +90,22 @@ def read_settings(client: Any, snapshot: ReleaseSnapshot, default_branch: str) -
             lambda: _checked(client.get(f"{base}/private-vulnerability-reporting")["enabled"], bool),
             None,
         )
-        attestations = _attestations(client, snapshot, pool)
 
         signed = tuple(each for batch in signatures for each in batch.result())
         update_rule, tag_types = refs.result().answer or (None, ())
+        rules = branch_rules(active.result().answer, classic.result().answer, update_rule)
+        # What GraphQL shows counts. That nothing applies is known only if there is no ruleset for tags.
+        tag_rules = tag_types or (() if rulesets.result().answer == [] else None)
+        environments_read, reporting_read = environments.result(), reporting.result()
+        # These can be 400 requests, so they start only when nothing before them failed.
+        attestations = _attestations(client, snapshot, pool)
         return SettingsRead(
             branch=branch,
-            rules=branch_rules(active.result().answer, classic.result().answer, update_rule),
-            # What GraphQL shows counts. That nothing applies is known only if there is no ruleset for tags.
-            tag_rules=tag_types or (() if rulesets.result().answer == [] else None),
+            rules=rules,
+            tag_rules=tag_rules,
             signatures=signed,
-            environments=environments.result(),
-            private_reporting=reporting.result(),
+            environments=environments_read,
+            private_reporting=reporting_read,
             attestations=attestations,
         )
     finally:
@@ -148,7 +152,8 @@ def _rules_of_refs(client: Any, snapshot: ReleaseSnapshot, branch: str) -> tuple
     head, tag = _query(client, repo, selections, missing_ok=True)
     rules = None if tag is None else tag["rules"]
     nodes = [] if rules is None else _all_nodes(client, repo, rules, "rules", "type", on_tag)
-    return None if head is None else head["refUpdateRule"], tuple(sorted({node["type"] for node in nodes}))
+    types = tuple(sorted({_checked(node["type"], str) for node in nodes}))
+    return None if head is None else head["refUpdateRule"], types
 
 
 def _environments(client: Any, repo: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
@@ -194,15 +199,21 @@ def _attested_types(client: Any, path: str) -> frozenset[str] | None:
     if listed is None:
         return None
     readable = Counter(attestation_type(each) for each in listed)
-    if None not in readable:
-        return frozenset(readable)
+    unknown = readable.pop(None, 0)
+    types = set(readable)
+    if not unknown:
+        return frozenset(types)
     # GitHub often leaves the content out. Then only its filter tells the type.
-    known = Counter(other=readable["other"])
     for predicate in ("provenance", "sbom", "release"):
-        if predicate == "release" and sum(known.values()) >= len(listed):
+        if predicate == "release" and unknown <= 0:
             break
         # After an answer for this file, a 404 means that it has none of this type.
-        known[predicate] = len(_listed_attestations(client, path, predicate) or ())
-    if sum(known.values()) < len(listed):
-        known["other"] += 1
-    return frozenset(name for name, number in known.items() if number)
+        filtered = [attestation_type(each) for each in _listed_attestations(client, path, predicate) or ()]
+        # Without those whose type was read above, which the filter lists again.
+        found = sum(1 for kind in filtered if kind in (None, predicate)) - readable[predicate]
+        if found > 0:
+            types.add(predicate)
+            unknown -= found
+    if unknown > 0:
+        types.add("other")
+    return frozenset(types)

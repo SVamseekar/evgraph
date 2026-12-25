@@ -11,6 +11,10 @@ from evgraph.adapters._records import (
 )
 
 
+def pull_request(parameters):
+    return {"type": "pull_request", "parameters": parameters}
+
+
 def pr(approvals=1, owners=False, reviewers=None, last_push=False):
     parameters = {
         "required_approving_review_count": approvals,
@@ -21,7 +25,7 @@ def pr(approvals=1, owners=False, reviewers=None, last_push=False):
         parameters["required_reviewers"] = [
             {"file_patterns": ["docs/*"], "minimum_approvals": count} for count in reviewers
         ]
-    return {"type": "pull_request", "parameters": parameters}
+    return pull_request(parameters)
 
 
 def classic(approvals=0, owners=False, force=False, delete=False):
@@ -71,7 +75,7 @@ def test_rules(active, enabled, rule, complete, approvals, owners):
     ([pr(1)], classic(1), False),
     ([pr(0, reviewers=[0])], None, False),
     ([pr(0, reviewers=[])], None, False),
-    ([{"type": "pull_request", "parameters": {"required_reviewers": None}}], None, False),
+    ([pull_request({"required_approving_review_count": 0, "required_reviewers": None})], None, False),
     (None, None, False),
 ])
 def test_approval_in_some_cases(active, rule, expected):
@@ -93,6 +97,34 @@ def test_limits(active, rule, limits):
     found = branch_rules(active, rule is not None, rule)
     names = ("pull_request", "blocks_force_push", "blocks_deletion")
     assert {name for name in names if getattr(found, name)} == limits
+
+
+@pytest.mark.parametrize("active, enabled, rule, expected", [
+    ([pr(0)], True, classic(), True),
+    ([{"type": "merge_queue"}], None, None, True),
+    ([], False, None, False),
+    ([], True, classic(), None),  # classic protection asks for 0 approvals with and without a pull request
+    ([], True, None, None),
+    ([], None, None, None),
+    (None, False, None, None),
+])
+def test_whether_a_pull_request_is_needed(active, enabled, rule, expected):
+    assert branch_rules(active, enabled, rule).pull_request is expected
+
+
+@pytest.mark.parametrize("active, rule", [
+    ([{"type": "pull_request"}], None),
+    ([pull_request(None)], None),
+    ([pull_request({})], None),
+    ([pr(None)], None),
+    ([pr("1")], None),
+    ([pr(True)], None),
+    ([], classic("1")),
+    ([], {}),
+])
+def test_a_rule_of_the_wrong_form_is_not_a_rule_without_approvals(active, rule):
+    with pytest.raises((KeyError, TypeError)):
+        branch_rules(active, rule is not None, rule)
 
 
 def encoded(content):

@@ -660,6 +660,7 @@ classDiagram
   _github_release_data --> _github_client
   _github_release_data --> _github_files
   _github_release_data --> _github_records
+  _github_release_data --> _records
   github_release --> _github_client
   github_release --> _github_files
   github_release --> _github_records
@@ -708,6 +709,7 @@ classDiagram
     files : int
     listed : int
     missing_permission : str | None
+    refused : int
     types : tuple[tuple[str, int], ...]
   }
   class BranchRules {
@@ -718,6 +720,7 @@ classDiagram
     code_owners : bool
     complete : bool
     pull_request : bool | None
+    unclear : bool
   }
   class CheckInfo {
     completed_at : datetime | None
@@ -885,7 +888,7 @@ classDiagram
     prerelease : bool
     published_at : datetime | None
     tag : str
-    tag_verified : bool | None
+    tag_signature : str | None
   }
   class ReleaseSnapshot {
     design_changes : tuple[TextChange, ...]
@@ -959,6 +962,7 @@ classDiagram
     rules
     signatures : tuple[tuple[str, str | None], ...]
     tag_rules : tuple[str, ...] | None
+    tag_rules_shown : bool
   }
   class Task {
     changed_on : date | None

@@ -28,6 +28,7 @@ from evgraph.adapters._github_release_data import (
     CommitInfo,
     ReleaseInfo,
     _commit_info,
+    _on_pull,
     _query,
     read_optional,
 )
@@ -362,6 +363,21 @@ def _compared_text(found: FoundFile, text: str) -> str:
     return "\n".join(part for part in parts if part)
 
 
+def _earlier_text(found: FoundFile, answer: dict | None) -> str | None:
+    """The compared part of a text as GitHub sent it. None if it did not come whole."""
+    if not answer:  # null where the path did not exist, and an empty object where it was a folder
+        return ""
+    whole = answer["isTruncated"] is False and answer["text"] is not None
+    return _compared_text(found, answer["text"]) if whole else None
+
+
+def _read_at(client: Any, repo: str, path: str, shas: list[str]) -> list[dict | None]:
+    """What GitHub sends for one path at each commit."""
+    names = [json.dumps(f"{sha}:{path}") for sha in shas]
+    selections = [f"object(expression: {name}) {{ ... on Blob {{ text isTruncated }} }}" for name in names]
+    return _query(client, repo, selections, listed="file", missing_ok=True)
+
+
 def _was_added(client: Any, repo: str, sha: str, path: str) -> bool:
     """Whether GitHub says that the commit added the file, and did not move or copy it."""
     files = client.get(f"/repos/{repo}/commits/{sha}")["files"]
@@ -387,25 +403,15 @@ def last_text_change(client: Any, repo: str, sha: str, found: FoundFile) -> Text
     def answer_at(at: str) -> dict | None:
         while at not in answers:  # the batches are in the order in which the texts are needed
             batch = next(batches)
-            names = [json.dumps(f"{commit_sha}:{found.path}") for commit_sha in batch]
-            selections = [f"object(expression: {name}) {{ ... on Blob {{ text isTruncated }} }}" for name in names]
-            answers.update(zip(batch, _query(client, repo, selections, listed="file", missing_ok=True)))
+            answers.update(zip(batch, _read_at(client, repo, found.path, batch)))
         return answers[at]
 
-    def text_at(at: str) -> str | None:
-        """None if the text did not come whole."""
-        answer = answer_at(at)
-        if not answer:  # null where the path did not exist, and an empty object where it was a folder
-            return ""
-        whole = answer["isTruncated"] is False and answer["text"] is not None
-        return _compared_text(found, answer["text"]) if whole else None
-
     for looked_at, commit in enumerate(commits, 1):
-        text = text_at(commit["sha"])
+        text = _earlier_text(found, answer_at(commit["sha"]))
         if text is None:  # an older commit may not be the last change
             return unknown
         parents = [parent["sha"] for parent in commit["parents"]]
-        before = [text_at(parent) for parent in parents] or [""]
+        before = [_earlier_text(found, answer_at(parent)) for parent in parents] or [""]
         if text in before:
             continue
         if None in before or found.text is None or text != _compared_text(found, found.text):
@@ -435,3 +441,38 @@ def threat_model_changes(
                 change = replace(change, looked_at=None)
         changes.append(change)
     return tuple(changes)
+
+
+def _left_text_as_it_was(client: Any, repo: str, found: FoundFile, merge: dict | None) -> bool:
+    """Whether the main branch had the text before this merge, or GitHub does not show it."""
+    if merge is None:
+        return True
+    if merge["parents"]["totalCount"] < 2:  # a squash or rebase put the found commit itself on the branch
+        return False
+    before = merge["parents"]["nodes"][0]["oid"]
+    text = _earlier_text(found, _read_at(client, repo, found.path, [before])[0])
+    return text is None or found.text is None or text == _compared_text(found, found.text)
+
+
+def without_idle_pulls(
+    client: Any, repo: str, files: FilesRead, changes: tuple[TextChange, ...], pull_for_commit: dict[str, int]
+) -> tuple[TextChange, ...]:
+    """The changes, unknown where the pull request of the commit did not bring the text.
+
+    It can hold a commit that the main branch had already, or undo its own change. Git leaves the merge
+    of such a pull request out of the commits of the file.
+    """
+    numbers = sorted({pull_for_commit[c.commit.sha] for c in changes if c.commit and c.commit.sha in pull_for_commit})
+    if not numbers:
+        return changes
+    fields = "mergeCommit { parents(first: 1) { totalCount nodes { oid } } }"
+    answers = _query(client, repo, [_on_pull(number, fields) for number in numbers])
+    merges = {number: answer["mergeCommit"] for number, answer in zip(numbers, answers)}
+    models = {file.path: file for file in files.found if file.is_read_threat_model}
+    checked = []
+    for change in changes:
+        number = None if change.commit is None else pull_for_commit.get(change.commit.sha)
+        if number is not None and _left_text_as_it_was(client, repo, models[change.path], merges[number]):
+            change = TextChange(change.path, None, None)
+        checked.append(change)
+    return tuple(checked)

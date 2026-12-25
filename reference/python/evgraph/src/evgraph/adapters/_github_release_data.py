@@ -589,7 +589,8 @@ def fetch_release(
 
 def _with_design_changes(client: Any, snapshot: ReleaseSnapshot) -> ReleaseSnapshot:
     """Adds the last change to each threat model, and the pull request it came through."""
-    from evgraph.adapters._github_files import threat_model_changes  # that module imports this one
+    # that module imports this one
+    from evgraph.adapters._github_files import threat_model_changes, without_idle_pulls
 
     repo, found = snapshot.repo, snapshot.range
     changes = threat_model_changes(client, repo, found.release.commit_sha, snapshot.files, found.same_content)
@@ -597,6 +598,10 @@ def _with_design_changes(client: Any, snapshot: ReleaseSnapshot) -> ReleaseSnaps
     known = {commit.sha for commit in found.commits}
     shas = dict.fromkeys(c.commit.sha for c in changes if c.commit is not None and c.commit.sha not in known)
     pull_for_commit = _pulls_for_commits(client, repo, list(shas), found.release.published_at)
+    all_pulls = {**snapshot.pull_for_commit, **pull_for_commit}
+    changes = without_idle_pulls(client, repo, snapshot.files, changes, all_pulls)
+    named = {change.commit.sha for change in changes if change.commit is not None}
+    pull_for_commit = {sha: number for sha, number in pull_for_commit.items() if sha in named}
     numbers = set(pull_for_commit.values()) - {pull.number for pull in snapshot.pulls}
     return replace(
         snapshot,

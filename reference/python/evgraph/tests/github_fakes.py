@@ -120,6 +120,11 @@ def pull_commit(name, *logins, parents=1) -> dict:
     return {"commit": {"oid": sha(name), "parents": {"totalCount": parents}, "author": users[0], "authors": page(users)}}
 
 
+def merge_commit(*parents) -> dict:
+    """The commit that a pull request was merged with. One made by a squash or rebase has one parent."""
+    return {"parents": {"totalCount": len(parents), "nodes": [{"oid": sha(parent)} for parent in parents[:1]]}}
+
+
 def pull(number, *, author="alice", kind="User", merged=MERGED, merged_by="alice", head=None, reviews=None, commits=None):
     head = head or f"head{number}"
     return {
@@ -131,6 +136,7 @@ def pull(number, *, author="alice", kind="User", merged=MERGED, merged_by="alice
         "headRefOid": sha(head),
         "reviews": reviews if isinstance(reviews, dict) else page(reviews or []),
         "commits": commits if isinstance(commits, dict) else page(commits or [pull_commit(head)]),
+        "mergeCommit": merge_commit("base"),
     }
 
 

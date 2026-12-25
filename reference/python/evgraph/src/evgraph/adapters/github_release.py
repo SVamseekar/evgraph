@@ -20,13 +20,14 @@ the release, or in the owner's .github repository. Its "as_of" is "release", or
 
 A threat model in the repository is linked by TEXT_LAST_CHANGED_IN to the commit that
 last changed its text, and that commit by MERGED_THROUGH to its pull request. The
-commit is named only if it made the text that the release has, and did not only move
-the file. If the release did not bring it, no INCLUDES edge leads to it, and the checks
-of a pull request read only for it are not recorded. If the previous release has the
-commit under another id, the search goes on from that one. "changes_looked_at" is 30 if
-none of the newest 30 commits of the file changed the text, and 0 for a threat model
-after the third, which is not looked at. With neither the edge nor this attribute,
-evgraph could not tell which commit it was.
+commit is named only if it made the text that the release has, did not only move the
+file, and did not come through a pull request that left the text as it was. If the
+release did not bring it, no INCLUDES edge leads to it, and the checks of a pull
+request read only for it are not recorded. If the previous release has the commit under
+another id, the search goes on from that one. "changes_looked_at" is 30 if none of the
+newest 30 commits of the file changed the text, and 0 for a threat model after the
+third, which is not looked at. With neither the edge nor this attribute, evgraph could
+not tell which commit it was.
 
 Usernames are recorded; email addresses never are. Code owners are counted, not named.
 The graph of a private repository contains private information.

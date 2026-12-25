@@ -18,6 +18,7 @@ from github_fakes import (
     add_release_files,
     blob_id,
     commit,
+    merge_commit,
     not_found,
     owner_repo,
     page,
@@ -711,6 +712,71 @@ def test_the_merge_of_a_pull_request_did_not_change_the_model():
     assert changed(*versions, parents=parents, more=more)[0] == commit_ids("feature")
 
 
+def merged_as(merge_commit, *versions, base=None, name="c2"):
+    """The graph for a threat model whose newest change came through #70, merged like this onto `base`."""
+
+    def more(routes):
+        add_pull(routes, 70, [name], reviews=[review(1)])
+        routes["pullRequest:70"]["mergeCommit"] = merge_commit
+        routes[f"object:{sha('main')}:SECURITY.md"] = base
+
+    return changed(*versions, more=more)[:2]
+
+
+def text(content):
+    return {"text": content, "isTruncated": False}
+
+
+ALTERED = [("c2", model("new")), ("c1", model("old"))]
+UNDONE = [("c2", model("new")), ("c1", model("tried")), ("direct", model("new")), ("c0", model("old"))]
+
+
+@pytest.mark.parametrize("versions, merge_commit, base", [
+    (UNDONE, merge_commit("main", "c2"), text(model("new"))),  # altered and undone in the pull request
+    (ALTERED, merge_commit("main", "c2"), text(model("new", "b"))),  # a commit that main had already
+    (ALTERED, merge_commit("main", "c2", "other"), text(model("new"))),
+    (ALTERED, merge_commit("main", "c2"), CUT),
+    (ALTERED, None, None),
+])
+def test_a_pull_request_that_left_the_model_as_it_was_is_not_named(versions, merge_commit, base):
+    """Git leaves such a merge out of the commits of the file."""
+    found, graph = merged_as(merge_commit, *versions, base=base)
+    assert (found, looked_at(graph)) == ([], None)
+    assert not {"PullRequest", "Review"} & {n.type for n in graph.nodes}
+
+
+@pytest.mark.parametrize("merge_commit, base", [
+    (merge_commit("main", "c2"), text(model("old"))),
+    (merge_commit("main", "c2"), None),  # the file was not there
+    (merge_commit("main"), text(model("new"))),  # squash or rebase: the commit itself is on the main branch
+])
+def test_a_pull_request_that_brought_the_text_is_named(merge_commit, base):
+    found, graph = merged_as(merge_commit, *ALTERED, base=base)
+    assert found == commit_ids("c2")
+    assert targets(graph, "MERGED_THROUGH") == ["pull_70"]
+
+
+def test_a_pull_request_of_the_release_that_left_the_model_as_it_was():
+    """The release still has it, but not as the last change to the threat model."""
+    versions = [("a", model("new")), ("c1", model("old"))]
+    found, graph = merged_as(merge_commit("main", "a"), *versions, base=text(model("new")), name="a")
+    assert (found, looked_at(graph)) == ([], None)
+    assert targets(graph, "MERGED_THROUGH") == ["pull_70"]
+
+
+def test_one_of_two_models_was_brought_by_the_pull_request():
+    def change(routes):
+        two_models(routes)
+        routes["pullRequest:70"]["mergeCommit"] = merge_commit("main", "c2")
+        routes[f"object:{sha('main')}:docs/a.md"] = text(model("new"))
+        routes[f"object:{sha('main')}:docs/b.md"] = text(model("old"))
+
+    graph, _ = scanned({"docs/a.md": model("new"), "docs/b.md": model("new")}, change=change)
+    linked = [(e.source_id, e.target_id) for e in graph.edges if e.type == "TEXT_LAST_CHANGED_IN"]
+    assert linked == [("file_threat-model_2", *commit_ids("c2"))]
+    assert targets(graph, "MERGED_THROUGH") == ["pull_70"]
+
+
 def test_a_merge_that_differs_from_every_parent():
     more = merge("merge", ("a1", model("one")), ("a2", model("two")))
     assert changed(("merge", model("both")), ("a1", model("one")), more=more)[0] == commit_ids("merge")
@@ -798,7 +864,7 @@ def test_two_models_changed_by_one_commit():
     assert changed_in(graph) == commit_ids("c2", "c2")
     assert targets(graph, "MERGED_THROUGH") == ["pull_70"]
     assert targets(graph, "REVIEWED_BY") == ["review_1"]
-    assert client.requests.count("pullRequest:70") == 1
+    assert client.requests.count("pullRequest:70") == 2  # once for its merge commit
 
 
 def test_a_fourth_threat_model_is_not_looked_at():
@@ -821,14 +887,14 @@ def test_a_commit_that_is_also_in_the_release(has_pull):
     found, graph, client = changed(("a", model("x")), brought="a" if has_pull else None)
     assert found == commit_ids("a") == targets(graph, "INCLUDES")
     assert targets(graph, "MERGED_THROUGH") == (["pull_70"] if has_pull else [])
-    assert client.requests.count("pullRequest:70") == has_pull
+    assert client.requests.count("pullRequest:70") == 2 * has_pull  # once for its merge commit
     assert client.requests.count(f"object:{sha('a')}") == 1
 
 
 def test_another_commit_of_a_pull_request_of_the_release():
     _, graph, client = changed(("c1", model("x")), more=lambda routes: add_pull(routes, 7, ["a", "c1"]))
     assert targets(graph, "MERGED_THROUGH") == ["pull_7", "pull_7"]
-    assert client.requests.count("pullRequest:7") == 1
+    assert client.requests.count("pullRequest:7") == 2  # once for its merge commit
 
 
 def with_earlier_copy(*versions, parents=None):

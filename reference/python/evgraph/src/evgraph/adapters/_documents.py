@@ -356,8 +356,8 @@ def _state(kind: str, section: Section) -> str:
     return "found" if section.has_text else "empty"
 
 
-def match_document(path: str, text: str, repo: str) -> list[Match]:
-    """What the file is, at most once per kind. A match by name goes before one by heading."""
+def _read(path: str, text: str) -> tuple[Section, dict[str, Section]]:
+    """The whole file, and kind -> the section whose heading names it."""
     folders, _, ending = _split(path)
     if ending == ".rst" or ending in _MARKDOWN_ENDINGS:
         whole, found = _parse(text, restructured=ending == ".rst")
@@ -367,7 +367,6 @@ def match_document(path: str, text: str, repo: str) -> list[Match]:
             lines = [line for line in lines if not re.match(r"=+ |//", line)]
         whole, found = Section("", "\n".join(lines)), []
 
-    by_name = _name_kinds(path)
     record = is_searched(path) and not _DECISION_FOLDERS.isdisjoint(folders)
     by_heading: dict[str, Section] = {}
 
@@ -383,7 +382,19 @@ def match_document(path: str, text: str, repo: str) -> list[Match]:
             keep(kind, section)
         if record and _DECISION_PATTERN.search(heading):
             keep(_DECISION, section)
+    return whole, by_heading
 
+
+def section_text(path: str, text: str, kind: str) -> str | None:
+    """The text below the heading that makes the file a document of this kind, or None without one."""
+    section = _read(path, text)[1].get(kind)
+    return None if section is None else section.text
+
+
+def match_document(path: str, text: str, repo: str) -> list[Match]:
+    """What the file is, at most once per kind. A match by name goes before one by heading."""
+    whole, by_heading = _read(path, text)
+    by_name = _name_kinds(path)
     matches = []
     for kind in (*DOCUMENTS, _DECISION):
         section = whole if kind in by_name else by_heading.get(kind)

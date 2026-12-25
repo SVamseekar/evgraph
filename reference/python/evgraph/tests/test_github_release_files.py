@@ -5,16 +5,22 @@ import pytest
 
 from evgraph.adapters._github_client import GitHubError
 from evgraph.adapters.github_release import GitHubReleaseAdapter, GitHubReleaseSource
+from evgraph.reporters.text_reporter import to_text
 from evgraph_core import AdapterError, graph_to_dict
 from github_fakes import (
     BY_INTEGRATION,
     FakeClient,
     add_files,
+    add_history,
+    add_pull,
     add_release_files,
     blob_id,
     commit,
+    not_found,
+    page,
     range_routes,
     refused,
+    review,
     sha,
     tree_entry,
 )
@@ -98,6 +104,7 @@ def test_file_nodes():
                 "as_of": "release",
                 "heading": "Threat model",
                 "hosts": ["example.org"],
+                "changes_looked_at": 0,
             },
         ),
         "file_threat-model_2": (
@@ -109,6 +116,7 @@ def test_file_nodes():
                 "as_of": "release",
                 "heading": "Threat model",
                 "hosts": ["example.org"],
+                "changes_looked_at": 0,
             },
         ),
         "file_version-file_1": (
@@ -499,3 +507,271 @@ def test_files_of_an_immutable_release_are_of_the_release(value, as_of):
 def test_a_release_without_an_id_stops_the_framework_report():
     with pytest.raises(AdapterError, match="unexpected answer"):
         scanned(change=lambda routes: routes["/repos/o/r/releases/latest"].pop("id"))
+
+
+def changed(*versions, brought=None, path="SECURITY.md", parents=None, more=None):
+    """The commits that the threat model at `path` was last changed in, the graph and the client."""
+
+    def change(routes):
+        add_history(routes, path, *versions, parents=parents)
+        if brought:
+            add_pull(routes, 70, [brought], reviews=[review(1)])
+        if more:
+            more(routes)
+
+    graph, client = scanned({path: versions[0][1]}, change=change)
+    return changed_in(graph), graph, client
+
+
+def targets(graph, edge_type):
+    return [e.target_id for e in graph.edges if e.type == edge_type]
+
+
+def changed_in(graph):
+    return targets(graph, "TEXT_LAST_CHANGED_IN")
+
+
+def commit_ids(*names):
+    return [f"commit_{sha(name)}" for name in names]
+
+
+def looked_at(graph):
+    """What the first threat model says about how many of its changes were compared."""
+    return graph.node("file_threat-model_1").attributes.get("changes_looked_at")
+
+
+def model(text, team="a"):
+    return f"# Threat model\n{text}\n# Team\n{team}\n"
+
+
+CUT = {"text": model("x"), "isTruncated": True}
+BINARY = {"text": None, "isTruncated": False}
+
+
+def test_an_edit_of_another_section_is_not_a_change():
+    found, graph, _ = changed(("c3", model("new", "b")), ("c2", model("new")), ("c1", model("old")), brought="c2")
+    assert found == commit_ids("c2")
+    assert graph.node("pull_70").attributes["number"] == 70
+    assert commit_ids("c2")[0] not in targets(graph, "INCLUDES")
+    assert looked_at(graph) is None
+    linked = {(e.source_id, e.type, e.target_id) for e in graph.edges if "70" in e.source_id + e.target_id[:7]}
+    assert linked == {(*commit_ids("c2"), "MERGED_THROUGH", "pull_70"), ("pull_70", "REVIEWED_BY", "review_1")}
+
+
+def test_the_commit_that_added_the_file():
+    assert changed(("c1", model("x")), brought="c1")[0] == commit_ids("c1")
+
+
+def test_the_commit_that_renamed_the_file():
+    versions = [("c2", model("x", "b")), ("c1", model("x"))]
+    assert changed(*versions, parents={"c1": ("c0", None)})[0] == commit_ids("c1")
+
+
+def test_a_path_that_was_a_folder_before():
+    """GitHub answers with an empty object for something that is no file."""
+    assert changed(("c1", model("x")), parents={"c1": ("c0", {})})[0] == commit_ids("c1")
+
+
+def test_the_commit_that_added_the_section():
+    assert changed(("c3", model("x", "b")), ("c2", model("x")), ("c1", "# Team\na\n"))[0] == commit_ids("c2")
+
+
+def test_no_change_among_the_last_30():
+    versions = [(f"c{n}", model("x", str(n))) for n in range(30)]
+    found, graph, _ = changed(*versions, parents={"c29": ("c30", model("x"))})
+    assert found == []
+    assert looked_at(graph) == 30
+
+
+def test_the_30th_change_is_looked_at():
+    versions = [(f"c{n}", model("x", str(n))) for n in range(30)]
+    assert changed(*versions, parents={"c29": ("c30", model("old"))})[0] == commit_ids("c29")
+
+
+def test_fewer_changes_and_none_in_the_section():
+    found, graph, _ = changed(("c2", model("x", "b")), ("c1", model("x")), parents={"c1": ("c0", model("x", "z"))})
+    assert (found, looked_at(graph)) == ([], 2)
+
+
+def test_each_commit_is_compared_with_its_first_parent():
+    """c3 and c2 are on parallel branches: by date they are neighbours, but c3 changed another section only."""
+    parents = {"c3": ("base", model("new", "a")), "c2": ("other", model("older"))}
+    versions = [("c3", model("new", "b")), ("c2", model("branch")), ("c1", model("old"))]
+    assert changed(*versions, parents=parents)[0] == commit_ids("c2")
+
+
+@pytest.mark.parametrize("answer", [CUT, BINARY])
+def test_a_text_that_did_not_come_whole_makes_the_change_unknown(answer):
+    found, graph, _ = changed(("c3", model("x", "b")), ("c2", model("x")), ("c1", answer), ("c0", model("old")))
+    assert (found, looked_at(graph)) == ([], 1)
+    assert "MERGED_THROUGH" not in {e.type for e in graph.edges}
+
+
+@pytest.mark.parametrize("newer, older", [
+    ("# Threat model\r\na  \r\n\r\n# Team\r\n", "# Threat model\na\n# Team\n"),
+    ("# Team\n## Threat model\na\n", "# Threat model\na\n"),  # another level
+    ("# Threat model (new)\na\n", "# Threat model\na\n"),
+    ("# Threat model\na\n", "# Threat model\n# Threat model\na\n"),  # the first section with text counts
+])
+def test_what_is_no_change_of_a_section(newer, older):
+    assert changed(("c2", newer), ("c1", older))[0] == commit_ids("c1")
+
+
+def test_a_section_that_moved_below_another_heading_level_and_changed():
+    versions = [("c3", "# Team\n## Threat model\nb\n"), ("c2", "# Threat model\nb\n"), ("c1", "# Threat model\na\n")]
+    assert changed(*versions)[0] == commit_ids("c2")
+
+
+def test_a_file_known_by_its_name_is_compared_whole():
+    path = "docs/threat-model.md"
+    assert changed(("c2", model("x", "b")), ("c1", model("x")), path=path)[0] == commit_ids("c2")
+    assert changed(("c2", "x \r\ny\r\n\r\n"), ("c1", "x\ny"), path=path)[0] == commit_ids("c1")
+
+
+def two_models(routes):
+    for path in ("docs/a.md", "docs/b.md"):
+        add_history(routes, path, ("c2", model("new")), ("c1", model("old")))
+    add_pull(routes, 70, ["c2"], reviews=[review(1)])
+
+
+def test_two_models_changed_by_one_commit():
+    graph, client = scanned({"docs/a.md": model("new"), "docs/b.md": model("new")}, change=two_models)
+    assert changed_in(graph) == commit_ids("c2", "c2")
+    assert targets(graph, "MERGED_THROUGH") == ["pull_70"]
+    assert targets(graph, "REVIEWED_BY") == ["review_1"]
+    assert client.requests.count("pullRequest:70") == 1
+
+
+def test_a_fourth_threat_model_is_not_looked_at():
+    paths = [f"docs/{name}.md" for name in "abcd"]
+
+    def change(routes):
+        for path in paths[:3]:
+            add_history(routes, path, ("c1", model("x")))
+
+    graph, client = scanned(dict.fromkeys(paths, model("x")), change=change)
+    assert changed_in(graph) == commit_ids("c1", "c1", "c1")
+    looked = [n.attributes.get("changes_looked_at") for n in file_nodes(graph)]
+    assert looked == [None, None, None, 0]
+    assert "/repos/o/r/commits?path=docs/d.md" not in client.requests
+
+
+@pytest.mark.parametrize("has_pull", [True, False])
+def test_a_commit_that_is_also_in_the_release(has_pull):
+    """Its pull request was read with the release, and so was that it has none."""
+    found, graph, client = changed(("a", model("x")), brought="a" if has_pull else None)
+    assert found == commit_ids("a") == targets(graph, "INCLUDES")
+    assert targets(graph, "MERGED_THROUGH") == (["pull_70"] if has_pull else [])
+    assert client.requests.count("pullRequest:70") == has_pull
+    assert client.requests.count(f"object:{sha('a')}") == 1
+
+
+def test_another_commit_of_a_pull_request_of_the_release():
+    _, graph, client = changed(("c1", model("x")), more=lambda routes: add_pull(routes, 7, ["a", "c1"]))
+    assert targets(graph, "MERGED_THROUGH") == ["pull_7", "pull_7"]
+    assert client.requests.count("pullRequest:7") == 1
+
+
+def test_a_commit_that_the_previous_release_has_under_another_id():
+    """The pull request belongs to the earlier commit, so the release does not count it as its own."""
+    routes = range_routes([commit("a", "same", "t")], [commit("b", "same", "t")], status="diverged")
+    add_files(routes, {"SECURITY.md": model("x")})
+    add_history(routes, "SECURITY.md", ("a", model("x")))
+    routes["/repos/o/r/commits?path=SECURITY.md"][0].update(commit("a", "same", "t"))
+    add_pull(routes, 70, ["b"], reviews=[review(1)])
+    graph = GitHubReleaseAdapter().scan(FakeClient(routes), GitHubReleaseSource("o/r", extended=True))
+    assert changed_in(graph) == commit_ids("b")
+    assert [(e.source_id, e.target_id) for e in graph.edges if e.type == "MERGED_THROUGH"] == [
+        (*commit_ids("b"), "pull_70")]
+
+
+def test_a_pull_request_read_for_a_threat_model_is_no_change_of_the_release():
+    _, graph, client = changed(("c1", model("x")), brought="c1")
+    assert "Changes: 1\n" in to_text(graph, [])  # the commit "a"
+    assert "CHECKED_BY" not in {e.type for e in graph.edges}
+    assert not any(route.startswith(f"/repos/o/r/commits/{sha('head70')}") for route in client.requests)
+
+
+def test_a_pull_request_merged_after_the_release_does_not_count():
+    late = "2026-02-01T00:00:00Z"
+    found, graph, _ = changed(("c1", model("x")), more=lambda routes: add_pull(routes, 70, ["c1"], merged=late))
+    assert found == commit_ids("c1")
+    assert targets(graph, "MERGED_THROUGH") == []
+
+
+def test_a_large_pull_request_of_a_threat_model_that_cannot_be_read_completely():
+    def more(routes):
+        add_pull(routes, 70, ["c1"], commits=page([], total=300))
+        routes[f"/repos/o/r/compare/{sha('base')}...{sha('head70')}"] = {"commits": []}
+
+    with pytest.raises(AdapterError, match="#70 has 300 commits.*--framework none") as error:
+        changed(("c1", model("x")), more=more)
+    assert "--since" not in str(error.value)
+
+
+def test_no_history_is_read_without_a_threat_model():
+    _, client = scanned({"SECURITY.md": "Mail us.", "docs/threat-model.md": "", "lib/threat-model.md": "x"})
+    assert not any(route.startswith("/repos/o/r/commits?") for route in client.requests)
+
+
+def test_history_is_asked_for_by_path_with_parameters():
+    asked = []
+
+    class Client(FakeClient):
+        def get(self, path, params=None):
+            asked.append((path, params))
+            return super().get(path, params)
+
+    path = 'docs/a "&sha=x#b.md'
+
+    def change(routes):
+        add_history(routes, path, ("c1", model("x")))
+
+    graph, _ = scanned({path: model("x")}, change=change, client=Client)
+    assert changed_in(graph) == commit_ids("c1")
+    assert ("/repos/o/r/commits", {"path": path, "sha": sha("new"), "per_page": 30}) in asked
+
+
+def test_earlier_texts_are_read_in_small_queries():
+    sizes = []
+
+    class Client(FakeClient):
+        def graphql(self, query, variables):
+            sizes.append(query.count("object(expression:"))
+            return super().graphql(query, variables)
+
+    def read(size):
+        sizes.clear()
+        versions = [(f"c{n}", model("x" * size, str(n))) for n in range(30)]
+        # No parent is in the list, so that there are 60 texts.
+        parents = {name: (f"p{n}", text) for n, (name, text) in enumerate(versions)}
+        scanned(
+            {"SECURITY.md": versions[0][1]},
+            change=lambda routes: add_history(routes, "SECURITY.md", *versions, parents=parents),
+            client=Client,
+        )
+        return [size for size in sizes if size]
+
+    assert read(1) == [50, 10]
+    assert read(300_000) == [3] * 20
+
+
+@pytest.mark.parametrize("route", ["/repos/o/r/commits?path=SECURITY.md", f"object:{sha('c1')}:SECURITY.md"])
+def test_a_refused_read_of_the_history_stops_the_report(route, monkeypatch):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    with pytest.raises(AdapterError, match="contents: read"):
+        changed(("c1", model("x")), more=lambda routes: routes.update({route: refused(BY_INTEGRATION)}))
+
+
+def test_a_missing_history_stops_the_report():
+    with pytest.raises(AdapterError):
+        changed(("c1", model("x")), more=lambda r: r.update({"/repos/o/r/commits?path=SECURITY.md": not_found()}))
+
+
+def test_no_email_address_from_the_commit_that_changed_a_threat_model():
+    def more(routes):
+        routes["/repos/o/r/commits?path=SECURITY.md"][0]["commit"]["message"] = "Model by jo@example.org"
+
+    _, graph, _ = changed(("c1", model("x")), more=more)
+    assert graph.node(*commit_ids("c1")).attributes["subject"] == "Model by [email removed]"
+    assert "jo@" not in json.dumps(graph_to_dict(graph))

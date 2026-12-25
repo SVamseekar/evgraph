@@ -112,7 +112,9 @@ def _count_changes(graph: EvidenceGraph) -> int:
     """Pull requests, plus included commits that came through none and are new to this release."""
     included = {e.target_id for e in graph.edges if e.type == "INCLUDES"}
     explained = {e.source_id for e in graph.edges if e.type in ("MERGED_THROUGH", "SAME_CONTENT_AS")}
-    return sum(n.type == "PullRequest" for n in graph.nodes) + len(included - explained)
+    # A graph can hold other pull requests, such as the one that last changed a threat model.
+    pulls = {e.target_id for e in graph.edges if e.type == "MERGED_THROUGH" and e.source_id in included}
+    return len(pulls) + len(included - explained)
 
 
 def _repeats_another_line(finding: Finding, about: EvidenceNode, has_changes: bool) -> bool:

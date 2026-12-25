@@ -6,6 +6,7 @@ so that nothing is called absent because evgraph did not open it.
 
 from __future__ import annotations
 
+import json
 import posixpath
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
@@ -18,10 +19,18 @@ from evgraph.adapters._documents import (
     match_document,
     match_elsewhere,
     match_unread,
+    section_text,
     wants_text,
 )
 from evgraph.adapters._github_client import GitHubError
-from evgraph.adapters._github_release_data import PARALLEL_REQUESTS, ReleaseInfo, _query, read_optional
+from evgraph.adapters._github_release_data import (
+    PARALLEL_REQUESTS,
+    CommitInfo,
+    ReleaseInfo,
+    _commit_info,
+    _query,
+    read_optional,
+)
 from evgraph.adapters._project_files import (
     BUILD_FILES,
     C_ENDINGS,
@@ -38,6 +47,8 @@ MAX_DOCUMENTS = 2000
 MAX_TEXT_BYTES = 512_000  # GitHub cuts a longer text
 TEXTS_PER_QUERY = 50
 BYTES_PER_QUERY = 1_000_000
+MAX_THREAT_MODELS = 3  # whose last change is looked for
+MAX_CHANGES = 30  # of one file
 
 # Only in these is a heading looked for. Other files are known by their name alone.
 _HEADING_ENDINGS = (".md", ".markdown", ".rst")
@@ -57,6 +68,21 @@ class FoundFile:
     details: tuple[str, ...] = ()
     hosts: tuple[str, ...] = ()
     blob: str | None = None
+    size: int | None = None  # in bytes, of a document
+
+    @property
+    def is_read_threat_model(self) -> bool:
+        """Whether it is a threat model with text, in the repository of the release."""
+        return (self.kind, self.state, self.source) == ("threat-model", "found", "repository")
+
+
+@dataclass(frozen=True)
+class TextChange:
+    """The last change to the text of a document, which can be one section of a file."""
+
+    path: str
+    commit: CommitInfo | None  # None if it was not found
+    looked_at: int  # how many commits were compared with their first parent
 
 
 @dataclass(frozen=True)
@@ -155,8 +181,17 @@ def _behind_links(
     return documents, places
 
 
-def _document(match: Match, source: str, blob: str) -> FoundFile:
-    return FoundFile(match.kind, match.path, match.state, source, match.heading, hosts=match.hosts, blob=blob)
+def _document(match: Match, source: str, entry: dict) -> FoundFile:
+    return FoundFile(
+        match.kind,
+        match.path,
+        match.state,
+        source,
+        match.heading,
+        hosts=match.hosts,
+        blob=entry["sha"],
+        size=entry.get("size"),
+    )
 
 
 def _documents(entry: dict, text: str | None, repo: str) -> list[FoundFile]:
@@ -167,7 +202,7 @@ def _documents(entry: dict, text: str | None, repo: str) -> list[FoundFile]:
         matches = match_unread(path)
     else:
         matches = match_document(path, text, repo)
-    return [_document(match, "repository", entry["sha"]) for match in matches]
+    return [_document(match, "repository", entry) for match in matches]
 
 
 def _project_kind(path: str, owner_file: str | None) -> str | None:
@@ -239,7 +274,7 @@ def _read_owner_policy(client: Any, repo: str) -> tuple[str, FoundFile | None]:
     path = entry["path"]
     text = None if _is_link(entry) else _read_texts(client, repo, [entry]).get(path)
     matches = match_unread(path) if text is None else match_document(path, text, repo)
-    return "looked", next(_document(match, "owner", entry["sha"]) for match in matches if match.kind == _POLICY)
+    return "looked", next(_document(match, "owner", entry) for match in matches if match.kind == _POLICY)
 
 
 def _owner_policy(client: Any, owner: str) -> tuple[str, FoundFile | None]:
@@ -308,3 +343,59 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
         release_file_count=release_file_count,
         owner_policy=owner_policy,
     )
+
+
+def _compared_text(found: FoundFile, text: str) -> str | None:
+    """The part of an earlier text of the file that holds the document. None if it held none.
+
+    Line endings and spaces at the end of a line or of the text make no difference.
+    """
+    if found.heading is not None:
+        text = section_text(found.path, text, found.kind)
+        if text is None:
+            return None
+    return "\n".join(line.rstrip() for line in text.removeprefix("\ufeff").splitlines()).rstrip()
+
+
+def last_text_change(client: Any, repo: str, sha: str, found: FoundFile) -> TextChange:
+    """The newest commit up to `sha` that changed the text of a document.
+
+    Each commit is compared with its first parent. The next older commit in GitHub's list, which is
+    sorted by date, can belong to another branch.
+    """
+    params = {"path": found.path, "sha": sha, "per_page": MAX_CHANGES}
+    commits = client.get(f"/repos/{repo}/commits", params)
+    first_parents = [next((parent["sha"] for parent in commit["parents"]), None) for commit in commits]
+    wanted = [at for pair in zip((commit["sha"] for commit in commits), first_parents) for at in pair if at]
+    # Earlier texts have about the size of the one at the release.
+    batches = iter(_text_batches(dict.fromkeys(wanted, found.size or 0)))
+    answers: dict[str, dict | None] = {}
+
+    def answer_at(at: str) -> dict | None:
+        while at not in answers:  # the batches are in the order in which the texts are needed
+            batch = next(batches)
+            names = [json.dumps(f"{commit_sha}:{found.path}") for commit_sha in batch]
+            selections = [f"object(expression: {name}) {{ ... on Blob {{ text isTruncated }} }}" for name in names]
+            answers.update(zip(batch, _query(client, repo, selections, listed="file", missing_ok=True)))
+        return answers[at]
+
+    for looked_at, (commit, parent) in enumerate(zip(commits, first_parents)):
+        texts: list[str | None] = []
+        for at in (commit["sha"], parent):
+            # GitHub answers null where the path did not exist, and an empty object where it was a folder.
+            answer = None if at is None else answer_at(at)
+            if not answer:
+                texts.append(None)
+            elif answer["isTruncated"] is False and answer["text"] is not None:
+                texts.append(_compared_text(found, answer["text"]))
+            else:  # an older commit may not be the last change
+                return TextChange(found.path, None, looked_at)
+        if texts[0] != texts[1]:
+            return TextChange(found.path, _commit_info(commit), looked_at + 1)
+    return TextChange(found.path, None, len(commits))
+
+
+def threat_model_changes(client: Any, repo: str, sha: str, files: FilesRead) -> tuple[TextChange, ...]:
+    """The last change to each of the first threat models in the repository."""
+    models = [file for file in files.found if file.is_read_threat_model]
+    return tuple(last_text_change(client, repo, sha, model) for model in models[:MAX_THREAT_MODELS])

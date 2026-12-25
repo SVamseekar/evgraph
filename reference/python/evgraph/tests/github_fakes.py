@@ -21,7 +21,8 @@ class FakeClient:
 
     REST routes are keyed by path. GraphQL routes are keyed by "object:<sha>" or "pullRequest:<number>",
     with ":after:<cursor>" added for a later page. An object asked for by expression, such as
-    "<sha>:docs/a.md", is keyed by "object:<expression>".
+    "<sha>:docs/a.md", is keyed by "object:<expression>". The commits of one path have the key
+    "/repos/o/r/commits?path=<path>".
     """
 
     def __init__(self, routes: dict) -> None:
@@ -38,7 +39,8 @@ class FakeClient:
         return answer
 
     def get(self, path, params=None):
-        return self._answer(path)
+        of_path = (params or {}).get("path")
+        return self._answer(path if of_path is None else f"{path}?path={of_path}")
 
     def get_all(self, path, params=None, key=None):
         answer = self._answer(path)
@@ -174,7 +176,7 @@ def tree_entry(path, *, size=10, mode="100644", kind="blob", blob=None) -> dict:
 def add_files(routes, files: dict[str, str], *, links: dict[str, str] | None = None, truncated=False, extra=()) -> None:
     """The files at the release tag, path -> text, and symbolic links, path -> target.
 
-    `extra` takes entries of the listing as GitHub sends them.
+    `extra` takes entries of the listing as GitHub sends them. No file has a commit yet; see add_history.
     """
     links = links or {}
     folders = {path[:at] for path in (*files, *links) for at, char in enumerate(path) if char == "/"}
@@ -186,6 +188,25 @@ def add_files(routes, files: dict[str, str], *, links: dict[str, str] | None = N
     routes[f"/repos/o/r/git/trees/{sha('new')}"] = {"tree": [*tree, *extra], "truncated": truncated}
     for path, text in (files | links).items():
         routes[f"object:{blob_id(path)}"] = {"text": text, "isTruncated": False}
+        routes[f"/repos/o/r/commits?path={path}"] = []
+
+
+def add_history(routes, path, *versions, parents=None) -> None:
+    """The commits that changed a file, as (name, text), newest first.
+
+    The first parent of each is the next older one, unless `parents` holds another as name -> (name, text).
+    A text of None means that the file was not there. A dict is the answer as GitHub sends it.
+    """
+    following = [*versions[1:], None]
+    listed = []
+    for (name, text), older in zip(versions, following):
+        parent = (parents or {}).get(name, older)
+        listed.append({**commit(name), "parents": [] if parent is None else [{"sha": sha(parent[0])}]})
+        for at, content in ((name, text), *([] if parent is None else [parent])):
+            answer = {"text": content, "isTruncated": False} if isinstance(content, str) else content
+            routes[f"object:{sha(at)}:{path}"] = answer
+        routes.setdefault(f"object:{sha(name)}", {"associatedPullRequests": page([])})
+    routes[f"/repos/o/r/commits?path={path}"] = listed
 
 
 def add_release_files(routes, *names, size=10) -> None:

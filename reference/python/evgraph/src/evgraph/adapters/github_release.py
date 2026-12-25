@@ -18,6 +18,14 @@ kind of document or file that was recognized: in the repository at the release, 
 the release, or in the owner's .github repository. Its "as_of" is "release", or
 "scan" for what may have changed since the release.
 
+A threat model in the repository is linked by TEXT_LAST_CHANGED_IN to the commit that
+last changed its text, and that commit by MERGED_THROUGH to its pull request. If the
+release did not bring that commit, no INCLUDES edge leads to it, and the checks of a
+pull request read only for it are not recorded. If the previous release has the commit
+under another id, that one is linked. If no such commit was found, "changes_looked_at"
+says how many commits of the file were compared; it is 0 for a threat model after the
+third.
+
 Usernames are recorded; email addresses never are. Code owners are counted, not
 named. The graph of a private
 repository contains private information.
@@ -187,7 +195,8 @@ class _Builder:
         if found.previous is not None:
             self._edge(target, "PRECEDED_BY", self._release(found.previous, is_target=False))
 
-        pull_ids = {pull.number: f"pull_{pull.number}" for pull in self.snapshot.pulls}
+        pulls = (*self.snapshot.pulls, *self.snapshot.design_pulls)
+        pull_ids = {pull.number: f"pull_{pull.number}" for pull in pulls}
         for commit in found.commits:
             node = self._commit(commit.sha, commit.subject)
             self._edge(target, "INCLUDES", node)
@@ -196,7 +205,13 @@ class _Builder:
             elif commit.sha in self.snapshot.pull_for_commit:
                 self._edge(node, "MERGED_THROUGH", pull_ids[self.snapshot.pull_for_commit[commit.sha]])
 
-        for pull in self.snapshot.pulls:
+        for change in self.snapshot.design_changes:
+            if change.commit is not None:
+                self._commit(change.commit.sha, change.commit.subject)
+        for sha, number in self.snapshot.design_pull_for_commit.items():
+            self._edge(f"commit_{sha}", "MERGED_THROUGH", pull_ids[number])
+
+        for pull in pulls:
             node = self._node(
                 pull_ids[pull.number],
                 "PullRequest",
@@ -321,6 +336,7 @@ class _Builder:
             page = f"https://github.com/{shown}"
             looked_at("owner-security-policy", page, {"result": files.owner_policy, "as_of": "scan"}, owner_repo)
 
+        changes = {change.path: change for change in self.snapshot.design_changes}
         numbers: Counter[str] = Counter()
         for file in files.found:
             numbers[file.kind] += 1
@@ -330,8 +346,16 @@ class _Builder:
                 "owner": (owner_repo, _file_page(file.path, "HEAD"), "scan"),
             }[file.source]
             attributes = _file_attributes(file, as_of)
+            changed_in = None
+            if file.is_read_threat_model:
+                change = changes.get(file.path)
+                changed_in = None if change is None else change.commit
+                if changed_in is None:
+                    attributes["changes_looked_at"] = 0 if change is None else change.looked_at
             node = self._node(f"file_{file.kind}_{numbers[file.kind]}", "File", page, attributes, repo)
             self._edge(release_id, "HAS_FILE", node)
+            if changed_in is not None:
+                self._edge(node, "TEXT_LAST_CHANGED_IN", f"commit_{changed_in.sha}")
 
     def _checks(self, owner_id: str, checks: tuple[CheckInfo, ...], sha: str) -> None:
         for check in checks:

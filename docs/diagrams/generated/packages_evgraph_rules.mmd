@@ -15,6 +15,12 @@ classDiagram
   }
   class release_code_analysis {
   }
+  class release_design {
+  }
+  class release_documents {
+  }
+  class release_files {
+  }
   class release_history {
   }
   class release_reviews {
@@ -25,10 +31,18 @@ classDiagram
   evgraph_rules --> release_changes
   evgraph_rules --> release_checks
   evgraph_rules --> release_code_analysis
+  evgraph_rules --> release_design
+  evgraph_rules --> release_documents
+  evgraph_rules --> release_files
   evgraph_rules --> release_history
   evgraph_rules --> release_reviews
   release_changes --> _release_graph
   release_checks --> _release_graph
   release_code_analysis --> _release_graph
+  release_design --> _release_graph
+  release_design --> release_documents
+  release_design --> release_reviews
+  release_documents --> _release_graph
+  release_files --> _release_graph
   release_history --> _release_graph
   release_reviews --> _release_graph

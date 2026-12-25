@@ -203,6 +203,12 @@ classDiagram
   }
   class release_code_analysis {
   }
+  class release_design {
+  }
+  class release_documents {
+  }
+  class release_files {
+  }
   class release_history {
   }
   class release_reviews {
@@ -213,11 +219,19 @@ classDiagram
   evgraph_rules --> release_changes
   evgraph_rules --> release_checks
   evgraph_rules --> release_code_analysis
+  evgraph_rules --> release_design
+  evgraph_rules --> release_documents
+  evgraph_rules --> release_files
   evgraph_rules --> release_history
   evgraph_rules --> release_reviews
   release_changes --> _release_graph
   release_checks --> _release_graph
   release_code_analysis --> _release_graph
+  release_design --> _release_graph
+  release_design --> release_documents
+  release_design --> release_reviews
+  release_documents --> _release_graph
+  release_files --> _release_graph
   release_history --> _release_graph
   release_reviews --> _release_graph
 ```
@@ -260,6 +274,13 @@ classDiagram
     reasoning_class : CONSISTENCY
     evaluate(graph: EvidenceGraph) list[Finding]
   }
+  class ChecksumFileOnReleaseRule {
+    id : str
+    kind : str
+    name : str
+    one : str
+    several : str
+  }
   class CodeAnalysisRanOnReleaseRule {
     evidence_strength : RECORDED_BY_PLATFORM
     id : str
@@ -267,11 +288,62 @@ classDiagram
     reasoning_class : CONSISTENCY
     evaluate(graph: EvidenceGraph) list[Finding]
   }
+  class CodeOwnersFileFoundRule {
+    absent : str
+    id : str
+    kind : str
+    label : str
+    name : str
+  }
+  class CodeReviewRuleFoundRule {
+    id : str
+    kind : str
+    label : str
+    name : str
+  }
+  class CompilerSafetyOptionFoundRule {
+    absent : str
+    id : str
+    kind : str
+    label : str
+    name : str
+    reasoning_class : HEURISTIC
+  }
   class DatasetManifestCompleteRule {
     id : str
     name : str
     reasoning_class : STRUCTURAL
     evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class DesignDocumentChangeReviewedRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    name : str
+    reasoning_class : HEURISTIC
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class DocumentRule {
+    evidence_strength : FOUND_ONLY
+    id : str
+    kind : str
+    label : str
+    name : str
+    reasoning_class : HEURISTIC
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class ExactBuildToolVersionFoundRule {
+    absent : str
+    id : str
+    kind : str
+    label : str
+    name : str
+  }
+  class LockfileFoundRule {
+    absent : str
+    id : str
+    kind : str
+    label : str
+    name : str
   }
   class ModelVersionHasTrainingProvenanceRule {
     id : str
@@ -293,7 +365,10 @@ classDiagram
     counting_approvals(pull: EvidenceNode) list[EvidenceNode]
     decisions(pull: EvidenceNode) list[EvidenceNode]
     direct_commits() list[EvidenceNode]
+    file_name(file: EvidenceNode) str
+    files(kind: str) list[EvidenceNode]
     has_changes() bool
+    is_held_elsewhere(file: EvidenceNode) bool
     linked(node_id: str, edge_type: str) list[EvidenceNode]
     lookup(place: str) EvidenceNode | None
     previous() EvidenceNode | None
@@ -309,6 +384,120 @@ classDiagram
     reasoning_class : CONSISTENCY
     evaluate(graph: EvidenceGraph) list[Finding]
   }
+  class SbomFileOnReleaseRule {
+    id : str
+    kind : str
+    name : str
+    one : str
+    several : str
+  }
+  class SecureCodingStandardFoundRule {
+    id : str
+    kind : str
+    label : str
+    name : str
+  }
+  class SecureSettingsFoundRule {
+    id : str
+    kind : str
+    label : str
+    name : str
+  }
+  class SecurityCriteriaFoundRule {
+    id : str
+    kind : str
+    label : str
+    name : str
+  }
+  class SecurityDecisionRecordFoundRule {
+    id : str
+    kind : str
+    label : str
+    name : str
+  }
+  class SecurityPolicyFoundRule {
+    id : str
+    kind : str
+    label : str
+    name : str
+  }
+  class SecurityRequirementsFoundRule {
+    id : str
+    kind : str
+    label : str
+    name : str
+  }
+  class SecurityTestPlanFoundRule {
+    id : str
+    kind : str
+    label : str
+    name : str
+  }
+  class SecurityToolListFoundRule {
+    id : str
+    kind : str
+    label : str
+    name : str
+  }
+  class SignatureFileOnReleaseRule {
+    id : str
+    kind : str
+    name : str
+    one : str
+    several : str
+  }
+  class StyleGuideFoundRule {
+    id : str
+    kind : str
+    label : str
+    name : str
+  }
+  class ThreatModelFoundRule {
+    id : str
+    kind : str
+    label : str
+    name : str
+  }
+  class _FileRule {
+    evidence_strength : FOUND_ONLY
+    id : str
+    kind : str
+    name : str
+    place : str
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class _ReleaseFileRule {
+    one : str
+    place : str
+    reasoning_class : HEURISTIC
+    several : str
+  }
+  class _RepositoryFileRule {
+    absent : str
+    label : str
+    place : str
+  }
+  CodeReviewRuleFoundRule --|> DocumentRule
+  SecureCodingStandardFoundRule --|> DocumentRule
+  SecureSettingsFoundRule --|> DocumentRule
+  SecurityCriteriaFoundRule --|> DocumentRule
+  SecurityDecisionRecordFoundRule --|> DocumentRule
+  SecurityPolicyFoundRule --|> DocumentRule
+  SecurityRequirementsFoundRule --|> DocumentRule
+  SecurityTestPlanFoundRule --|> DocumentRule
+  SecurityToolListFoundRule --|> DocumentRule
+  StyleGuideFoundRule --|> DocumentRule
+  ThreatModelFoundRule --|> DocumentRule
+  ChecksumFileOnReleaseRule --|> _ReleaseFileRule
+  CodeOwnersFileFoundRule --|> _RepositoryFileRule
+  CompilerSafetyOptionFoundRule --|> _RepositoryFileRule
+  ExactBuildToolVersionFoundRule --|> _RepositoryFileRule
+  LockfileFoundRule --|> _RepositoryFileRule
+  SbomFileOnReleaseRule --|> _ReleaseFileRule
+  SignatureFileOnReleaseRule --|> _ReleaseFileRule
+  _ReleaseFileRule --|> _FileRule
+  _RepositoryFileRule --|> _FileRule
 ```
 
 ## `evgraph`
@@ -323,9 +512,15 @@ classDiagram
   }
   class adapters {
   }
+  class _documents {
+  }
   class _github_client {
   }
+  class _github_files {
+  }
   class _github_release_data {
+  }
+  class _project_files {
   }
   class dataset_manifest {
   }
@@ -373,8 +568,14 @@ classDiagram
   evgraph --> packs
   evgraph --> report
   evgraph --> scan
+  _github_files --> _documents
+  _github_files --> _github_client
+  _github_files --> _github_release_data
+  _github_files --> _project_files
   _github_release_data --> _github_client
+  _github_release_data --> _github_files
   github_release --> _github_client
+  github_release --> _github_files
   github_release --> _github_release_data
   framework --> model
   gate --> report
@@ -447,6 +648,28 @@ classDiagram
   class DatasetManifestArtifact {
     manifest_path : Path
   }
+  class FilesRead {
+    complete : bool
+    found : tuple[FoundFile, ...]
+    has_c_files : bool
+    owner_policy : str | None
+    release_file_count : int
+    unread_documents : int
+    unread_places : tuple[str, ...]
+  }
+  class FoundFile {
+    blob : str | None
+    details : tuple[str, ...]
+    heading : str | None
+    hosts : tuple[str, ...]
+    is_read_threat_model : bool
+    kind : str
+    path : str
+    size : int | None
+    source : str
+    state : str
+    text : str | None
+  }
   class FrameworkResult {
     pack
     tasks : tuple[TaskResult, ...]
@@ -495,6 +718,13 @@ classDiagram
   class MLflowModelSource {
     registered_model_name : str
     version : str | int | None
+  }
+  class Match {
+    heading : str | None
+    hosts : tuple[str, ...]
+    kind : str
+    path : str
+    state : str
   }
   class ModelCardAdapter {
     assumptions : list
@@ -546,11 +776,17 @@ classDiagram
   }
   class ReleaseInfo {
     commit_sha : str
+    id : int | None
+    immutable : bool
     prerelease : bool
     published_at : datetime | None
     tag : str
   }
   class ReleaseSnapshot {
+    design_changes : tuple[TextChange, ...]
+    design_pull_for_commit : dict[str, int]
+    design_pulls : tuple[PullInfo, ...]
+    files : FilesRead | None
     pull_for_commit : dict[str, int]
     pulls : tuple[PullInfo, ...]
     range
@@ -604,6 +840,11 @@ classDiagram
     strength : EvidenceStrength
     unknown : tuple[Finding, ...]
   }
+  class Section {
+    has_text : bool
+    heading : str
+    text : str
+  }
   class Task {
     changed_on : date | None
     does_not_show : str | None
@@ -624,6 +865,11 @@ classDiagram
     strength : EvidenceStrength | None
     task
   }
+  class TextChange {
+    commit : CommitInfo | None
+    looked_at : int | None
+    path : str
+  }
   class _Builder {
     edges : list[EvidenceEdge]
     extended : bool
@@ -632,9 +878,10 @@ classDiagram
     snapshot
     build() EvidenceGraph
   }
-  class _Changes {
+  class _Cited {
     among(findings: Iterable[Finding]) list[str]
     is_about_one(finding: Finding) bool
+    statement(finding: Finding) str
   }
   class _NoRedirect {
     redirect_request() None

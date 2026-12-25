@@ -31,6 +31,28 @@ classDiagram
   class DatasetManifestArtifact {
     manifest_path : Path
   }
+  class FilesRead {
+    complete : bool
+    found : tuple[FoundFile, ...]
+    has_c_files : bool
+    owner_policy : str | None
+    release_file_count : int
+    unread_documents : int
+    unread_places : tuple[str, ...]
+  }
+  class FoundFile {
+    blob : str | None
+    details : tuple[str, ...]
+    heading : str | None
+    hosts : tuple[str, ...]
+    is_read_threat_model : bool
+    kind : str
+    path : str
+    size : int | None
+    source : str
+    state : str
+    text : str | None
+  }
   class FrameworkResult {
     pack
     tasks : tuple[TaskResult, ...]
@@ -79,6 +101,13 @@ classDiagram
   class MLflowModelSource {
     registered_model_name : str
     version : str | int | None
+  }
+  class Match {
+    heading : str | None
+    hosts : tuple[str, ...]
+    kind : str
+    path : str
+    state : str
   }
   class ModelCardAdapter {
     assumptions : list
@@ -130,11 +159,17 @@ classDiagram
   }
   class ReleaseInfo {
     commit_sha : str
+    id : int | None
+    immutable : bool
     prerelease : bool
     published_at : datetime | None
     tag : str
   }
   class ReleaseSnapshot {
+    design_changes : tuple[TextChange, ...]
+    design_pull_for_commit : dict[str, int]
+    design_pulls : tuple[PullInfo, ...]
+    files : FilesRead | None
     pull_for_commit : dict[str, int]
     pulls : tuple[PullInfo, ...]
     range
@@ -188,6 +223,11 @@ classDiagram
     strength : EvidenceStrength
     unknown : tuple[Finding, ...]
   }
+  class Section {
+    has_text : bool
+    heading : str
+    text : str
+  }
   class Task {
     changed_on : date | None
     does_not_show : str | None
@@ -208,6 +248,11 @@ classDiagram
     strength : EvidenceStrength | None
     task
   }
+  class TextChange {
+    commit : CommitInfo | None
+    looked_at : int | None
+    path : str
+  }
   class _Builder {
     edges : list[EvidenceEdge]
     extended : bool
@@ -216,9 +261,10 @@ classDiagram
     snapshot
     build() EvidenceGraph
   }
-  class _Changes {
+  class _Cited {
     among(findings: Iterable[Finding]) list[str]
     is_about_one(finding: Finding) bool
+    statement(finding: Finding) str
   }
   class _NoRedirect {
     redirect_request() None

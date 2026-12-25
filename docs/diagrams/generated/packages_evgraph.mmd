@@ -5,9 +5,15 @@ classDiagram
   }
   class adapters {
   }
+  class _documents {
+  }
   class _github_client {
   }
+  class _github_files {
+  }
   class _github_release_data {
+  }
+  class _project_files {
   }
   class dataset_manifest {
   }
@@ -55,8 +61,14 @@ classDiagram
   evgraph --> packs
   evgraph --> report
   evgraph --> scan
+  _github_files --> _documents
+  _github_files --> _github_client
+  _github_files --> _github_release_data
+  _github_files --> _project_files
   _github_release_data --> _github_client
+  _github_release_data --> _github_files
   github_release --> _github_client
+  github_release --> _github_files
   github_release --> _github_release_data
   framework --> model
   gate --> report

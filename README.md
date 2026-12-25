@@ -194,8 +194,9 @@ does not let them read checks.
   also when you ignore only `change-reviewed-by-second-person`.
 
 **A report on a private repository contains private information**: usernames,
-first lines of commit messages, and check names. Treat it like the
-repository itself. Email addresses are never recorded.
+first lines of commit messages, and check names. With a framework, it also shows
+file names, headings, the hosts of links, and the names of files on the release.
+Treat it like the repository itself. Email addresses are never recorded.
 
 ### By framework (not yet released)
 
@@ -345,8 +346,10 @@ What to know about the answers:
 - **"Could not tell" is not "not there".** Evgraph says that it could not tell when
   GitHub sent only part of the list of files, when a document has a matching name
   but was not opened, such as a PDF, or when something could hide a document: a
-  link or submodule in a searched place, which evgraph does not follow, or a file
-  that is too large (over 512,000 bytes).
+  link or submodule in a searched place, which evgraph does not follow, or a
+  Markdown or reStructuredText file that evgraph did not read. It does not read a
+  file that is too large (over 512,000 bytes), not text, or beyond the first 2,000
+  documents.
 - **The owner's security policy is as of today.** Only if the repository has no
   security policy and no `SECURITY` file of its own does evgraph look in the
   owner's public `.github` repository. It reads that repository as it is now, not

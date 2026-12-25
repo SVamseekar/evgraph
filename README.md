@@ -195,8 +195,9 @@ does not let them read checks.
 
 **A report on a private repository contains private information**: usernames,
 first lines of commit messages, and check names. With a framework, it also shows
-file names, headings, the hosts of links, and the names of files on the release.
-Treat it like the repository itself. Email addresses are never recorded.
+file names, headings, the hosts of links, versions of languages and build tools,
+compiler options, and the names of files on the release. Treat it like the
+repository itself. Email addresses are never recorded.
 
 ### By framework (not yet released)
 

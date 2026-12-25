@@ -10,7 +10,7 @@ from release_graphs import pull, release_graph
 
 MET, NOT_MET, UNKNOWN = Outcome.EXPECTATION_MET, Outcome.EXPECTATION_NOT_MET, Outcome.INCONCLUSIVE
 NOT_THERE, NOT_SHOWN, NOT_LOOKED = Reason.NOT_THERE, Reason.NOT_ALLOWED_TO_LOOK, Reason.DID_NOT_LOOK
-WEBSITE = "by GitHub itself, which signs changes made on its website"
+WEBSITE = "signed by GitHub itself, which signs changes made on its website"
 
 
 def only(rule, graph):
@@ -44,18 +44,26 @@ def attestations(files, asked=None, listed=0, result="looked", permission=None, 
 
 @pytest.mark.parametrize("lookup, statement", [
     (signatures(23, ("davidism", 13), tag=True, by_github=8),
-     f"Verified signatures: the tag; 13 of 23 commits by davidism; 8 {WEBSITE}; 2 commits are unsigned"),
-    (signatures(1, ("ann", 1)), "Verified signatures: 1 of 1 commit by ann"),
+     f"Verified signatures: the tag; 13 of 23 commits signed by davidism; 8 {WEBSITE}; 2 commits are unsigned"),
+    (signatures(1, ("ann", 1)), "Verified signatures: 1 of 1 commit signed by ann"),
     (signatures(4, ("ann", 2), ("bob", 1), tag=False),
-     "Verified signatures: 3 of 4 commits by ann and bob; 1 commit is unsigned"),
+     "Verified signatures: 3 of 4 commits signed by ann and bob; 1 commit is unsigned"),
     (signatures(9, *((name, 1) for name in "abcde"), unverified=1, unchecked=2),
-     "Verified signatures: 5 of 9 commits by a, b, c and 2 more; GitHub could not check the signatures of 2 commits; "
+     "Verified signatures: 5 of 9 commits signed by a, b, c and 2 more; GitHub could not check the signatures of 2 commits; "
      "1 commit has a signature that GitHub could not verify; 1 commit is unsigned"),
     (signatures(3, ("ann", 1), by_person=2, unchecked=1),
-     "Verified signatures: 2 of 3 commits by ann and an account that GitHub does not name; "
+     "Verified signatures: 2 of 3 commits signed by ann and an account that GitHub does not name; "
      "GitHub could not check the signature of 1 commit"),
     (signatures(2, by_person=2),
-     "Verified signatures: 2 of 2 commits by one or more accounts that GitHub does not name"),
+     "Verified signatures: 2 of 2 commits signed by one or more accounts that GitHub does not name"),
+    (signatures(1, by_person=1),
+     "Verified signatures: 1 of 1 commit signed by an account that GitHub does not name"),
+    (signatures(5, ("a", 1), ("b", 1), by_person=5),
+     "Verified signatures: 5 of 5 commits signed by a, b and one or more accounts that GitHub does not name"),
+    (signatures(6, *((name, 1) for name in "abc"), by_person=6),
+     "Verified signatures: 6 of 6 commits signed by a, b, c and one or more accounts that GitHub does not name"),
+    (signatures(8, *((name, 1) for name in "abcde"), by_person=8),
+     "Verified signatures: 8 of 8 commits signed by a, b, c and others"),
 ])
 def test_commits_signed_by_a_person(lookup, statement):
     check(CodeSignedByPersonRule, lookup, MET, None, statement)
@@ -67,10 +75,10 @@ def test_commits_signed_by_a_person(lookup, statement):
      "3 commits are unsigned"),
     (signatures(1, tag=True, by_github=1),
      f"The tag has a signature that GitHub verified, but the only commit has none by a person; "
-     f"1 commit is signed {WEBSITE}"),
+     f"1 commit is {WEBSITE}"),
     (signatures(6, tag=True, by_github=2, unverified=2, unchecked=1),
      f"The tag has a signature that GitHub verified, but none of the 6 commits has one by a person; "
-     f"2 commits are signed {WEBSITE}; GitHub could not check the signature of 1 commit; "
+     f"2 commits are {WEBSITE}; GitHub could not check the signature of 1 commit; "
      f"2 commits have a signature that GitHub could not verify; 1 commit is unsigned"),
     (signatures(0, tag=True),
      "The tag has a signature that GitHub verified. The release has no commits of its own"),
@@ -81,12 +89,12 @@ def test_a_verified_tag_alone_says_so(lookup, statement):
 
 @pytest.mark.parametrize("lookup, statement", [
     (signatures(3, by_github=3),
-     f"3 of 3 commits are signed {WEBSITE}. This does not show who made them"),
-    (signatures(1, by_github=1), f"1 of 1 commit is signed {WEBSITE}. This does not show who made it"),
+     f"3 of 3 commits are {WEBSITE}. This does not show who made them"),
+    (signatures(1, by_github=1), f"1 of 1 commit is {WEBSITE}. This does not show who made it"),
     (signatures(5, tag=False, by_github=3),
-     f"3 of 5 commits are signed {WEBSITE}; 2 commits are unsigned. This does not show who made them"),
+     f"3 of 5 commits are {WEBSITE}; 2 commits are unsigned. This does not show who made them"),
     (signatures(5, by_github=1, unverified=1, unchecked=3),
-     f"1 of 5 commits is signed {WEBSITE}; GitHub could not check the signatures of 3 commits; "
+     f"1 of 5 commits is {WEBSITE}; GitHub could not check the signatures of 3 commits; "
      f"1 commit has a signature that GitHub could not verify. This does not show who made them"),
     (signatures(2, unchecked=2), "GitHub could not check the signatures of 2 commits"),
     (signatures(4, unchecked=1, unverified=1),
@@ -114,7 +122,7 @@ def test_no_verified_signature(lookup, statement):
 @pytest.mark.parametrize("immutable, outcome, reason, statement", [
     (True, MET, None, "GitHub marks the release as immutable: its tag and files cannot be changed. "
                       "The release can still be deleted"),
-    (False, NOT_MET, NOT_THERE, "The release is not immutable: its owner can change its files"),
+    (False, NOT_MET, NOT_THERE, "The release is not immutable: its files can still be changed"),
     (None, UNKNOWN, NOT_SHOWN, "GitHub did not say whether the release is immutable"),
 ])
 def test_immutable_release(immutable, outcome, reason, statement):
@@ -183,7 +191,9 @@ UNCLEAR = "and its answer does not say whether there are none or whether it did 
     (attestations(8, asked=5), UNKNOWN, NOT_LOOKED,
      "GitHub lists no attestation for 5 of 8 release files; evgraph has no answer for the other 3 files"),
     (attestations(8, asked=0, result="not-allowed"), UNKNOWN, NOT_SHOWN,
-     f"GitHub listed no attestation for any of the 8 release files, {UNCLEAR}"),
+     f"GitHub listed no attestation for the release files that evgraph asked about, {UNCLEAR}"),
+    (attestations(120, asked=0, result="not-allowed"), UNKNOWN, NOT_SHOWN,
+     f"GitHub listed no attestation for the release files that evgraph asked about, {UNCLEAR}"),
     (attestations(1, asked=0, result="not-allowed"), UNKNOWN, NOT_SHOWN,
      f"GitHub listed no attestation for the only release file, {UNCLEAR}"),
     (attestations(8, asked=0, result="not-allowed", permission="attestations: read"), UNKNOWN, NOT_SHOWN,

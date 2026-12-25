@@ -9,6 +9,7 @@ from __future__ import annotations
 from evgraph_core import EvidenceGraph, EvidenceStrength, Finding
 
 from evgraph_rules._release_graph import (
+    MAX_LISTED,
     REASONING_CLASS,
     Answer,
     LookupRule,
@@ -22,7 +23,7 @@ from evgraph_rules._release_graph import (
     not_there,
 )
 
-_WEBSITE = "by GitHub itself, which signs changes made on its website"
+_WEBSITE = "signed by GitHub itself, which signs changes made on its website"
 # How a statement names each type, in this order.
 _TYPES = {"provenance": "provenance", "sbom": "an SBOM", "release": "release", "other": "another type"}
 
@@ -51,7 +52,7 @@ class CodeSignedByPersonRule(LookupRule):
         others = self._others(found)
         if by_person:
             parts = ["the tag"] if found["tag_verified"] else []
-            parts.append(f"{by_person} of {_commits(total)} by {self._signers(found)}")
+            parts.append(f"{by_person} of {_commits(total)} signed by {self._signers(found)}")
             if by_github:
                 parts.append(f"{by_github} {_WEBSITE}")
             return met(f"Verified signatures: {'; '.join([*parts, *others])}")
@@ -62,7 +63,7 @@ class CodeSignedByPersonRule(LookupRule):
                 "The release has no commits of its own, and its tag has no signature that GitHub verified"
             )
         if by_github:
-            signed = f"{by_github} of {_commits(total)} {_is(by_github)} signed {_WEBSITE}"
+            signed = f"{by_github} of {_commits(total)} {_is(by_github)} {_WEBSITE}"
             made = "it" if total == 1 else "them"
             return left_open(f"{'; '.join([signed, *others])}. This does not show who made {made}")
         if found["unchecked"]:
@@ -78,18 +79,20 @@ class CodeSignedByPersonRule(LookupRule):
         if not total:
             return f"{tag}. The release has no commits of its own"
         none = "the only commit has none" if total == 1 else f"none of the {total} commits has one"
-        signed = [f"{_commits(by_github)} {_is(by_github)} signed {_WEBSITE}"] if by_github else []
+        signed = [f"{_commits(by_github)} {_is(by_github)} {_WEBSITE}"] if by_github else []
         return "; ".join([f"{tag}, but {none} by a person", *signed, *others])
 
     @staticmethod
     def _signers(found: dict) -> str:
         names = [login for login, _ in found["signers"]]
         unnamed = found["by_person"] - sum(count for _, count in found["signers"])
-        if unnamed == 1:
-            names.append("an account that GitHub does not name")
-        elif unnamed:
-            names.append("one or more accounts that GitHub does not name")
-        return listed(names)
+        if not unnamed:
+            return listed(names)
+        # Commits without a name can be by one account or by several, so nothing here counts signers.
+        if len(names) > MAX_LISTED:
+            return f"{', '.join(names[:MAX_LISTED])} and others"
+        who = "an account" if unnamed == 1 else "one or more accounts"
+        return f"{', '.join(names)}{' and ' if names else ''}{who} that GitHub does not name"
 
     @staticmethod
     def _others(found: dict) -> list[str]:
@@ -134,7 +137,7 @@ class ReleaseImmutableRule:
                 "GitHub marks the release as immutable: its tag and files cannot be changed. "
                 "The release can still be deleted"
             )
-        return not_there("The release is not immutable: its owner can change its files")
+        return not_there("The release is not immutable: its files can still be changed")
 
 
 class _AttestationRule(LookupRule):
@@ -154,8 +157,10 @@ class _AttestationRule(LookupRule):
         if found["result"] == "not-allowed":
             if "missing_permission" in found:
                 return not_shown("GitHub did not show evgraph the attestations of the release files")
+            # Not every file was asked about if there are many, or if GitHub gives no digest for some.
+            asked_about = every if files == 1 else "the release files that evgraph asked about"
             return not_shown(
-                f"GitHub listed no attestation for {every}, "
+                f"GitHub listed no attestation for {asked_about}, "
                 "and its answer does not say whether there are none or whether it did not show them"
             )
         if found["listed"]:

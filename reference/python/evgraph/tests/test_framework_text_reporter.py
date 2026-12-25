@@ -585,6 +585,6 @@ def test_report_of_documents_files_and_a_reviewed_threat_model():
         f"PS.2.1 The release has a file that is named like a checksum file: checksums.txt{TODAY}. "
         f"The 1 file on the release is not named like a signature{TODAY}. {found} "
         "Not visible from here: "
-        "PW.5.1 No secure coding standard found under the names evgraph knows, in the top folder, .github/ "
+        "PW.5.1 No secure coding standard found under the English names evgraph knows, in the top folder, .github/ "
         "or docs/. Related: Style guide: docs/style-guide.md. Reason: not there."
     )

@@ -55,7 +55,10 @@ def _found(release: ReleaseGraph, files: list[EvidenceNode]) -> str:
     # Only the hosts of the files that are named.
     hosts = list(dict.fromkeys(host for f in files[:MAX_LISTED] for host in f.attributes.get("hosts", ())))
     if hosts:
-        text += f". Links to {listed(hosts, limit=_MAX_HOSTS)} were not opened"
+        links = f"links to {listed(hosts, limit=_MAX_HOSTS)} were not opened"
+        # The report says after a statement about the owner's file that it is of today: the file has to stand last.
+        of_owner = len(files) == 1 and release.is_held_elsewhere(files[0])
+        text += f", whose {links}" if of_owner else f". L{links[1:]}"
     return text
 
 
@@ -131,7 +134,7 @@ class DocumentRule:
                 related = by_state["elsewhere"]
                 if related:
                     statement = (
-                        f"{self.label}: none found under the names evgraph knows in the repository"
+                        f"{self.label}: none found under the English names evgraph knows in the repository"
                         f"{related_sentence(release, related)}. {unknown}"
                     )
                 else:
@@ -144,7 +147,7 @@ class DocumentRule:
         else:
             related = by_state["elsewhere"]
             statement = (
-                f"No {self.label[0].lower()}{self.label[1:]} found under the names evgraph knows, "
+                f"No {self.label[0].lower()}{self.label[1:]} found under the English names evgraph knows, "
                 f"in the top folder, .github/ or docs/{related_sentence(release, related)}"
             )
             cited = [*related, *looked]

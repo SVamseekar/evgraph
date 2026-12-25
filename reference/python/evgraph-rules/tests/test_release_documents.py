@@ -8,8 +8,8 @@ from release_graphs import pull, release_graph
 MET, NOT_MET, UNKNOWN = Outcome.EXPECTATION_MET, Outcome.EXPECTATION_NOT_MET, Outcome.INCONCLUSIVE
 NOT_THERE, DID_NOT = Reason.NOT_THERE, Reason.DID_NOT_LOOK
 LISTING = {"result": "looked", "has_c_files": False, "unread_documents": 0, "unread_places": []}
-NO_THREAT_MODEL = "No threat model found under the names evgraph knows, in the top folder, .github/ or docs/"
-NO_POLICY = "No security policy found under the names evgraph knows, in the top folder, .github/ or docs/"
+NO_THREAT_MODEL = "No threat model found under the English names evgraph knows, in the top folder, .github/ or docs/"
+NO_POLICY = "No security policy found under the English names evgraph knows, in the top folder, .github/ or docs/"
 NOR_OWNER = ". None found in a public .github repository of the owner either"
 NOT_SHOWN = "GitHub did not show evgraph whether the owner has one for all repositories"
 
@@ -104,7 +104,7 @@ def test_answers(files, listing, outcome, reason, statement):
     ([], "not-allowed", UNKNOWN, Reason.NOT_ALLOWED_TO_LOOK,
      "Security policy: none found in the repository, and " + NOT_SHOWN),
     ([policy("a/SECURITY-POLICY.md", "elsewhere")], "not-allowed", UNKNOWN, Reason.NOT_ALLOWED_TO_LOOK,
-     "Security policy: none found under the names evgraph knows in the repository. "
+     "Security policy: none found under the English names evgraph knows in the repository. "
      "Related: a/SECURITY-POLICY.md has such a name in another place. " + NOT_SHOWN),
     ([policy(state="template")], "not-allowed", UNKNOWN, Reason.NOT_ALLOWED_TO_LOOK,
      "Security policy: SECURITY.md still holds the unfilled text of GitHub's template, and " + NOT_SHOWN),
@@ -163,6 +163,12 @@ def test_policy_of_the_owner_cites_what_it_rests_on():
     assert cited(policy(state="template")) == ("file_security-policy_1", "lookup_owner-security-policy")
     assert cited(policy("a/security-policy.md", "elsewhere")) == (
         "file_security-policy_1", "release_v1.1.0", "lookup_files", "lookup_owner-security-policy")
+
+
+@pytest.mark.parametrize("hosts, links", [(["a.org"], "a.org"), (["a.org", "b.org"], "a.org and b.org")])
+def test_links_of_a_policy_of_the_owner(hosts, links):
+    found = answer(SecurityPolicyFoundRule(), owners_policy(hosts=hosts), owner="looked")
+    assert found.statement == f"Security policy: SECURITY.md in o/.github, whose links to {links} were not opened"
 
 
 def test_every_file_that_counts_is_cited():

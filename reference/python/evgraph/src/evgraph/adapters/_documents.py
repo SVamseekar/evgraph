@@ -10,6 +10,7 @@ import posixpath
 import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from functools import cached_property
 
 # Kind -> phrases, looked for in file names and headings.
 DOCUMENTS: dict[str, tuple[str, ...]] = {
@@ -40,7 +41,10 @@ _UNREAD_ENDINGS = _TEXT_ENDINGS | {".pdf", ".doc", ".docx", ".odt", ".htm", ".ht
 # Where a file named only SECURITY is a security policy.
 _POLICY_FOLDERS = ([], [".github"], ["docs"], ["doc"])
 _TREES = {"docs", "doc"} | _DECISION_FOLDERS
-_CHANGELOGS = {"changelog", "changelogs", "changes", "history", "news", "releasenotes"}
+# The word, perhaps followed by a version or "old": "CHANGELOG-2.x", "release_notes", not "changes-we-need".
+_CHANGELOG = re.compile(
+    r"(?:change[-_ ]?logs?|changes|history|news|release[-_ ]?notes)(?:[-_. ]*(?:old|v?\d+(?:[-_.](?:\d+|x))*))?"
+)
 
 _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)$")
 _ATX = re.compile(r" {0,3}(#{1,6})(?:[ \t]+(.*))?$")
@@ -48,13 +52,18 @@ _SETEXT = re.compile(r" {0,3}(=+|-+)[ \t]*$")
 _NO_PARAGRAPH = re.compile(r" {4}|\t| {0,3}(?:[-*+>|]|\d+[.)])")
 _RST_UNDERLINE = re.compile(r"([^\w\s])\1{2,}[ \t]*$")
 _MAX_LEVEL = 6
+_PRE = re.compile(r" {0,3}<pre(?![\w-])", re.IGNORECASE)
 _LINK = re.compile(r"!?\[([^\[\]]*)\](?:\([^()]*\)|\[[^\[\]]*\])")
+_TAG = re.compile(r"<[^<>]*>")
+_BARE_URL = re.compile(r"https?://\S*", re.IGNORECASE)
 
 _URL = re.compile(r"https?://", re.IGNORECASE)
 # It ends at the next "/", which every later "http://" holds, so reading all of them stays linear.
 _AUTHORITY = re.compile(r"[^\s/?#<>\"`]*")
-# A host, perhaps with a port. What follows must not be able to belong to a longer name or to a user name.
-_HOST = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[\w.-]+)(?::\d+)?(?![\w@%:])")
+# A host, perhaps with a port. It is matched as far as it goes, and what follows is checked apart, so
+# that no shorter match is ever taken: a part of "jo.smith%40corp.com" would be a part of a user name.
+_HOST = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[\w.-]+)(?::\d+)?")
+_PUNCTUATION = re.compile(r"[.,;:!?'*~|)\]}\\]*")
 
 
 @dataclass(frozen=True)
@@ -62,7 +71,7 @@ class Section:
     heading: str
     text: str  # the lines below it, up to the next heading of the same or a higher level
 
-    @property
+    @cached_property  # asked again for every later heading of the same kind
     def has_text(self) -> bool:
         # Lines that start with "\0" are the headings below this one.
         return any(re.search(r"\w", line) for line in self.text.splitlines() if not line.startswith("\0"))
@@ -77,18 +86,46 @@ class Match:
     hosts: tuple[str, ...] = ()
 
 
-def _uncomment(line: str, inside: bool) -> tuple[str, bool]:
+def _code_spans(line: str) -> Iterator[tuple[int, int]]:
+    """Where each run of backticks starts, and where the code span it could open ends."""
+    runs = [run.span() for run in re.finditer("`+", line)]
+    closing: dict[int, int] = {}  # length of a run -> where the next one of that length ends
+    ends = []
+    for start, end in reversed(runs):
+        ends.append(closing.get(end - start, start))  # no closing run: it opens no span
+        closing[end - start] = end
+    return zip((start for start, _ in runs), reversed(ends))
+
+
+def _comment_start(line: str, at: int, spans: Iterator[tuple[int, int]]) -> int:
+    """The next "<!--" from here on that is not inside backticks, or -1."""
+    start = line.find("<!--", at)
+    for opening, end in spans:
+        if start < 0 or opening > start:
+            break
+        if opening >= at:
+            at = max(at, end)
+            if start < at:
+                start = line.find("<!--", at)
+    return start
+
+
+def _uncomment(line: str, inside: bool, closes_later: bool) -> tuple[str, bool]:
     """The line without HTML comments, and whether a comment goes on after it."""
     kept: list[str] = []
     at = 0
+    spans = _code_spans(line)
+    last_end = line.rfind("-->")
     while True:
         if inside:
             end = line.find("-->", at)
             if end < 0:
                 return "".join(kept), True
             at, inside = end + 3, False
-        start = line.find("<!--", at)
-        if start < 0:
+        start = _comment_start(line, at, spans)
+        # An opening that is never closed hides the rest only at the start of a line. Elsewhere it is text.
+        never_closed = start >= 0 and not closes_later and last_end < start + 4
+        if start < 0 or (never_closed and (start > 3 or line[:start].strip())):
             return "".join(kept) + line[at:], False
         kept.append(line[at:start])
         at, inside = start + 4, True
@@ -99,8 +136,13 @@ def _uncomment(line: str, inside: bool) -> tuple[str, bool]:
 
 
 def _markdown(lines: list[str]) -> Iterator[str | tuple[int, str | None]]:
-    fence, comment, previous = None, False, ""
-    for line in lines:
+    fence, comment, previous, preformatted = None, False, "", False
+    last_close = max((n for n, line in enumerate(lines) if "-->" in line), default=-1)
+    for number, line in enumerate(lines):
+        if preformatted:  # an HTML <pre> block holds no headings
+            preformatted = "</pre>" not in line.lower()
+            yield line
+            continue
         if fence is not None:
             match = _FENCE.match(line)
             if match and match[1][0] == fence[0] and len(match[1]) >= len(fence) and not match[2].strip():
@@ -109,7 +151,13 @@ def _markdown(lines: list[str]) -> Iterator[str | tuple[int, str | None]]:
                 yield line
             previous = ""
             continue
-        line, comment = _uncomment(line, comment)
+        # An indented code line shows "<!--" as it is.
+        if comment or previous or not line.startswith(("    ", "\t")):
+            line, comment = _uncomment(line, comment, number < last_close)
+        if _PRE.match(line):
+            preformatted, previous = "</pre>" not in line.lower(), ""
+            yield line
+            continue
         match = _FENCE.match(line)
         if match and not (match[1][0] == "`" and "`" in match[2]):
             fence, previous = match[1], ""
@@ -158,6 +206,19 @@ def _restructured(lines: list[str]) -> Iterator[str | tuple[int, str | None]]:
         before = line
 
 
+def _cut(heading: str) -> str:
+    """At most MAX_HEADING characters, ending at a whole word.
+
+    A part of an email address would no longer be seen as one.
+    """
+    if len(heading) <= MAX_HEADING:
+        return heading
+    head = heading[: MAX_HEADING + 1]  # one more, to see whether the last word ends here
+    if not head[-1].isspace():
+        head = head[: len(head) - len(head.split()[-1])]
+    return head.rstrip()
+
+
 def _parse(text: str, restructured: bool) -> tuple[Section, list[Section]]:
     """The whole file as one section without a heading, and its sections."""
     lines = text.removeprefix("\ufeff").splitlines()
@@ -172,7 +233,7 @@ def _parse(text: str, restructured: bool) -> tuple[Section, list[Section]]:
         level, heading = item
         if heading is None:
             heading = parts[-1][2].pop()
-        parts.append((level, heading.strip()[:MAX_HEADING], []))
+        parts.append((level, _cut(heading.strip()), []))
     whole = list(parts[0][2])
     found = []
     for n, (level, heading, own) in enumerate(parts[1:], 1):
@@ -193,8 +254,14 @@ def sections(text: str, restructured: bool = False) -> list[Section]:
 
 
 def plain(value: str) -> str:
-    """Lower case, one space between words. '-', '_' and spaces make no difference."""
-    value = _LINK.sub(r"\1", value[:MAX_HEADING])
+    """Lower case, one space between words. '-', '_' and spaces make no difference.
+
+    Links count by their text only. HTML tags and bare URLs do not count.
+    """
+    value, links = value[:MAX_HEADING], 1
+    while links:  # a badge is a link inside a link: the inner one goes first
+        value, links = _LINK.subn(r"\1", value)
+    value = _BARE_URL.sub(" ", _TAG.sub(" ", value))
     return " ".join(re.sub(r"[-_\s]+", " ", re.sub(r"[`*]", "", value)).lower().split())
 
 
@@ -217,6 +284,16 @@ _ANY_PHRASE = _any_of(phrase for phrases in DOCUMENTS.values() for phrase in phr
 _DECISION_PATTERN = _any_of(_DECISION_WORDS)
 
 
+def _kinds(text: str) -> list[str]:
+    """The kinds whose phrases a name or heading holds, both already made ready for comparing."""
+    if not _ANY_PHRASE.search(text):
+        return []
+    kinds = [kind for kind, pattern in _KIND_PATTERNS.items() if pattern.search(text)]
+    if "secure-coding-standard" in kinds and "style-guide" in kinds:  # "Secure coding standard" is no style guide
+        kinds.remove("style-guide")
+    return kinds
+
+
 def _split(path: str) -> tuple[list[str], str, str]:
     """The folders, the name without its ending and the ending, all in lower case."""
     *folders, name = path.lower().split("/")
@@ -225,7 +302,7 @@ def _split(path: str) -> tuple[list[str], str, str]:
 
 
 def _is_changelog(folders: list[str], stem: str) -> bool:
-    return any(re.sub(r"[-_ ]", "", name) in _CHANGELOGS for name in (*folders, stem))
+    return any(_CHANGELOG.fullmatch(name) for name in (*folders, stem))
 
 
 def is_searched(path: str) -> bool:
@@ -241,11 +318,24 @@ def wants_text(path: str) -> bool:
 
 def _name_kinds(path: str) -> list[str]:
     folders, stem, ending = _split(path)
-    name = _phrase_text(stem)
-    kinds = [kind for kind, pattern in _KIND_PATTERNS.items() if pattern.search(name)]
+    kinds = _kinds(_phrase_text(stem))
     if stem == "security" and ending in _TEXT_ENDINGS and folders in _POLICY_FOLDERS:
         kinds.insert(0, _POLICY)
     return kinds
+
+
+def _host(text: str, start: int, end: int) -> str | None:
+    """The host of the authority at text[start:end], or None when in doubt."""
+    authority = text[start:end].rpartition("@")[2]
+    match = _HOST.match(authority)
+    if match is None:
+        return None
+    rest = authority[match.end() :]
+    if not rest.startswith((")", "]")):  # a bracket closes the link; else only punctuation may follow
+        # "see https://a.org: now" ends at the colon. In "http://jo:#x@a.org" it follows a user name.
+        if not _PUNCTUATION.fullmatch(rest) or (rest.endswith(":") and text[end : end + 1].strip()):
+            return None
+    return match[1].strip("[]").rstrip("._-").lower() or None
 
 
 def _hosts(text: str, repo: str) -> tuple[str, ...]:
@@ -254,10 +344,7 @@ def _hosts(text: str, repo: str) -> tuple[str, ...]:
     hosts: dict[str, None] = {}
     for url in _URL.finditer(text):
         authority = _AUTHORITY.match(text, url.end())
-        match = _HOST.match(authority[0].rpartition("@")[2])
-        if match is None:
-            continue
-        host = match[1].strip("[]").rstrip("._-").lower()
+        host = _host(text, url.end(), authority.end())
         if host and not (host == "github.com" and own.match(text, authority.end())):
             hosts[host] = None
     return tuple(hosts)
@@ -292,10 +379,8 @@ def match_document(path: str, text: str, repo: str) -> list[Match]:
 
     for section in found:
         heading = _phrase_text(section.heading)
-        if _ANY_PHRASE.search(heading):
-            for kind, pattern in _KIND_PATTERNS.items():
-                if pattern.search(heading):
-                    keep(kind, section)
+        for kind in _kinds(heading):
+            keep(kind, section)
         if record and _DECISION_PATTERN.search(heading):
             keep(_DECISION, section)
 

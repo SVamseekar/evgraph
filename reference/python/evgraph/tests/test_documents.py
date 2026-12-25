@@ -165,6 +165,7 @@ def test_hosts_hold_no_user_names_and_nothing_raises(text, expected):
 HOSTILE = [
     "<!--", "[", "#", "`", "# ", "# [", "=\n", "a\n=\n", "# a\n", "[a](", "\n", "***\na\n", "---\n",
     "# threat model\n", "# security policy\nx\n", "## security\n# hardening\n",
+    "# [![a](b)](c)\n", "# <a>x</a> http://\n", "a <!-- ", "` <!-- ", "` `` ``` <!-- ", "<pre>\n", "    <!--\n",
     "http://", "https://a.org ", "http://a@", "https://github.com/o/r ", "http://[", "https://" + "a" * 999,
 ]
 
@@ -173,6 +174,14 @@ HOSTILE = [
 @pytest.mark.parametrize("path", ["docs/adr/SECURITY.md", "SECURITY.md", "SECURITY.rst"])
 def test_hostile_text_is_read_fast(path, part):
     fast(lambda: match_document(path, (part * SIZE)[:SIZE], "o/r"))
+
+
+@pytest.mark.parametrize("start", [
+    "# threat model\nx\n",  # a section with text before many headings of the same kind
+    "# threat model\n" + "\n" * (SIZE // 2),  # a long section without text before them
+])
+def test_many_headings_of_one_kind_are_read_fast(start):
+    fast(lambda: match_document("a.md", (start + "## threat model\n" * SIZE)[:SIZE], "o/r"))
 
 
 @pytest.mark.parametrize("restructured", [False, True])
@@ -185,3 +194,83 @@ def test_many_levels_are_read_fast():
     # Every heading in a style of its own would nest each one inside the last.
     text = "".join(f"a\n{chr(code) * 3}\n" for code in range(0x2190, 0x2BFF))
     fast(lambda: match_document("a.rst", (text * 30)[:SIZE], "o/r"))
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("https://jo.smith%40corp.com", ()),
+    ("https://jo.smith:pw/x@b.org", ()),
+    ("https://jo-smith%40c.com", ()),
+    ("https://jo.smith:?x@b.org https://jo_smith:#x@b.org", ()),
+    ("see https://a.org: now", ("a.org",)),
+    ("https://a.org.", ("a.org",)),
+    ("https://a.org:", ("a.org",)),
+    ("(https://a.org), 'https://b.org' https://c.org| https://d.org)and", ("a.org", "b.org", "c.org", "d.org")),
+])
+def test_no_part_of_a_user_name_is_a_host(text, expected):
+    assert match_document("SECURITY.md", text, "o/r")[0].hosts == expected
+
+
+@pytest.mark.parametrize("text", [
+    "Write `<!--` to hide.\n# Threat model\nx",
+    "``a ` <!-- `` b\n# Threat model\nx\n-->",
+    "Text\n\n    <!--\n\n# Threat model\nx\n-->",
+    "The <!-- marker\n# Threat model\nx",
+    "<!-- a --> then <!-- b\n# Threat model\nx",
+])
+def test_a_literal_comment_opening_hides_nothing(text):
+    assert [s.heading for s in sections(text)] == ["Threat model"]
+
+
+@pytest.mark.parametrize("text", [
+    "<!--\n# Threat model\nx",
+    "  <!-- never closed\n# Threat model\nx",
+    "Text <!-- open\n# Threat model\n-->\n",
+    "` <!--\n# Threat model\n-->",
+    "<pre>\n# Threat model\nx\n</pre>\n",
+    '<PRE lang="sh">\n# Threat model\n',
+])
+def test_hidden_headings(text):
+    assert sections(text) == []
+
+
+def test_headings_after_a_pre_block_count():
+    assert [s.heading for s in sections("<pre>a</pre>\n# A\n<pre>\n# B\n</pre>\n# C\n")] == ["A", "C"]
+
+
+@pytest.mark.parametrize("heading, expected", [
+    ('<a name="threat-model"></a>Overview', []),
+    ("See https://x.org/code-review", []),
+    ("Docs [![b](https://i)](https://x.org/security-policy)", []),
+    ("<https://x.org/fuzzing>", []),
+    ('<a name="x"></a>Threat model', ["threat-model"]),
+    ("<b>Threat</b> model", ["threat-model"]),
+    ("[![b](https://i)](https://x.org) Code review", ["code-review-rule"]),
+    ("Secure coding standard", ["secure-coding-standard"]),
+    ("Secure coding style guide", ["secure-coding-standard"]),
+    ("Coding standard", ["style-guide"]),
+])
+def test_what_counts_in_a_heading(heading, expected):
+    assert list(states("docs/a.md", f"## {heading}\nx")) == expected
+
+
+def test_a_secure_coding_file_is_no_style_guide():
+    assert list(states("docs/secure-coding-standard.md", "x")) == ["secure-coding-standard"]
+
+
+@pytest.mark.parametrize("path, expected", [
+    ("CHANGELOG-2.x.md", False), ("CHANGELOG_V20.md", False), ("docs/release-notes-1.2.md", False),
+    ("docs/CHANGELOG.old.md", False), ("docs/history-v3/a.md", False),
+    ("docs/changes-we-need.md", True), ("docs/newsletter.md", True),
+])
+def test_changelogs_with_a_suffix(path, expected):
+    assert is_searched(path) is expected
+
+
+@pytest.mark.parametrize("heading, expected", [
+    ("Threat model " + "a " * 138 + "jo.bloggs@example.com", "Threat model " + "a " * 137 + "a"),
+    ("Threat model " + "a" * 400, "Threat model"),
+    ("Threat model " + "a " * 143 + "b cut", "Threat model " + "a " * 143 + "b"),  # the last word ends at the limit
+    ("a" * 400, ""),
+])
+def test_a_cut_heading_ends_at_a_whole_word(heading, expected):
+    assert [s.heading for s in sections(f"# {heading}\nx")] == [expected]

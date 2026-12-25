@@ -46,6 +46,7 @@ def test_versions_name_the_tool():
     ("Makefile", "# -fhardened\nX = 1 # -fhardened", ()),
     ("configure.ac", 'dnl -fhardened\nCFLAGS="$CFLAGS -fcf-protection=full"', ("-fcf-protection",)),
     ("CMakeLists.txt", "add_compile_options(-fPIE)\nadd_link_options(-pie)", ("-fPIE -pie",)),
+    ("Makefile", "all:\n\t@# -fhardened\n\t-# -fhardened\n\t@-# -fhardened", ()),
     ("Makefile", "CFLAGS=-fPIE", ()),
     ("Makefile", "LDFLAGS=-Wl,-z,relro,-z,now", ("-Wl,-z,relro", "-Wl,-z,now")),
     ("meson.build", "args = ['-Wl,-z,relro', '-Wl,-z,now']", ("-Wl,-z,relro", "-Wl,-z,now")),
@@ -75,7 +76,7 @@ def test_release_files(name, kind):
 
 @pytest.mark.parametrize("part", [
     "a", " ", "\n", "#", " #", "dnl ", "a=", "A+=-", ",", "-Wl,", "-Wl,-z,", "-z,", "(", "@", "a@", "* @a/",
-    "1", "1.", "channel = '", "toolchain ", "a 1.2.3\n", "-D_FORTIFY_SOURCE=1 ",
+    "1", "1.", "channel = '", "toolchain ", "a 1.2.3\n", "-D_FORTIFY_SOURCE=1 ", "@", " @-",
 ])
 def test_hostile_text_is_read_fast(part):
     text = (part * SIZE)[:SIZE]

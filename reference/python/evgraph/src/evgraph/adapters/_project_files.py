@@ -93,7 +93,8 @@ def exact_versions(name: str, text: str) -> tuple[str, ...]:
 
 def _words(name: str, text: str) -> set[str]:
     """The words of a build file outside comments, with "-Wl," lists taken apart."""
-    comment = r"(^|\s)(?:#|dnl\b).*" if name == "configure.ac" else r"(^|\s)#.*"
+    # "@#" and "-#" start a comment in a recipe of a Makefile.
+    comment = r"(^|\s)(?:#|dnl\b).*" if name == "configure.ac" else r"(^|\s)[@+-]*#.*"
     found: set[str] = set()
     for word in re.split(r"[\s\"'()\[\];]+", re.sub(comment, "", text, flags=re.MULTILINE)):
         word = re.sub(r"^\w+[+:?]?=(?=-)", "", word).strip(",").removeprefix("-Wp,")  # "CFLAGS=-x" is "-x"
@@ -105,7 +106,7 @@ def _words(name: str, text: str) -> set[str]:
 
 
 def compiler_options(name: str, text: str) -> tuple[str, ...]:
-    """The safety options a build file switches on."""
+    """The safety options a build file names."""
     words = _words(name, text)
     found = {option for option, form in _OPTION_FORMS.items() if any(map(form.fullmatch, words))}
     if {"-fPIE", "-pie"} <= words:

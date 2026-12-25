@@ -119,3 +119,30 @@ def test_says_how_it_knows():
     assert RULE.id == "design-document-change-reviewed"
     assert RULE.reasoning_class is EvidenceLevel.HEURISTIC
     assert rule_strength(RULE) is EvidenceStrength.RECORDED_BY_PLATFORM
+
+
+APPROVED = LAST_CHANGE + "pull request #70: approved before merge by "
+EARLIER = "; that approval was given on an earlier commit of the pull request"
+
+
+@pytest.mark.parametrize("reviews, statement", [
+    ([review("bob", on="c1")], "bob" + EARLIER),
+    ([review("bob", on="c1"), review("carol", on="c2")],
+     "bob, carol; those approvals were given on earlier commits of the pull request"),
+    ([review("bob", on=None)], "bob; GitHub does not show on which commit it was given"),
+    ([review("bob", on=None), review("carol", on=None)],
+     "bob, carol; GitHub does not show on which commits they were given"),
+    # One may be on the last commit, so nothing is said to be earlier.
+    ([review("bob", on="c1"), review("carol", on=None)],
+     "bob, carol; GitHub does not show on which commit each of them was given"),
+    ([review("bob", on="c1"), review("carol")], "bob, carol"),
+    ([review("bob", on="c1"), review("alice")], "bob" + EARLIER),
+])
+def test_approval_that_is_not_on_the_last_commit(reviews, statement):
+    found = only(RULE, design_graph(reviews))
+    assert (found.outcome, found.reason, found.statement) == (MET, None, APPROVED + statement)
+
+
+def test_nothing_is_added_to_an_approval_that_does_not_count():
+    found = only(RULE, design_graph([review("alice", on="c1")]))
+    assert "commit of the pull request" not in found.statement

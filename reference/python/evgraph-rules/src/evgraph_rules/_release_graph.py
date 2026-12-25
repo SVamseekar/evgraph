@@ -236,5 +236,9 @@ def without_merge_authors(pull: EvidenceNode, approvals: list[EvidenceNode]) -> 
     return [r for r in approvals if r.attributes["reviewer"].lower() not in mergers]
 
 
+def on_last_commit(pull: EvidenceNode, approvals: list[EvidenceNode]) -> list[EvidenceNode]:
+    return [r for r in approvals if r.attributes["commit_sha"] == pull.attributes["head_sha"]]
+
+
 def names(reviews: Iterable[EvidenceNode]) -> str:
     return ", ".join(r.attributes["reviewer"] for r in reviews)

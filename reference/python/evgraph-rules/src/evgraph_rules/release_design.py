@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from evgraph_core import EvidenceGraph, EvidenceLevel, EvidenceNode, EvidenceStrength, Finding, Outcome, Reason
 
-from evgraph_rules._release_graph import ReleaseGraph, finding
+from evgraph_rules._release_graph import ReleaseGraph, finding, on_last_commit, without_merge_authors
 from evgraph_rules.release_documents import ThreatModelFoundRule
 from evgraph_rules.release_reviews import judge_approval
 
@@ -23,6 +23,25 @@ def _why_unknown(looked: int | None) -> str:
     if looked is not None and looked >= _CHANGES_COMPARED:
         return f"its text did not change in the last {looked} changes to the file, and evgraph did not look further back"
     return "evgraph could not tell which change last altered its text"
+
+
+def _which_commit(release: ReleaseGraph, pull: EvidenceNode) -> str:
+    """What to add to an approval that is not known to be on the pull request's last commit."""
+    approvals = without_merge_authors(pull, release.counting_approvals(pull))  # those the statement names
+    if on_last_commit(pull, approvals):
+        return ""
+    unshown = sum(r.attributes["commit_sha"] is None for r in approvals)
+    one = len(approvals) == 1
+    if not unshown:
+        given = "that approval was given on an earlier commit" if one else "those approvals were given on earlier commits"
+        return f"; {given} of the pull request"
+    if one:
+        which = "commit it was"
+    elif unshown == len(approvals):
+        which = "commits they were"
+    else:
+        which = "commit each of them was"
+    return f"; GitHub does not show on which {which} given"
 
 
 class DesignDocumentChangeReviewedRule:
@@ -75,4 +94,6 @@ class DesignDocumentChangeReviewedRule:
             return self._finding(Outcome.EXPECTATION_NOT_MET, statement, cited, Reason.NOT_THERE)
         outcome, judged, cited, reason = judge_approval(release, pull)
         statement = f"Last change to the threat model in {where}: {judged[0].lower()}{judged[1:]}"
+        if outcome is Outcome.EXPECTATION_MET:
+            statement += _which_commit(release, pull)
         return self._finding(outcome, statement, [file, *cited], reason)

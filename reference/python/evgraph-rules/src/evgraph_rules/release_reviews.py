@@ -18,6 +18,7 @@ from evgraph_rules._release_graph import (
     names,
     no_changes_finding,
     nothing_there_finding,
+    on_last_commit,
     parse_time,
     pull_name,
     without_merge_authors,
@@ -141,7 +142,7 @@ class ApprovalCoversMergedCodeRule:
                 continue
             uninvolved = without_merge_authors(pull, approvals)
             approvals = uninvolved or approvals
-            on_last = [r for r in approvals if r.attributes["commit_sha"] == pull.attributes["head_sha"]]
+            on_last = on_last_commit(pull, approvals)
             if on_last and not uninvolved:
                 outcome = Outcome.INCONCLUSIVE
                 detail = f"its last commit was approved by {names(on_last)}, who also made a merge commit in it"

@@ -60,7 +60,7 @@ by convention.
   | `approval-covers-merged-code` | Such an approval is on the pull request's last commit |
   | `checks-passed-before-merge` | Every check that finished before the merge had passed by then |
   | `release-checks-passed` | Every check on the released commit that finished before the release had passed by then |
-  | `code-analysis-ran-on-release` | Code analysis ran on the released commit. For now it only says that evgraph did not look, and only when a framework is used |
+  | `code-analysis-ran-on-release` | Code analysis ran on the released commit. For now it only says that evgraph did not look for a tool, or that GitHub did not show evgraph the workflow runs, and only when a framework is used |
 
   The first six always answer for a release. When evidence is missing, the
   finding has a `reason`, such as `NOT_THERE` for a release without changes or

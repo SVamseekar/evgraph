@@ -90,8 +90,9 @@ def test_token_order(no_tokens, monkeypatch):
 def test_no_token_says_how_to_get_one(no_tokens):
     with pytest.raises(GitHubError) as error:
         find_token()
-    assert "GH_TOKEN" in str(error.value)
-    assert "gh auth login" in str(error.value)
+    assert str(error.value) == (
+        "no GitHub token found. Set GH_TOKEN, or run `gh auth login`. Any GitHub token works for a public repository. "
+        "For a private one, run evgraph in GitHub Actions or use `gh auth login`; fine-grained tokens do not work there.")
 
 
 def test_unusable_token_is_refused_without_repeating_it():

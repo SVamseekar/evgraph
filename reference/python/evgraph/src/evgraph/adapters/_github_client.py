@@ -109,7 +109,8 @@ def find_token(explicit: str | None = None) -> str:
     if result is not None and result.returncode == 0 and result.stdout.strip():
         return result.stdout.strip()
     raise GitHubError(
-        "no GitHub token found. Set GH_TOKEN to a token with read access, or run `gh auth login`."
+        "no GitHub token found. Set GH_TOKEN, or run `gh auth login`. Any GitHub token works for a public repository. "
+        "For a private one, run evgraph in GitHub Actions or use `gh auth login`; fine-grained tokens do not work there."
     )
 
 

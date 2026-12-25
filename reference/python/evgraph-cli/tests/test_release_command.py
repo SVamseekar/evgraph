@@ -82,6 +82,17 @@ def test_release_defaults_to_text(scans, capsys):
     assert scans == [(None, {"repo": None, "since": None, "framework": "none"})]
 
 
+def test_help_says_which_token_works(monkeypatch, capsys):
+    monkeypatch.setenv("COLUMNS", "10000")  # argparse may else break a line inside "Fine-grained"
+    with pytest.raises(SystemExit):
+        main(["release", "--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert "Any GitHub token works for a public repository." in text
+    assert "`gh auth login`, which can also write" in text
+    assert "Fine-grained tokens do not work there" in text
+    assert "read access" not in text
+
+
 def test_release_passes_its_arguments(scans):
     main(["release", "v2", "--repo", "o/r", "--since", "v1"])
     assert scans == [("v2", {"repo": "o/r", "since": "v1", "framework": "none"})]

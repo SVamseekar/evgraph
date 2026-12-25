@@ -25,10 +25,11 @@ class BranchRules:
     complete: bool  # both systems of rules, rulesets and classic protection, were readable
     approvals: int = 0
     code_owners: bool = False
-    pull_request: bool = False  # known from rulesets only
+    pull_request: bool = False  # changes only by pull request; known from rulesets only
     blocks_force_push: bool = False
     blocks_deletion: bool = False
-    approvals_for_some_files: bool = False  # a ruleset asks named reviewers to approve certain files
+    # For certain files, by a code owner, or of the last push. Tells more than `approvals` only if that is 0.
+    approval_in_some_cases: bool = False
 
 
 def branch_rules(active: list[dict] | None, classic_enabled: bool | None, update_rule: dict | None) -> BranchRules:
@@ -43,15 +44,21 @@ def branch_rules(active: list[dict] | None, classic_enabled: bool | None, update
     classic = update_rule or {}
     counts = [parameters.get("required_approving_review_count") or 0 for parameters in asked]
     counts.append(classic.get("requiredApprovingReviewCount") or 0)
+    code_owners = (
+        any(parameters.get("require_code_owner_review") is True for parameters in asked)
+        or classic.get("requiresCodeOwnerReviews") is True
+    )
     return BranchRules(
         complete=active is not None and (classic_enabled is False or update_rule is not None),
         approvals=max(counts),
-        code_owners=any(parameters.get("require_code_owner_review") is True for parameters in asked)
-        or classic.get("requiresCodeOwnerReviews") is True,
-        pull_request=bool(asked),
-        blocks_force_push="non_fast_forward" in seen or classic.get("allowsForcePushes") is False,
+        code_owners=code_owners,
+        pull_request=bool(seen & {"pull_request", "merge_queue"}),
+        # "update" lets nobody change the branch without a bypass, so a force push is blocked too.
+        blocks_force_push=bool(seen & {"non_fast_forward", "update"}) or classic.get("allowsForcePushes") is False,
         blocks_deletion="deletion" in seen or classic.get("allowsDeletions") is False,
-        approvals_for_some_files=any(
+        approval_in_some_cases=code_owners
+        or any(parameters.get("require_last_push_approval") is True for parameters in asked)
+        or any(
             (reviewer.get("minimum_approvals") or 0) > 0
             for parameters in asked
             for reviewer in parameters.get("required_reviewers") or ()

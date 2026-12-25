@@ -11,8 +11,12 @@ from evgraph.adapters._records import (
 )
 
 
-def pr(approvals=1, owners=False, reviewers=None):
-    parameters = {"required_approving_review_count": approvals, "require_code_owner_review": owners}
+def pr(approvals=1, owners=False, reviewers=None, last_push=False):
+    parameters = {
+        "required_approving_review_count": approvals,
+        "require_code_owner_review": owners,
+        "require_last_push_approval": last_push,
+    }
     if reviewers is not None:
         parameters["required_reviewers"] = [
             {"file_patterns": ["docs/*"], "minimum_approvals": count} for count in reviewers
@@ -56,24 +60,39 @@ def test_rules(active, enabled, rule, complete, approvals, owners):
     assert (found.complete, found.approvals, found.code_owners) == (complete, approvals, owners)
 
 
-@pytest.mark.parametrize("active, expected", [
-    ([pr(0, reviewers=[1])], True),
-    ([pr(0), pr(0, reviewers=[0, 2])], True),
-    ([pr(0, reviewers=[0])], False),
-    ([pr(0, reviewers=[])], False),
-    ([pr(1)], False),
-    ([{"type": "pull_request", "parameters": {"required_reviewers": None}}], False),
-    (None, False),
+@pytest.mark.parametrize("active, rule, expected", [
+    ([pr(0, reviewers=[1])], None, True),
+    ([pr(0), pr(0, reviewers=[0, 2])], None, True),
+    ([pr(0, owners=True)], None, True),
+    ([pr(0, last_push=True)], None, True),
+    ([], classic(owners=True), True),
+    ([pr(1, owners=True)], None, True),  # also beside a general count
+    ([pr(0)], None, False),
+    ([pr(1)], classic(1), False),
+    ([pr(0, reviewers=[0])], None, False),
+    ([pr(0, reviewers=[])], None, False),
+    ([{"type": "pull_request", "parameters": {"required_reviewers": None}}], None, False),
+    (None, None, False),
 ])
-def test_approvals_for_some_files(active, expected):
-    found = branch_rules(active, False, None)
-    assert found.approvals_for_some_files is expected
+def test_approval_in_some_cases(active, rule, expected):
+    assert branch_rules(active, rule is not None, rule).approval_in_some_cases is expected
 
 
-def test_limits():
-    found = branch_rules([{"type": "non_fast_forward"}], True, classic(delete=False, force=True))
-    assert found.blocks_force_push and found.blocks_deletion
-    assert not branch_rules([], False, None).blocks_deletion
+@pytest.mark.parametrize("active, rule, limits", [
+    ([], None, set()),
+    ([], classic(force=True, delete=True), set()),
+    ([pr(0)], None, {"pull_request"}),
+    ([{"type": "merge_queue"}], None, {"pull_request"}),
+    ([{"type": "non_fast_forward"}], None, {"blocks_force_push"}),
+    ([{"type": "update"}], None, {"blocks_force_push"}),
+    ([], classic(force=False, delete=True), {"blocks_force_push"}),
+    ([{"type": "deletion"}], None, {"blocks_deletion"}),
+    ([], classic(force=True, delete=False), {"blocks_deletion"}),
+])
+def test_limits(active, rule, limits):
+    found = branch_rules(active, rule is not None, rule)
+    names = ("pull_request", "blocks_force_push", "blocks_deletion")
+    assert {name for name in names if getattr(found, name)} == limits
 
 
 def encoded(content):

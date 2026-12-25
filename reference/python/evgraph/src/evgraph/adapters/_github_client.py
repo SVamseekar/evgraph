@@ -30,6 +30,8 @@ _GITHUB_REMOTE = re.compile(
     re.IGNORECASE,
 )
 _NEXT_LINK = re.compile(r'<([^>]*)>\s*;[^,<]*\brel="next"')
+# How GitHub begins its answer when the token lacks a permission.
+_LACKS_PERMISSION = "Resource not accessible by "
 
 
 class GitHubError(Exception):
@@ -38,6 +40,25 @@ class GitHubError(Exception):
     def __init__(self, message: str, *, status: int | None = None) -> None:
         self.status = status
         super().__init__(message)
+
+
+class GitHubRefused(GitHubError):
+    """GitHub does not allow this token to read this. It is no rate limit or passing failure."""
+
+    def __init__(
+        self, message: str, *, status: int | None = None, said: str = "", fine_grained: bool = False
+    ) -> None:
+        self.said = said
+        self.fine_grained = fine_grained
+        super().__init__(message, status=status)
+
+    @property
+    def lacks_permission(self) -> bool:
+        """True if every reason GitHub gave is a missing permission.
+
+        `said` joins several reasons with "; ", so each part must be one.
+        """
+        return all(part.startswith(_LACKS_PERMISSION) for part in self.said.split("; "))
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -147,12 +168,13 @@ class GitHubClient:
             if any(isinstance(e, dict) and e.get("type") == "RATE_LIMITED" for e in errors):
                 raise GitHubError(_rate_limit_message(headers))
             messages = [str(e.get("message", e)) if isinstance(e, dict) else str(e) for e in errors]
-            raise GitHubError(
-                self._safe(
-                    f"GitHub could not answer the query: {'; '.join(messages[:3])}. "
-                    "Check the token's access, or run the command again later."
-                )
+            message = (
+                f"GitHub could not answer the query: {'; '.join(messages[:3])}. "
+                "Check the token's access, or run the command again later."
             )
+            if all(isinstance(e, dict) and e.get("type") == "FORBIDDEN" for e in errors):
+                raise self._refused(message, "; ".join(dict.fromkeys(messages)))
+            raise GitHubError(self._safe(message))
         if not isinstance(body.get("data"), dict):
             raise self._unexpected("/graphql")
         return body["data"]
@@ -202,14 +224,14 @@ class GitHubClient:
         code, headers = exc.code, exc.headers
         path = urlsplit(url).path
         try:
-            detail = json.loads(exc.read().decode("utf-8")).get("message") or ""
+            detail = str(json.loads(exc.read().decode("utf-8")).get("message") or "")
         except (OSError, HTTPException, ValueError, AttributeError):
             detail = ""
         said = f" GitHub said: {detail}" if detail else ""
 
         if code in (403, 429) and headers.get("x-ratelimit-remaining") == "0":
             message = _rate_limit_message(headers)
-        elif code == 429 or (code == 403 and headers.get("retry-after")):
+        elif code == 429 or (code == 403 and (headers.get("retry-after") or "rate limit" in detail.lower())):
             wait = headers.get("retry-after")
             when = f"in {wait} seconds" if wait else "in a few minutes"
             message = f"GitHub asked to slow down. Run the command again {when}."
@@ -219,11 +241,20 @@ class GitHubClient:
             needed = headers.get("x-accepted-github-permissions")
             hint = f" It needs the permission: {needed}." if needed else ""
             message = f"the token may not read {path}.{hint}{said}"
+            return self._refused(message, detail, status=code)
         elif code == 404:
             message = f"{path} does not exist, or the token cannot see it. Check the name and the token's access."
         else:
             message = f"GitHub answered {code} for {path}.{said} Run the command again later."
         return GitHubError(self._safe(message), status=code)
+
+    def _refused(self, message: str, said: str, *, status: int | None = None) -> GitHubRefused:
+        return GitHubRefused(
+            self._safe(message),
+            status=status,
+            said=self._safe(said),
+            fine_grained=self._token.startswith("github_pat_"),
+        )
 
     def _unexpected(self, where: str) -> GitHubError:
         return GitHubError(f"GitHub sent an unexpected answer for {urlsplit(where).path}. Run the command again later.")

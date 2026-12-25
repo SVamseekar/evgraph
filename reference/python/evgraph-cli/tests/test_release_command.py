@@ -4,13 +4,16 @@ import io
 import json
 import re
 import sys
+import urllib.error
 from dataclasses import replace
 from datetime import datetime, timezone
+from email.message import Message
 from pathlib import Path
 
 import pytest
 
 from evgraph import Report
+from evgraph.adapters._github_client import FINE_GRAINED_MESSAGE, GitHubClient
 from evgraph.framework import group_findings
 from evgraph.packs import load_framework
 from evgraph.packs.oscal import NAMESPACE
@@ -324,3 +327,31 @@ def test_gate_of_a_clean_release(demo_pack, clean_release, capsys, arguments, co
     """With any framework, evgraph says that it did not look for code analysis, and --strict fails on that."""
     assert main(["release", "--repo", "o/r", "--gate", *arguments]) == code
     assert [line for line in capsys.readouterr().err.splitlines() if ": gate: " in line] == reasons
+
+
+class _PrivateRepository:
+    """What GitHub answers a fine-grained token on a private repository: the repository, and nothing in it."""
+
+    def open(self, request, timeout=None):
+        if request.full_url == "https://api.github.com/repos/o/r":
+            return _response({"full_name": "o/r", "private": True})
+        said = {"message": "Resource not accessible by personal access token"}
+        body = io.BytesIO(json.dumps(said).encode())
+        raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", Message(), body)
+
+
+def _response(body):
+    response = io.BytesIO(json.dumps(body).encode())
+    response.headers = Message()
+    return response
+
+
+def test_fine_grained_token_on_a_private_repository_says_what_to_do(demo_pack, monkeypatch, capsys):
+    """The real client and the real scan. Only the network is replaced."""
+    monkeypatch.setenv("GH_TOKEN", "github_pat_secret123")
+    monkeypatch.setattr(scan_module, "GitHubClient", lambda token: GitHubClient(token, opener=_PrivateRepository()))
+
+    assert main(["release", "--repo", "o/r"]) == 2
+    captured = capsys.readouterr()
+    assert FINE_GRAINED_MESSAGE in captured.err
+    assert "secret123" not in captured.out + captured.err

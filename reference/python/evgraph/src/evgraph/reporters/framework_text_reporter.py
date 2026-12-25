@@ -199,10 +199,24 @@ def _pack_line(pack: Pack) -> str:
     return one_line(f"{pack.name} {pack.version}. {review}")
 
 
+def _missing_permission_lines(graph: EvidenceGraph) -> list[str]:
+    """One sentence that names each permission that GitHub said the token lacks, or no lines."""
+    lookups = (node for node in graph.nodes if node.type == "Lookup")
+    names = sorted({one_line(node.attributes["missing_permission"]) for node in lookups
+                    if "missing_permission" in node.attributes})
+    if not names:
+        return []
+    noun, them = ("permission", "it") if len(names) == 1 else ("permissions", "them")
+    # A permission has a space in it. A no-break space keeps it on one line while the text is wrapped.
+    listed = ", ".join(f"`{name}`".replace(" ", "\xa0") for name in names)
+    lines = _wrap(f"Missing {noun}: {listed}. GitHub did not show evgraph what needs {them}.", "")
+    return [line.replace("\xa0", " ") for line in lines]
+
+
 def to_framework_text(graph: EvidenceGraph, result: FrameworkResult) -> str:
     """Renders the tasks of a framework as plain text, under the questions of its pack."""
     changes = _Changes(graph)
-    out = [*heading(graph), _pack_line(result.pack)]
+    out = [*heading(graph), _pack_line(result.pack), *_missing_permission_lines(graph)]
     visible = [each for each in result.tasks if each.task.strongest is not None]
     for question in result.pack.questions:
         asked = [each for each in visible if each.task.question_id == question.id]

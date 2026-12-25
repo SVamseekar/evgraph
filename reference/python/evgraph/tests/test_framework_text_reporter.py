@@ -1,15 +1,27 @@
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 
 import pytest
 
 from evgraph import Report
+from evgraph.adapters._github_client import GitHubRefused
 from evgraph.adapters.github_release import GitHubReleaseAdapter, GitHubReleaseSource
 from evgraph.discovery import discover_rules
 from evgraph.framework import group_findings
 from evgraph.packs import check_rules, read_pack, task_fingerprint
 from evgraph.reporters.framework_text_reporter import _entry
-from evgraph_core import EvidenceLevel, EvidenceStrength, Finding, Outcome, Reason
-from github_fakes import FakeClient, add_checks, add_pull, check_run, commit, range_routes, review, small_routes
+from evgraph_core import EvidenceLevel, EvidenceNode, EvidenceStrength, Finding, Outcome, Reason
+from github_fakes import (
+    FakeClient,
+    add_checks,
+    add_pull,
+    check_run,
+    commit,
+    not_found,
+    range_routes,
+    review,
+    small_routes,
+)
 from pack_files import catalog, raw, rule, task
 
 REVIEWED = "change-reviewed-by-second-person"
@@ -408,3 +420,62 @@ def test_coverage_rule_is_shown_when_no_other_rule_says_the_same():
     assert "Related: v1.1.0: no change has an approval before merge" in flat(framework_report(pulls(False), alone))
     counted = catalog(task("D.1", rule(REVIEWED), rule(COVERS)))
     assert "v1.1.0: no change has an approval before merge" in flat(framework_report(pulls(False), counted))
+
+
+def without_actions():
+    said = "Resource not accessible by integration"
+    return {**small_routes(), "/repos/o/r/actions/runs": GitHubRefused("no", status=403, said=said)}
+
+
+def test_missing_permission_is_in_the_first_lines():
+    lines = framework_report(without_actions(), PACK).to_text().splitlines()
+    assert lines[2].startswith("Demo Rules 1.0.")
+    assert lines[3] == "Missing permission: `actions: read`. GitHub did not show evgraph what needs it."
+    assert lines[4] == ""
+
+
+def test_affected_tasks_say_so_and_the_others_stay():
+    text = flat(framework_report(without_actions(), PACK))
+    assert "approved 1 of 4 changes before merge" in text
+    assert ("D.3 Code analysis: GitHub did not show evgraph the workflow runs of the released commit. "
+            "Reason: not allowed to look.") in text
+    assert "did not look for a code analysis tool" not in text
+
+
+def test_no_line_without_a_known_permission():
+    routes = {**small_routes(), "/repos/o/r/actions/runs": not_found()}
+    assert "Missing permission" not in framework_report(routes, PACK).to_text()
+
+
+def test_several_missing_permissions_are_named_once_each_and_not_broken():
+    report = framework_report(without_actions(), PACK)
+    more = tuple(
+        EvidenceNode(
+            id=f"lookup_{number}",
+            type="Lookup",
+            observed_at=datetime(2026, 1, 10, tzinfo=timezone.utc),
+            source={},
+            evidence_level=EvidenceLevel.STRUCTURAL,
+            attributes={"place": "other", "result": "not-allowed", "missing_permission": permission},
+        )
+        for number, permission in enumerate(["attestations: read", "actions: read"])
+    )
+    nodes = more + report.graph.nodes
+    lines = replace(report, graph=replace(report.graph, nodes=nodes)).to_text().splitlines()
+    assert lines[3:6] == [
+        "Missing permissions: `actions: read`, `attestations: read`. GitHub did not show evgraph what needs",
+        "them.",
+        "",
+    ]
+
+
+def test_a_permission_is_not_split_between_lines():
+    report = framework_report(without_actions(), PACK)
+    nodes = tuple(
+        replace(n, attributes={**n.attributes, "missing_permission": f"{'x' * 90}: read\n"})
+        if "missing_permission" in n.attributes
+        else n
+        for n in report.graph.nodes
+    )
+    text = replace(report, graph=replace(report.graph, nodes=nodes)).to_text()
+    assert f"\n`{'x' * 90}: read`." in text

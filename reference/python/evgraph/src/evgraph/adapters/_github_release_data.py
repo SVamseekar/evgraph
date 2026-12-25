@@ -592,14 +592,7 @@ def _with_design_changes(client: Any, snapshot: ReleaseSnapshot) -> ReleaseSnaps
     from evgraph.adapters._github_files import threat_model_changes  # that module imports this one
 
     repo, found = snapshot.repo, snapshot.range
-    changes = []
-    for change in threat_model_changes(client, repo, found.release.commit_sha, snapshot.files):
-        if change.commit is not None and change.commit.sha in found.same_content:
-            # The previous release has the same commit under another id. The pull request is looked up for
-            # that one, because linked to the new one it would count as a change of this release.
-            earlier = replace(change.commit, sha=found.same_content[change.commit.sha])
-            change = replace(change, commit=earlier)
-        changes.append(change)
+    changes = threat_model_changes(client, repo, found.release.commit_sha, snapshot.files, found.same_content)
     # For the commits of the release this is known already.
     known = {commit.sha for commit in found.commits}
     shas = dict.fromkeys(c.commit.sha for c in changes if c.commit is not None and c.commit.sha not in known)
@@ -607,7 +600,7 @@ def _with_design_changes(client: Any, snapshot: ReleaseSnapshot) -> ReleaseSnaps
     numbers = set(pull_for_commit.values()) - {pull.number for pull in snapshot.pulls}
     return replace(
         snapshot,
-        design_changes=tuple(changes),
+        design_changes=changes,
         design_pulls=tuple(_read_pulls(client, repo, numbers, _NO_FRAMEWORK)),
         design_pull_for_commit=pull_for_commit,
     )

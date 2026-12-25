@@ -10,7 +10,7 @@ import json
 import posixpath
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from evgraph.adapters._documents import (
@@ -69,6 +69,7 @@ class FoundFile:
     hosts: tuple[str, ...] = ()
     blob: str | None = None
     size: int | None = None  # in bytes, of a document
+    text: str | None = field(default=None, repr=False)  # of the whole file, for a threat model that was read
 
     @property
     def is_read_threat_model(self) -> bool:
@@ -82,7 +83,7 @@ class TextChange:
 
     path: str
     commit: CommitInfo | None  # None if it was not found
-    looked_at: int  # how many commits were compared with their first parent
+    looked_at: int  # how many commits were compared before the answer was known
 
 
 @dataclass(frozen=True)
@@ -200,7 +201,8 @@ def _documents(entry: dict, text: str | None, repo: str) -> list[FoundFile]:
         matches = match_unread(path)
     else:
         matches = match_document(path, text, repo)
-    return [_document(match, "repository", entry) for match in matches]
+    documents = [_document(match, "repository", entry) for match in matches]
+    return [replace(file, text=text) if file.is_read_threat_model else file for file in documents]
 
 
 def _project_kind(path: str, owner_file: str | None) -> str | None:
@@ -363,8 +365,10 @@ def last_text_change(client: Any, repo: str, sha: str, found: FoundFile) -> Text
     """The newest commit up to `sha` that changed the text of a document.
 
     Each commit is compared with its first parent. The next older commit in GitHub's list, which is
-    sorted by date, can belong to another branch.
+    sorted by date, can belong to another branch. For the same reason a commit that made another text
+    than `found` has is not named: whoever makes a commit can set its date.
     """
+    released = None if found.text is None else _compared_text(found, found.text)
     params = {"path": found.path, "sha": sha, "per_page": MAX_CHANGES}
     commits = client.get(f"/repos/{repo}/commits", params)
     first_parents = [next((parent["sha"] for parent in commit["parents"]), None) for commit in commits]
@@ -393,11 +397,27 @@ def last_text_change(client: Any, repo: str, sha: str, found: FoundFile) -> Text
             else:  # an older commit may not be the last change
                 return TextChange(found.path, None, looked_at)
         if texts[0] != texts[1]:
+            if texts[0] is None or texts[0] != released:
+                return TextChange(found.path, None, looked_at)
             return TextChange(found.path, _commit_info(commit), looked_at + 1)
     return TextChange(found.path, None, len(commits))
 
 
-def threat_model_changes(client: Any, repo: str, sha: str, files: FilesRead) -> tuple[TextChange, ...]:
-    """The last change to each of the first threat models in the repository."""
-    models = [file for file in files.found if file.is_read_threat_model]
-    return tuple(last_text_change(client, repo, sha, model) for model in models[:MAX_THREAT_MODELS])
+def threat_model_changes(
+    client: Any, repo: str, sha: str, files: FilesRead, same_content: dict[str, str]
+) -> tuple[TextChange, ...]:
+    """The last change to each of the first threat models in the repository.
+
+    `same_content` holds commits of the release that the previous one has under another id. If one of them
+    is found, the search starts again from the earlier commit: linked to a pull request, the new one would
+    count as a change of this release, and the earlier one need not have changed the text itself.
+    """
+    changes = []
+    for model in [file for file in files.found if file.is_read_threat_model][:MAX_THREAT_MODELS]:
+        change = last_text_change(client, repo, sha, model)
+        if change.commit is not None and change.commit.sha in same_content:
+            change = last_text_change(client, repo, same_content[change.commit.sha], model)
+            if change.commit is None:  # unknown, because the release does hold a change
+                change = replace(change, looked_at=0)
+        changes.append(change)
+    return tuple(changes)

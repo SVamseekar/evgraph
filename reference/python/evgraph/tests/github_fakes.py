@@ -22,7 +22,7 @@ class FakeClient:
     REST routes are keyed by path. GraphQL routes are keyed by "object:<sha>" or "pullRequest:<number>",
     with ":after:<cursor>" added for a later page. An object asked for by expression, such as
     "<sha>:docs/a.md", is keyed by "object:<expression>". The commits of one path have the key
-    "/repos/o/r/commits?path=<path>".
+    "/repos/o/r/commits?path=<path>", with "&sha=<sha>" added where that route is given.
     """
 
     def __init__(self, routes: dict) -> None:
@@ -39,8 +39,11 @@ class FakeClient:
         return answer
 
     def get(self, path, params=None):
-        of_path = (params or {}).get("path")
-        return self._answer(path if of_path is None else f"{path}?path={of_path}")
+        if "path" not in (params or {}):
+            return self._answer(path)
+        route = f"{path}?path={params['path']}"
+        from_commit = f"{route}&sha={params['sha']}"
+        return self._answer(from_commit if from_commit in self.routes else route)
 
     def get_all(self, path, params=None, key=None):
         answer = self._answer(path)
@@ -191,11 +194,11 @@ def add_files(routes, files: dict[str, str], *, links: dict[str, str] | None = N
         routes[f"/repos/o/r/commits?path={path}"] = []
 
 
-def add_history(routes, path, *versions, parents=None) -> None:
+def add_history(routes, path, *versions, parents=None, start=None) -> None:
     """The commits that changed a file, as (name, text), newest first.
 
     The first parent of each is the next older one, unless `parents` holds another as name -> (name, text).
-    A text of None means that the file was not there. A dict is the answer as GitHub sends it.
+    `start` is the commit they are asked for from, if not any. A text of None means that the file was not there. A dict is the answer as GitHub sends it.
     """
     following = [*versions[1:], None]
     listed = []
@@ -206,7 +209,7 @@ def add_history(routes, path, *versions, parents=None) -> None:
             answer = {"text": content, "isTruncated": False} if isinstance(content, str) else content
             routes[f"object:{sha(at)}:{path}"] = answer
         routes.setdefault(f"object:{sha(name)}", {"associatedPullRequests": page([])})
-    routes[f"/repos/o/r/commits?path={path}"] = listed
+    routes[f"/repos/o/r/commits?path={path}" + (f"&sha={sha(start)}" if start else "")] = listed
 
 
 def add_release_files(routes, *names, size=10) -> None:

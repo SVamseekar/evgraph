@@ -658,10 +658,28 @@ def test_fewer_changes_and_none_in_the_section():
 
 
 def test_each_commit_is_compared_with_its_first_parent():
-    """c3 and c2 are on parallel branches: by date they are neighbours, but c3 changed another section only."""
-    parents = {"c3": ("base", model("new", "a")), "c2": ("other", model("older"))}
-    versions = [("c3", model("new", "b")), ("c2", model("branch")), ("c1", model("old"))]
-    assert changed(*versions, parents=parents)[0] == commit_ids("c2")
+    """c3 and c2 are on parallel branches: by date they are neighbours, but both changed another section only."""
+    parents = {"c3": ("c1", model("new")), "c2": ("other", model("branch")), "c1": ("base", model("old"))}
+    versions = [("c3", model("new", "b")), ("c2", model("branch", "b")), ("c1", model("new"))]
+    assert changed(*versions, parents=parents)[0] == commit_ids("c1")
+
+
+def test_a_change_to_another_text_than_the_released_one_is_not_named():
+    """A reviewed change on another branch, which the merge did not take, is dated after the real one."""
+    parents = {
+        "reviewed": ("base", model("old")),
+        "merge": ("direct", model("released")),
+        "direct": ("base", model("old")),
+    }
+    versions = [("merge", model("released", "b")), ("reviewed", model("other")), ("direct", model("released"))]
+    for listed in (versions, [versions[1], versions[0], versions[2]]):
+        def change(routes, listed=listed):
+            add_history(routes, "SECURITY.md", *listed, parents=parents)
+            add_pull(routes, 70, ["reviewed"], reviews=[review(1)])
+
+        graph, _ = scanned({"SECURITY.md": model("released", "b")}, change=change)
+        assert (changed_in(graph), looked_at(graph)) == ([], None)
+        assert targets(graph, "MERGED_THROUGH") == []
 
 
 @pytest.mark.parametrize("answer", [CUT, BINARY])
@@ -738,17 +756,35 @@ def test_another_commit_of_a_pull_request_of_the_release():
     assert client.requests.count("pullRequest:7") == 1
 
 
-def test_a_commit_that_the_previous_release_has_under_another_id():
-    """The pull request belongs to the earlier commit, so the release does not count it as its own."""
+def with_earlier_copy(*versions, parents=None):
+    """The release has commit "a", the previous one the same content as "b", whose history is `versions`."""
     routes = range_routes([commit("a", "same", "t")], [commit("b", "same", "t")], status="diverged")
     add_files(routes, {"SECURITY.md": model("x")})
-    add_history(routes, "SECURITY.md", ("a", model("x")))
-    routes["/repos/o/r/commits?path=SECURITY.md"][0].update(commit("a", "same", "t"))
+    add_history(routes, "SECURITY.md", ("a", model("x")), start="new")
+    add_history(routes, "SECURITY.md", *versions, parents=parents, start="b")
     add_pull(routes, 70, ["b"], reviews=[review(1)])
-    graph = GitHubReleaseAdapter().scan(FakeClient(routes), GitHubReleaseSource("o/r", extended=True))
+    return GitHubReleaseAdapter().scan(FakeClient(routes), GitHubReleaseSource("o/r", extended=True))
+
+
+def test_a_commit_that_the_previous_release_has_under_another_id():
+    """The pull request belongs to the earlier commit, so the release does not count it as its own."""
+    graph = with_earlier_copy(("b", model("x")), ("c1", model("old")))
     assert changed_in(graph) == commit_ids("b")
     assert [(e.source_id, e.target_id) for e in graph.edges if e.type == "MERGED_THROUGH"] == [
         (*commit_ids("b"), "pull_70")]
+
+
+def test_an_earlier_copy_that_did_not_change_the_model():
+    graph = with_earlier_copy(("b", model("x", "b")), ("c1", model("x")))
+    assert changed_in(graph) == commit_ids("c1")
+    assert targets(graph, "MERGED_THROUGH") == []
+
+
+def test_no_change_found_before_an_earlier_copy():
+    """The release holds a change, so "no change among the last 30" would be false."""
+    versions = [(f"c{n}", model("x", str(n))) for n in range(30)]
+    graph = with_earlier_copy(*versions, parents={"c29": ("c30", model("x"))})
+    assert (changed_in(graph), looked_at(graph)) == ([], None)
 
 
 def test_a_pull_request_read_for_a_threat_model_is_no_change_of_the_release():

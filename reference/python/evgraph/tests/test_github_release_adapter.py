@@ -5,10 +5,23 @@ from datetime import datetime, timezone
 
 import pytest
 
-from evgraph.adapters._github_client import FINE_GRAINED_MESSAGE, WORKFLOW_MESSAGE, GitHubError, GitHubRefused
+from evgraph.adapters._github_client import FINE_GRAINED_MESSAGE, WORKFLOW_MESSAGE, GitHubError
 from evgraph.adapters.github_release import GitHubReleaseAdapter, GitHubReleaseSource, clean_text
 from evgraph_core import AdapterError, EvidenceLevel, graph_to_dict
-from github_fakes import FakeClient, add_checks, add_pull, check_run, commit, not_found, range_routes, release, review, sha
+from github_fakes import (
+    BY_INTEGRATION,
+    FakeClient,
+    add_checks,
+    add_pull,
+    check_run,
+    commit,
+    not_found,
+    range_routes,
+    refused,
+    release,
+    review,
+    sha,
+)
 
 
 def scan(routes=None, tag=None, extended=False):
@@ -121,6 +134,9 @@ def test_extended_scan_says_what_it_did_not_look_at():
         "reviews": "looked",
         "checks": "looked",
         "code-analysis": "did-not-look",
+        "files": "looked",
+        "release-files": "looked",
+        "owner-security-policy": "looked",
     }
 
 
@@ -128,7 +144,7 @@ def test_lookups_hang_on_the_target_release():
     graph = scan(extended=True)
     looked_at = {(e.source_id, e.target_id) for e in graph.edges if e.type == "LOOKED_AT"}
     assert looked_at == {("release_v1.1.0", n.id) for n in graph.nodes if n.type == "Lookup"}
-    assert len(looked_at) == 4
+    assert len(looked_at) == 7
 
 
 def test_lookup_names_the_commits_page_of_the_target_release():
@@ -225,7 +241,7 @@ def test_unexpected_answer_becomes_adapter_error():
 
 
 def test_adapter_declares_assumptions():
-    assert [a.id for a in GitHubReleaseAdapter.assumptions] == ["GHR-001", "GHR-002", "GHR-003", "GHR-004"]
+    assert [a.id for a in GitHubReleaseAdapter.assumptions] == ["GHR-001", "GHR-002", "GHR-003", "GHR-004", "GHR-005"]
 
 
 def test_graph_names_the_adapter_and_scan_time():
@@ -254,12 +270,7 @@ def test_a_very_long_first_line_is_cleaned_quickly():
     assert time.perf_counter() - started < 2
 
 
-BY_INTEGRATION = "Resource not accessible by integration"
 BY_PERSONAL = "Resource not accessible by personal access token"
-
-
-def refused(said, fine_grained=False):
-    return GitHubRefused("the usual message", status=403, said=said, fine_grained=fine_grained)
 
 
 def stopped(error, *, private=True, route=f"/repos/o/r/commits/{sha('new')}/check-suites"):
@@ -379,8 +390,13 @@ def test_workflow_runs_are_asked_last_for_the_released_commit_under_the_real_nam
 
 def test_plain_report_reads_nothing_extra():
     client, scan = scan_runs(AssertionError("must not be asked"), extended=False)
-    assert "lookup_code-analysis" not in {n.id for n in scan().nodes}
-    assert RUNS not in client.requests
+    for path in ("/repos/o/r/releases/latest", "/repos/o/r/releases/tags/v1.1.0"):  # recorded answers may lack these
+        del client.routes[path]["id"], client.routes[path]["immutable"]
+    graph = scan()
+    assert "lookup_code-analysis" not in {n.id for n in graph.nodes}
+    assert "File" not in {n.type for n in graph.nodes}
+    tree = f"/repos/o/r/git/trees/{sha('new')}"
+    assert not {RUNS, tree, "/repos/o/r/releases/1/assets", "/repos/o/.github"} & set(client.requests)
 
 
 def test_required_refusal_comes_first(monkeypatch):

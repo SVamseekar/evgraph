@@ -1,0 +1,405 @@
+import json
+import threading
+
+import pytest
+
+from evgraph.adapters._github_client import GitHubError
+from evgraph.adapters.github_release import GitHubReleaseAdapter, GitHubReleaseSource
+from evgraph_core import AdapterError, graph_to_dict
+from github_fakes import (
+    BY_INTEGRATION,
+    FakeClient,
+    add_files,
+    add_release_files,
+    blob_id,
+    commit,
+    range_routes,
+    refused,
+    sha,
+    tree_entry,
+)
+
+TREE = f"/repos/o/r/git/trees/{sha('new')}"
+OWNER = "/repos/o/.github"
+LINK = "120000"
+
+
+def scanned(files=None, *, release_files=(), change=None, client=FakeClient, **options):
+    routes = range_routes([commit("a")])
+    add_files(routes, files or {}, **options)
+    add_release_files(routes, *release_files)
+    if change:
+        change(routes)
+    client = client(routes)
+    return GitHubReleaseAdapter().scan(client, GitHubReleaseSource("o/r", extended=True)), client
+
+
+def file_nodes(graph):
+    return [n for n in graph.nodes if n.type == "File"]
+
+
+def files_of(graph):
+    return {(n.attributes["kind"], n.attributes["path"], n.attributes["state"]) for n in file_nodes(graph)}
+
+
+def place(graph, name):
+    return next((n.attributes for n in graph.nodes if n.id == f"lookup_{name}"), None)
+
+
+def test_files_at_the_tag():
+    graph, _ = scanned(
+        {
+            "SECURITY.md": "# Threat model\nx",
+            ".github/CODEOWNERS": "* @a @b",
+            "uv.lock": "x",
+            ".nvmrc": "v20.11.1",
+            "lib/go.mod": "x",
+            "src/a.c": "x",
+        },
+        release_files=["checksums.txt"],
+    )
+    assert files_of(graph) == {
+        ("security-policy", "SECURITY.md", "found"),
+        ("threat-model", "SECURITY.md", "found"),
+        ("code-owners", ".github/CODEOWNERS", "found"),
+        ("lockfile", "uv.lock", "found"),
+        ("version-file", ".nvmrc", "found"),
+        ("version-file", "lib/go.mod", "elsewhere"),
+        ("checksum-file", "checksums.txt", "found"),
+    }
+    assert place(graph, "files") == {
+        "place": "files",
+        "result": "looked",
+        "has_c_files": True,
+        "unread_documents": 0,
+        "unread_places": [],
+    }
+    assert place(graph, "owner-security-policy") is None
+
+
+def test_file_nodes():
+    text = "# Threat model\nSee https://example.org/x\n"
+    graph, _ = scanned(
+        {"docs/a b.md": text, "docs/c.md": text, "go.mod": "toolchain go1.27.5", "CODEOWNERS": "* @a @b"},
+        release_files=["a.sig"],
+    )
+    commit_page = f"https://github.com/o/r/blob/{sha('new')}"
+    assert {n.id: (n.source["url"], n.attributes) for n in file_nodes(graph)} == {
+        "file_code-owners_1": (
+            f"{commit_page}/CODEOWNERS",
+            {"kind": "code-owners", "path": "CODEOWNERS", "state": "found", "as_of": "release", "details": ["2"]},
+        ),
+        "file_threat-model_1": (
+            f"{commit_page}/docs/a%20b.md",
+            {
+                "kind": "threat-model",
+                "path": "docs/a b.md",
+                "state": "found",
+                "as_of": "release",
+                "heading": "Threat model",
+                "hosts": ["example.org"],
+            },
+        ),
+        "file_threat-model_2": (
+            f"{commit_page}/docs/c.md",
+            {
+                "kind": "threat-model",
+                "path": "docs/c.md",
+                "state": "found",
+                "as_of": "release",
+                "heading": "Threat model",
+                "hosts": ["example.org"],
+            },
+        ),
+        "file_version-file_1": (
+            f"{commit_page}/go.mod",
+            {
+                "kind": "version-file",
+                "path": "go.mod",
+                "state": "found",
+                "as_of": "release",
+                "details": ["Go go1.27.5"],
+            },
+        ),
+        "file_signature-file_1": (
+            "https://github.com/o/r/releases/tag/v1.1.0",
+            {"kind": "signature-file", "path": "a.sig", "state": "found", "as_of": "scan"},
+        ),
+    }
+    linked = {e.target_id for e in graph.edges if (e.source_id, e.type) == ("release_v1.1.0", "HAS_FILE")}
+    assert linked == {n.id for n in file_nodes(graph)}
+
+
+def test_a_listing_that_was_cut_is_incomplete():
+    graph, client = scanned({"README.md": "x"}, truncated=True)
+    assert place(graph, "files")["result"] == "incomplete"
+    assert place(graph, "owner-security-policy") is None
+    assert OWNER not in client.requests
+
+
+def test_a_listing_that_does_not_say_whether_it_was_cut_stops_the_report():
+    with pytest.raises(AdapterError, match="unexpected answer"):
+        scanned(change=lambda routes: routes.update({TREE: {"tree": []}}))
+
+
+@pytest.mark.parametrize("name", ["docs", "doc", ".github"])
+@pytest.mark.parametrize("mode, kind", [("160000", "commit"), (LINK, "blob")])
+def test_a_place_that_is_a_link_was_not_read(name, mode, kind):
+    graph, _ = scanned(extra=[tree_entry(name, mode=mode, kind=kind)])
+    assert place(graph, "files")["unread_places"] == [name]
+
+
+def test_a_folder_is_no_link():
+    graph, _ = scanned(extra=[tree_entry(name, mode="040000", kind="tree", size=None) for name in ("docs", "Makefile")])
+    assert place(graph, "files")["unread_places"] == []
+    assert files_of(graph) == set()
+
+
+def test_a_large_document_was_not_read():
+    graph, client = scanned(extra=[tree_entry("docs/big.md", size=512_001)])
+    assert place(graph, "files")["unread_documents"] == 1
+    assert f"object:{blob_id('docs/big.md')}" not in client.requests
+    graph, _ = scanned({"docs/big.md": "x" * 512_000})
+    assert place(graph, "files")["unread_documents"] == 0
+
+
+@pytest.mark.parametrize("size", [512_001, None])
+def test_an_unread_document_is_known_by_its_name(size):
+    graph, _ = scanned(extra=[tree_entry("docs/threat-model.md", size=size)])
+    assert files_of(graph) == {("threat-model", "docs/threat-model.md", "not-opened")}
+    assert place(graph, "files")["unread_documents"] == 1
+
+
+@pytest.mark.parametrize("answer", [
+    {"text": None, "isTruncated": False}, {"text": "* @a\ntoolchain go1.27.5", "isTruncated": True}])
+def test_files_whose_text_did_not_come_whole(answer):
+    paths = ["docs/threat-model.md", "CODEOWNERS", "go.mod", "Makefile"]
+
+    def change(routes):
+        routes.update({f"object:{blob_id(path)}": answer for path in paths})
+
+    graph, _ = scanned(dict.fromkeys(paths, "x"), change=change)
+    assert files_of(graph) == {
+        ("threat-model", "docs/threat-model.md", "not-opened"),
+        ("code-owners", "CODEOWNERS", "not-opened"),
+        ("version-file", "go.mod", "not-opened"),
+        ("build-file", "Makefile", "not-opened"),
+    }
+
+
+PROJECT_FILES = {
+    ("code-owners", "CODEOWNERS", "not-opened"),
+    ("version-file", "go.mod", "not-opened"),
+    ("build-file", "Makefile", "not-opened"),
+}
+
+
+@pytest.mark.parametrize("entry", [{"mode": LINK}, {"mode": "160000", "kind": "commit", "size": None}])
+def test_links_are_not_opened(entry):
+    names = ["SECURITY.md", "CODEOWNERS", "go.mod", "Makefile", "uv.lock"]
+    graph, client = scanned(extra=[tree_entry(name, **entry) for name in names])
+    assert files_of(graph) == PROJECT_FILES | {
+        ("security-policy", "SECURITY.md", "not-opened"), ("lockfile", "uv.lock", "not-opened")}
+    assert place(graph, "files")["unread_documents"] == 0
+    assert not any(route == f"object:{blob_id(name)}" for route in client.requests for name in names)
+
+
+def test_large_project_files_are_not_opened():
+    names = ["CODEOWNERS", "go.mod", "Makefile", "uv.lock"]
+    graph, _ = scanned(extra=[tree_entry(name, size=512_001) for name in names])
+    assert files_of(graph) == PROJECT_FILES | {("lockfile", "uv.lock", "found")}
+
+
+def test_build_and_version_files():
+    graph, _ = scanned({
+        "Makefile": "CFLAGS=-fPIE -pie -D_FORTIFY_SOURCE=3", "meson.build": "x", "lib/Makefile": "x",
+        "a/yarn.lock": "x",
+        "go.mod": "module x", ".nvmrc": "lts/*"})
+    assert files_of(graph) == {
+        ("build-file", "Makefile", "found"), ("build-file", "meson.build", "empty"),
+        ("build-file", "lib/Makefile", "elsewhere"), ("lockfile", "a/yarn.lock", "elsewhere")}
+    assert graph.node("file_build-file_1").attributes["details"] == ["-D_FORTIFY_SOURCE", "-fPIE -pie"]
+
+
+def test_files_elsewhere_are_not_read():
+    _, client = scanned({"lib/go.mod": "x", "lib/SECURITY.md": "x", "src/a.c": "x"})
+    assert not any(route.startswith("object:") and route != f"object:{sha('a')}" for route in client.requests)
+
+
+def test_document_elsewhere():
+    assert files_of(scanned({"lib/threat-model.md": "x"})[0]) == {("threat-model", "lib/threat-model.md", "elsewhere")}
+
+
+def test_the_first_owner_file_is_the_one_github_uses():
+    graph, _ = scanned({"CODEOWNERS": "* @a @b", ".github/CODEOWNERS": "# none", "docs/CODEOWNERS": "* @c"})
+    assert files_of(graph) == {("code-owners", ".github/CODEOWNERS", "empty")}
+    assert files_of(scanned({".github/codeowners": "* @a"})[0]) == set()
+
+
+def test_documents_after_the_first_2000_are_not_read():
+    paths = [f"docs/{number:04}.md" for number in range(2000)]
+    graph, client = scanned(extra=[
+        tree_entry("docs/threat-model.md"), *(tree_entry(path, blob=sha("same")) for path in paths)],
+        change=lambda routes: routes.update({f"object:{sha('same')}": {"text": "x", "isTruncated": False}}))
+    assert place(graph, "files")["unread_documents"] == 1
+    assert files_of(graph) == {("threat-model", "docs/threat-model.md", "not-opened")}
+    assert client.requests.count(f"object:{sha('same')}") == 1  # one text, read once
+
+
+def test_texts_are_read_in_small_queries():
+    sizes = []
+    lock = threading.Lock()
+
+    class Client(FakeClient):
+        def graphql(self, query, variables):
+            answer = super().graphql(query, variables)["repository"]
+            texts = [len(value["text"]) for value in answer.values() if "text" in value]
+            if texts:
+                with lock:
+                    sizes.append((len(texts), sum(texts)))
+            return {"repository": answer}
+
+    files = {f"docs/{number:03}.md": "x" for number in range(101)}
+    scanned(files, client=Client)
+    assert sorted(sizes) == [(1, 1), (50, 50), (50, 50)]
+    sizes.clear()
+    scanned({f"docs/{number}.md": "x" * 400_000 for number in range(5)}, client=Client)
+    assert sorted(sizes) == [(1, 400_000), (2, 800_000), (2, 800_000)]
+
+
+def owner_repo(tree, private=False, name="o/.github"):
+    def change(routes):
+        routes[OWNER] = {"full_name": name, "private": private}
+        routes[f"{OWNER}/git/trees/HEAD"] = tree
+        routes[f"object:{sha('p')}"] = {"text": "Mail us.", "isTruncated": False}
+
+    return change
+
+
+def policy(*paths, truncated=False, **entry):
+    return {"truncated": truncated, "tree": [tree_entry(path, blob=sha("p"), **entry) for path in paths]}
+
+
+POLICY = policy("SECURITY.md")
+
+
+def test_policy_of_the_owner_is_as_of_today():
+    graph, _ = scanned(change=owner_repo(POLICY))
+    (node,) = file_nodes(graph)
+    assert (node.attributes["kind"], node.attributes["as_of"]) == ("security-policy", "scan")
+    assert node.source == {"repo": "o/.github", "url": "https://github.com/o/.github/blob/HEAD/SECURITY.md"}
+    assert place(graph, "owner-security-policy") == {
+        "place": "owner-security-policy", "result": "looked", "as_of": "scan"}
+
+
+@pytest.mark.parametrize("paths, used", [
+    (["SECURITY.md", "docs/SECURITY.md", ".github/SECURITY.md"], ".github/SECURITY.md"),
+    (["docs/SECURITY.md", "security.txt"], "security.txt"),
+    (["docs/SECURITY.md", "doc/SECURITY.md"], "docs/SECURITY.md"),
+    (["doc/SECURITY.md", "docs/a/SECURITY.md", "SECURITY.pdf", "docs/security-policy.md"], None),
+])
+def test_where_a_policy_of_the_owner_counts(paths, used):
+    graph, _ = scanned(change=owner_repo(policy(*paths)))
+    assert [n.attributes["path"] for n in file_nodes(graph)] == ([used] if used else [])
+
+
+@pytest.mark.parametrize("entry", [{"mode": LINK}, {"size": 512_001}])
+def test_policy_of_the_owner_that_was_not_opened(entry):
+    graph, _ = scanned(change=owner_repo(policy("SECURITY.md", **entry)))
+    assert files_of(graph) == {("security-policy", "SECURITY.md", "not-opened")}
+
+
+def test_policy_in_a_listing_of_the_owner_that_was_cut():
+    graph, _ = scanned(change=owner_repo(policy("SECURITY.md", truncated=True)))
+    assert files_of(graph) == {("security-policy", "SECURITY.md", "found")}
+    assert place(graph, "owner-security-policy")["result"] == "looked"
+
+
+@pytest.mark.parametrize("change, result", [
+    (None, "looked"),
+    (owner_repo(POLICY, private=True), "looked"),
+    (owner_repo(POLICY, name="other/.github"), "looked"),  # moved away, so GitHub no longer uses it
+    (owner_repo(GitHubError("empty", status=409)), "looked"),
+    (owner_repo(refused("SAML enforcement")), "not-allowed"),
+    (owner_repo(refused(BY_INTEGRATION)), "not-allowed"),
+    (owner_repo({"truncated": True, "tree": []}), "not-allowed"),
+])
+def test_no_policy_of_the_owner(change, result):
+    graph, _ = scanned(change=change)
+    assert files_of(graph) == set()
+    assert place(graph, "owner-security-policy")["result"] == result
+    assert "missing_permission" not in place(graph, "owner-security-policy")
+
+
+def test_other_errors_of_the_owners_repository_stop_the_report():
+    with pytest.raises(AdapterError, match="answered 502"):
+        scanned(change=owner_repo(GitHubError("answered 502", status=502)))
+
+
+def test_the_owners_repository_is_asked_unless_a_policy_was_found():
+    empty, client = scanned({"SECURITY.md": ""})
+    assert OWNER in client.requests and files_of(empty) == {("security-policy", "SECURITY.md", "empty")}
+    assert OWNER not in scanned({"SECURITY.md": "Mail us."})[1].requests
+
+
+def test_the_owners_repository_does_not_inherit_from_itself():
+    routes = {
+        path.replace("/repos/o/r", OWNER, 1): answer
+        for path, answer in range_routes([commit("a")]).items()
+        if path != OWNER
+    }
+    routes[OWNER] = {"full_name": "o/.github"}
+    client = FakeClient(routes)
+    graph = GitHubReleaseAdapter().scan(client, GitHubReleaseSource("o/.github", extended=True))
+    assert place(graph, "owner-security-policy") is None
+    assert client.requests.count(OWNER) == 1
+
+
+@pytest.mark.parametrize("route", [TREE, f"object:{sha('README.md')}", "/repos/o/r/releases/1/assets"])
+def test_a_refused_read_of_files_stops_the_report(route, monkeypatch):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    with pytest.raises(AdapterError, match="contents: read"):
+        scanned({"README.md": "x"}, change=lambda routes: routes.update({route: refused(BY_INTEGRATION)}))
+
+
+def test_a_text_that_github_does_not_find_stops_the_report():
+    with pytest.raises(AdapterError, match="could not find"):
+        scanned({"README.md": "x"}, change=lambda routes: routes.update({f"object:{sha('README.md')}": None}))
+
+
+def test_no_email_address_from_files():
+    text = "# Threat model by jo@example.org\nhttps://jo@example.org/x"
+    graph, _ = scanned(
+        {"docs/jo@example.org-threat-model.md": text, "docs/b.md": text, "CODEOWNERS": "* jo@example.org"},
+        release_files=["jo@example.org.sig"],
+        change=owner_repo(POLICY),
+    )
+    assert len(file_nodes(graph)) == 5
+    written = json.dumps(graph_to_dict(graph))
+    assert "jo@" not in written and "jo%40" not in written
+    assert graph.node("file_threat-model_2").source["url"] == f"https://github.com/o/r/tree/{sha('new')}"
+
+
+def test_release_files():
+    def change(routes):
+        routes["/repos/o/r/releases/1/assets"] += [
+            {"name": "a.sig", "size": 0, "state": "uploaded"}, {"name": "b.sig", "size": 0, "state": "starter"}]
+
+    graph, _ = scanned(release_files=["app.zip", "sbom.json"], change=change)
+    assert files_of(graph) == {("sbom-file", "sbom.json", "found"), ("signature-file", "a.sig", "empty")}
+    assert place(graph, "release-files") == {"place": "release-files", "result": "looked", "count": 3, "as_of": "scan"}
+
+
+@pytest.mark.parametrize("value, as_of", [(True, "release"), (False, "scan"), ("true", "scan"), (None, "scan")])
+def test_files_of_an_immutable_release_are_of_the_release(value, as_of):
+    def immutable(routes):
+        routes["/repos/o/r/releases/latest"]["immutable"] = value
+
+    graph, _ = scanned(release_files=["SHA256SUMS"], change=immutable)
+    assert place(graph, "release-files")["as_of"] == as_of
+    assert graph.node("file_checksum-file_1").attributes["as_of"] == as_of
+
+
+def test_a_release_without_an_id_stops_the_framework_report():
+    with pytest.raises(AdapterError, match="unexpected answer"):
+        scanned(change=lambda routes: routes["/repos/o/r/releases/latest"].pop("id"))

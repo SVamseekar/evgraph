@@ -11,10 +11,13 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import quote
 
 from evgraph.adapters._github_client import GitHubError, GitHubRefused, required_read_message
+
+if TYPE_CHECKING:
+    from evgraph.adapters._github_files import FilesRead
 
 MAX_COMMITS = 1000
 
@@ -31,6 +34,8 @@ class ReleaseInfo:
     commit_sha: str
     published_at: datetime | None  # None only for a --since tag that has no release
     prerelease: bool
+    id: int | None = None
+    immutable: bool = False  # True means that GitHub lets nobody replace its files
 
 
 @dataclass(frozen=True)
@@ -94,6 +99,8 @@ def _release_info(data: dict) -> ReleaseInfo:
         commit_sha="",
         published_at=parse_github_time(data["published_at"]),
         prerelease=bool(data["prerelease"]),
+        id=data.get("id"),
+        immutable=data.get("immutable") is True,
     )
 
 
@@ -300,8 +307,11 @@ class OptionalRead:
     missing_permission: str | None = None  # named only when GitHub says that the token lacks it
 
 
-def read_optional(read: Callable[[], Any], permission: str) -> OptionalRead:
-    """A refusal or a 404 is a result. Any other error goes on, because it says nothing about access."""
+def read_optional(read: Callable[[], Any], permission: str | None) -> OptionalRead:
+    """A refusal or a 404 is a result. Any other error goes on, because it says nothing about access.
+
+    `permission` is the one that the read needs, or None if no permission of the token would help.
+    """
     try:
         return OptionalRead(True, read())
     except GitHubRefused as exc:
@@ -320,6 +330,7 @@ class ReleaseSnapshot:
     pull_for_commit: dict[str, int]
     release_checks: tuple[CheckInfo, ...]
     workflow_runs: OptionalRead | None = None  # None means that evgraph did not ask
+    files: FilesRead | None = None  # the same
 
 
 def _on_commit(sha: str, fields: str) -> str:
@@ -341,7 +352,9 @@ def _query(client: Any, repo: str, selections: list[str], after: str | None = No
     )["repository"]
     answers = [data[f"q{i}"] for i in range(len(selections))]
     if any(answer is None for answer in answers):
-        raise GitHubError(f"GitHub could not find a commit or pull request it listed for {repo}. Run the command again.")
+        raise GitHubError(
+            f"GitHub could not find a commit, pull request or file it listed for {repo}. Run the command again."
+        )
     return answers
 
 
@@ -534,6 +547,10 @@ def fetch_release(
         private = record.get("private") is True
         # GitHub answers to an old or differently cased name; its records carry the real one.
         snapshot = _read_snapshot(client, record["full_name"], tag, since)
+        if extended:
+            from evgraph.adapters._github_files import read_files  # that module imports this one
+
+            snapshot = replace(snapshot, files=read_files(client, snapshot.repo, snapshot.range.release))
     except GitHubRefused as exc:
         raise GitHubError(required_read_message(exc, private=private), status=exc.status) from exc
     if not extended:

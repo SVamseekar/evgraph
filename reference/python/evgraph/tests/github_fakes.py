@@ -2,20 +2,26 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 
-from evgraph.adapters._github_client import GitHubError
+from evgraph.adapters._github_client import GitHubError, GitHubRefused
 
-_ALIAS = re.compile(r'(\w+): (object|pullRequest)\((?:oid|number): "?(\w+)"?\)')
+_ALIAS = re.compile(
+    r'(\w+): (?:(object|pullRequest)\((?:oid|number): "?(\w+)"?\)|object\(expression: ("(?:[^"\\]|\\.)*")\))'
+)
 PUBLISHED = "2026-01-10T00:00:00Z"
 MERGED = "2026-01-05T00:00:00Z"
+BY_INTEGRATION = "Resource not accessible by integration"
 
 
 class FakeClient:
     """Answers from `routes`; a route that is an exception is raised, an unknown one fails the test.
 
     REST routes are keyed by path. GraphQL routes are keyed by "object:<sha>" or "pullRequest:<number>",
-    with ":after:<cursor>" added for a later page.
+    with ":after:<cursor>" added for a later page. An object asked for by expression, such as
+    "<sha>:docs/a.md", is keyed by "object:<expression>".
     """
 
     def __init__(self, routes: dict) -> None:
@@ -41,7 +47,8 @@ class FakeClient:
     def graphql(self, query, variables):
         suffix = f":after:{variables['after']}" if variables.get("after") else ""
         found = {
-            alias: self._answer(f"{kind}:{name}{suffix}") for alias, kind, name in _ALIAS.findall(query)
+            alias: self._answer(f"object:{json.loads(expression)}" if expression else f"{kind}:{name}{suffix}")
+            for alias, kind, name, expression in _ALIAS.findall(query)
         }
         assert found, "query asks for no known object"
         return {"repository": found}
@@ -51,13 +58,24 @@ def not_found() -> GitHubError:
     return GitHubError("missing", status=404)
 
 
+def refused(said, fine_grained=False) -> GitHubRefused:
+    return GitHubRefused("the usual message", status=403, said=said, fine_grained=fine_grained)
+
+
 def sha(name) -> str:
     """A 40-character commit id that starts with something readable."""
     return str(name).encode().hex().ljust(40, "0")[:40]
 
 
 def release(tag, published=PUBLISHED, *, prerelease=False, draft=False) -> dict:
-    return {"tag_name": tag, "published_at": published, "prerelease": prerelease, "draft": draft}
+    return {
+        "id": 1,
+        "tag_name": tag,
+        "published_at": published,
+        "prerelease": prerelease,
+        "draft": draft,
+        "immutable": False,
+    }
 
 
 def commit(name, subject=None, tree=None) -> dict:
@@ -143,6 +161,28 @@ def add_pull(routes, number, brought, *, runs=(), statuses=(), merged=MERGED, **
     add_checks(routes, details.get("head") or f"head{number}", runs, statuses)
 
 
+def blob_id(path: str) -> str:
+    """sha(path), or a digest for a path that is too long to keep its id apart from others."""
+    return sha(path) if len(path.encode()) <= 20 else hashlib.sha1(path.encode()).hexdigest()
+
+
+def tree_entry(path, *, size=10, mode="100644", kind="blob", blob=None) -> dict:
+    entry = {"path": path, "mode": mode, "type": kind, "sha": blob or blob_id(path)}
+    return entry if size is None else {**entry, "size": size}
+
+
+def add_files(routes, files: dict[str, str], *, truncated=False, extra=()) -> None:
+    """The files at the release tag, path -> text. `extra` takes entries of the listing as GitHub sends them."""
+    tree = [tree_entry(path, size=len(text.encode())) for path, text in files.items()]
+    routes[f"/repos/o/r/git/trees/{sha('new')}"] = {"tree": [*tree, *extra], "truncated": truncated}
+    for path, text in files.items():
+        routes[f"object:{blob_id(path)}"] = {"text": text, "isTruncated": False}
+
+
+def add_release_files(routes, *names, size=10) -> None:
+    routes["/repos/o/r/releases/1/assets"] = [{"name": name, "size": size, "state": "uploaded"} for name in names]
+
+
 def range_routes(new, old=(), *, status="ahead", tag="v1.1.0", previous="v1.0.0") -> dict:
     """Two releases of o/r with `new` commits between them, and `old` ones only in the previous."""
     routes = {
@@ -165,6 +205,9 @@ def range_routes(new, old=(), *, status="ahead", tag="v1.1.0", previous="v1.0.0"
     add_tag(routes, tag, "new")
     add_tag(routes, previous, "old")
     add_checks(routes, "new")
+    add_files(routes, {})
+    add_release_files(routes)
+    routes["/repos/o/.github"] = not_found()
     for item in new:
         routes.setdefault(f"object:{item['sha']}", {"associatedPullRequests": page([])})
     return routes

@@ -166,18 +166,16 @@ def _behind_links(
 ) -> tuple[set[str], list[str]]:
     """The documents and the places that evgraph did not see because only a link leads to them.
 
-    `targets` holds the links in searched places, `read` the documents whose headings were read.
+    `targets` holds the links in searched places, `files` the files that are no links, and `read`
+    the documents whose headings were read.
     """
     documents, places = set(), []
     for link, target in targets.items():
-        if target in folders:
-            if _is_place(link) and not _is_place(target):
-                places.append(link)
-        elif _has_headings(link):
+        if _has_headings(link) and target not in folders:
             if target not in read:
                 documents.add(target or link)
-        elif target not in files and _is_place(link) and not posixpath.splitext(link)[1]:
-            places.append(link)  # it may lead to a folder
+        elif _is_place(link) and target not in files and not (target in folders and _is_place(target)):
+            places.append(link)  # it leads to a folder that is not searched, or may lead to one
     return documents, places
 
 
@@ -313,7 +311,8 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
 
     with_headings = {entry["path"] for entry in documents if _has_headings(entry["path"])}
     read = with_headings & texts.keys()
-    behind_links, linked_places = _behind_links(targets, paths, folders, read)
+    files = {entry["path"] for entry in entries if not _is_link(entry)}
+    behind_links, linked_places = _behind_links(targets, files, folders, read)
     submodules = [entry["path"] for entry in listed if entry["mode"] == _SUBMODULE and _is_place(entry["path"])]
 
     found: list[FoundFile] = []

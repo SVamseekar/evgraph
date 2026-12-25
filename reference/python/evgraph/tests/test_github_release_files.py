@@ -204,19 +204,36 @@ REAL = dict.fromkeys(["README.md", "docs/a.md", "docs/en/b.md", "src/model.md", 
     ("adr", "src/deep", (0, ["adr"])),
     # A link to a listed file hides no folder, and only files with headings can hide a document.
     ("docs/Makefile", "../src/deep/c.md", (0, [])),
-    ("docs/a.txt", "../gone.txt", (0, [])),
     ("COPYING", "src/model.md", (0, [])),
-    ("COPYING", "/etc/x", (0, [])),
+    ("docs/v1.3", "../vendor/g", (0, ["docs/v1.3"])),  # no listed folder, whatever the name
+    ("docs/a.txt", "../gone.txt", (0, ["docs/a.txt"])),
+    ("docs/logo.png", "../src/logo.png", (0, ["docs/logo.png"])),
+    ("COPYING", "/etc/x", (0, [])),  # not in a searched place as a folder
     ("source", "src", (0, [])),
     ("source.md", "src", (0, [])),
     # LICENSE was read, but not for headings.
     ("docs/license.rst", "../LICENSE", (1, [])),
-    # Not documents, or not in a searched place.
-    ("docs/logo.png", "../src/logo.png", (0, [])),
+    # Not in a searched place.
     ("lib/model.md", "../src/model.md", (0, [])),
 ])
 def test_where_a_link_leads(path, target, expected):
     assert unread(scanned(REAL, links={path: target})[0]) == expected
+
+
+@pytest.mark.parametrize("links, places", [
+    ({"docs": "documentation", "documentation": "site/a"}, ["docs"]),
+    ({"docs/guide": "../cur", "cur": "site/a"}, ["docs/guide"]),
+    ({"docs/a": "b", "docs/b": "a"}, ["docs/a", "docs/b"]),
+    ({"docs/a": "a"}, ["docs/a"]),
+    ({"docs/a.txt": "../cur", "cur": "site/a/x.md"}, ["docs/a.txt"]),
+])
+def test_a_link_to_a_link_is_not_followed(links, places):
+    assert unread(scanned({"site/a/x.md": "x"}, links=links)[0]) == (0, places)
+
+
+@pytest.mark.parametrize("name", ["docs/v1.2", "docs/guide"])
+def test_a_link_to_a_submodule_is_not_followed(name):
+    assert unread(scanned(links={name: "../vendor/g"}, extra=[submodule("vendor/g")])[0]) == (0, [name])
 
 
 @pytest.mark.parametrize("answer", [
@@ -226,6 +243,17 @@ def test_a_link_whose_target_did_not_come(answer):
         routes[f"object:{blob_id('docs/a2.md')}"] = answer
 
     assert unread(scanned(REAL, links={"docs/a2.md": "../README.md"}, change=change)[0]) == (1, [])
+
+
+def test_links_after_the_first_2000_have_an_unknown_target():
+    links = [f"docs/{number:04}.md" for number in range(2000)]
+    same = {"text": "../README.md", "isTruncated": False}
+    graph, _ = scanned(
+        {"README.md": "x"},
+        extra=[*(tree_entry(path, mode=LINK, blob=sha("same")) for path in links), tree_entry("docs/z.txt", mode=LINK)],
+        change=lambda routes: routes.update({f"object:{sha('same')}": same}),
+    )
+    assert unread(graph) == (0, ["docs/z.txt"])
 
 
 def test_a_document_that_was_not_read_counts_once():
@@ -295,8 +323,8 @@ PROJECT_FILES = {
 
 
 def test_links_are_not_opened():
-    names = ["SECURITY.md", "docs/threat-model.pdf", "CODEOWNERS", "go.mod", "Makefile", "uv.lock"]
-    graph, _ = scanned({"README.md": "x"}, links=dict.fromkeys(names, "README.md"))
+    links = dict.fromkeys(["SECURITY.md", "CODEOWNERS", "go.mod", "Makefile", "uv.lock"], "README.md")
+    graph, _ = scanned({"README.md": "x"}, links={**links, "docs/threat-model.pdf": "../README.md"})
     assert files_of(graph) == PROJECT_FILES | {
         ("security-policy", "SECURITY.md", "not-opened"),
         ("threat-model", "docs/threat-model.pdf", "not-opened"),

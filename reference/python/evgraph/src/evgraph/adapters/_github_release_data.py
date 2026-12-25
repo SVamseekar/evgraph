@@ -8,13 +8,17 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import quote
 
 from evgraph.adapters._github_client import GitHubError, GitHubRefused, required_read_message
+
+if TYPE_CHECKING:
+    from evgraph.adapters._github_files import FilesRead, TextChange
 
 MAX_COMMITS = 1000
 
@@ -31,6 +35,8 @@ class ReleaseInfo:
     commit_sha: str
     published_at: datetime | None  # None only for a --since tag that has no release
     prerelease: bool
+    id: int | None = None
+    immutable: bool = False  # True means that GitHub lets nobody replace its files
 
 
 @dataclass(frozen=True)
@@ -94,6 +100,8 @@ def _release_info(data: dict) -> ReleaseInfo:
         commit_sha="",
         published_at=parse_github_time(data["published_at"]),
         prerelease=bool(data["prerelease"]),
+        id=data.get("id"),
+        immutable=data.get("immutable") is True,
     )
 
 
@@ -237,6 +245,8 @@ COMMITS_PER_QUERY = 50
 PULLS_PER_QUERY = 20
 MAX_CHECK_SUITES = 1000
 MAX_LISTED_PULL_COMMITS = 250
+_LATER_START = "Choose a later starting point with --since TAG."
+_NO_FRAMEWORK = "It holds the last change to a threat model, which a report with --framework none does not need."
 PARALLEL_REQUESTS = 8
 
 _ACTOR = "{ login __typename }"
@@ -300,8 +310,11 @@ class OptionalRead:
     missing_permission: str | None = None  # named only when GitHub says that the token lacks it
 
 
-def read_optional(read: Callable[[], Any], permission: str) -> OptionalRead:
-    """A refusal or a 404 is a result. Any other error goes on, because it says nothing about access."""
+def read_optional(read: Callable[[], Any], permission: str | None) -> OptionalRead:
+    """A refusal or a 404 is a result. Any other error goes on, because it says nothing about access.
+
+    `permission` is the one that the read needs, or None if no permission of the token would help.
+    """
     try:
         return OptionalRead(True, read())
     except GitHubRefused as exc:
@@ -320,6 +333,11 @@ class ReleaseSnapshot:
     pull_for_commit: dict[str, int]
     release_checks: tuple[CheckInfo, ...]
     workflow_runs: OptionalRead | None = None  # None means that evgraph did not ask
+    files: FilesRead | None = None  # the same
+    design_changes: tuple[TextChange, ...] = ()  # the last change to each threat model that was looked at
+    # What is known of those commits only because they changed a threat model. The release did not bring it.
+    design_pulls: tuple[PullInfo, ...] = ()
+    design_pull_for_commit: dict[str, int] = field(default_factory=dict)
 
 
 def _on_commit(sha: str, fields: str) -> str:
@@ -330,8 +348,18 @@ def _on_pull(number: int, fields: str) -> str:
     return f"pullRequest(number: {number}) {{ {fields} }}"
 
 
-def _query(client: Any, repo: str, selections: list[str], after: str | None = None) -> list[dict]:
-    """The answer to each selection, in order."""
+def _query(
+    client: Any,
+    repo: str,
+    selections: list[str],
+    after: str | None = None,
+    listed: str = "commit or pull request",
+    missing_ok: bool = False,
+) -> list[dict | None]:
+    """The answer to each selection, in order. `listed` is what an error message calls them.
+
+    None is an answer only with `missing_ok`.
+    """
     owner, name = repo.split("/")
     fields = " ".join(f"q{i}: {selection}" for i, selection in enumerate(selections))
     declared = "$owner: String!, $name: String!" + (", $after: String" if after else "")
@@ -340,8 +368,8 @@ def _query(client: Any, repo: str, selections: list[str], after: str | None = No
         f"query({declared}) {{ repository(owner: $owner, name: $name) {{ {fields} }} }}", variables
     )["repository"]
     answers = [data[f"q{i}"] for i in range(len(selections))]
-    if any(answer is None for answer in answers):
-        raise GitHubError(f"GitHub could not find a commit or pull request it listed for {repo}. Run the command again.")
+    if not missing_ok and any(answer is None for answer in answers):
+        raise GitHubError(f"GitHub could not find a {listed} it listed for {repo}. Run the command again.")
     return answers
 
 
@@ -411,21 +439,24 @@ def _review_info(data: dict) -> ReviewInfo:
     )
 
 
-def _commits_of_large_pull(client: Any, repo: str, data: dict) -> list[dict]:
-    """GitHub lists at most 250 commits of a pull request, but compares any two points in full."""
+def _commits_of_large_pull(client: Any, repo: str, data: dict, advice: str) -> list[dict]:
+    """GitHub lists at most 250 commits of a pull request, but compares any two points in full.
+
+    `advice` is what an error message says to do if that is not enough.
+    """
     path = f"/repos/{repo}/compare/{data['baseRefOid']}...{data['headRefOid']}"
     shas = [commit["sha"] for commit in client.get_all(path, key="commits")]
     stated = data["commits"]["totalCount"]
     if len(shas) != stated:
         raise GitHubError(
             f"pull request #{data['number']} has {stated} commits. GitHub lists only {MAX_LISTED_PULL_COMMITS} "
-            "of them, so its authors cannot be read completely. Choose a later starting point with --since TAG."
+            f"of them, so its authors cannot be read completely. {advice}"
         )
     batches = _batches(shas, COMMITS_PER_QUERY)
     return [c for batch in batches for c in _query(client, repo, [_on_commit(sha, _COMMIT) for sha in batch])]
 
 
-def _pull_info(client: Any, repo: str, data: dict) -> PullInfo:
+def _pull_info(client: Any, repo: str, data: dict, advice: str) -> PullInfo:
     number = data["number"]
 
     def on_pull(fields: str) -> str:
@@ -433,7 +464,7 @@ def _pull_info(client: Any, repo: str, data: dict) -> PullInfo:
 
     reviews = _all_nodes(client, repo, data["reviews"], "reviews", _REVIEWS, on_pull)
     if data["commits"]["totalCount"] > MAX_LISTED_PULL_COMMITS:
-        commits = _commits_of_large_pull(client, repo, data)
+        commits = _commits_of_large_pull(client, repo, data, advice)
     else:
         nodes = _all_nodes(client, repo, data["commits"], "commits", _COMMITS, on_pull)
         commits = [node["commit"] for node in nodes]
@@ -466,6 +497,15 @@ def _pull_info(client: Any, repo: str, data: dict) -> PullInfo:
         reviews=tuple(_review_info(r) for r in reviews if r["submittedAt"] is not None),
         checks=(),
     )
+
+
+def _read_pulls(client: Any, repo: str, numbers: Iterable[int], advice: str = _LATER_START) -> list[PullInfo]:
+    """The pull requests by number, without their checks."""
+    return [
+        _pull_info(client, repo, data, advice)
+        for batch in _batches(sorted(set(numbers)), PULLS_PER_QUERY)
+        for data in _query(client, repo, [_on_pull(number, _PULL) for number in batch])
+    ]
 
 
 def _status_check(data: dict) -> CheckInfo:
@@ -534,12 +574,44 @@ def fetch_release(
         private = record.get("private") is True
         # GitHub answers to an old or differently cased name; its records carry the real one.
         snapshot = _read_snapshot(client, record["full_name"], tag, since)
+        if extended:
+            from evgraph.adapters._github_files import read_files  # that module imports this one
+
+            snapshot = replace(snapshot, files=read_files(client, snapshot.repo, snapshot.range.release))
+            snapshot = _with_design_changes(client, snapshot)
     except GitHubRefused as exc:
         raise GitHubError(required_read_message(exc, private=private), status=exc.status) from exc
     if not extended:
         return snapshot
     # After every required read, so that a missing required permission is reported first.
     return replace(snapshot, workflow_runs=_read_workflow_runs(client, snapshot))
+
+
+def _with_design_changes(client: Any, snapshot: ReleaseSnapshot) -> ReleaseSnapshot:
+    """Adds the last change to each threat model, and the pull request it came through."""
+    # that module imports this one
+    from evgraph.adapters._github_files import threat_model_changes, without_idle_pulls
+
+    repo, found = snapshot.repo, snapshot.range
+    changes = threat_model_changes(client, repo, found.release.commit_sha, snapshot.files, found.same_content)
+    # For the commits of the release this is known already.
+    known = {commit.sha for commit in found.commits}
+    shas = dict.fromkeys(c.commit.sha for c in changes if c.commit is not None and c.commit.sha not in known)
+    pull_for_commit = _pulls_for_commits(client, repo, list(shas), found.release.published_at)
+    all_pulls = {**snapshot.pull_for_commit, **pull_for_commit}
+    previous = None if found.previous is None else found.previous.commit_sha
+    changes = without_idle_pulls(
+        client, repo, snapshot.files, changes, all_pulls, found.release.commit_sha, previous
+    )
+    named = {change.commit.sha for change in changes if change.commit is not None}
+    pull_for_commit = {sha: number for sha, number in pull_for_commit.items() if sha in named}
+    numbers = set(pull_for_commit.values()) - {pull.number for pull in snapshot.pulls}
+    return replace(
+        snapshot,
+        design_changes=changes,
+        design_pulls=tuple(_read_pulls(client, repo, numbers, _NO_FRAMEWORK)),
+        design_pull_for_commit=pull_for_commit,
+    )
 
 
 def _read_workflow_runs(client: Any, snapshot: ReleaseSnapshot) -> OptionalRead:
@@ -557,10 +629,7 @@ def _read_snapshot(client: Any, repo: str, tag: str | None, since: str | None) -
 
     to_look_up = [c.sha for c in found.commits if c.sha not in found.same_content]
     pull_for_commit = _pulls_for_commits(client, repo, to_look_up, found.release.published_at)
-    pulls = []
-    for batch in _batches(sorted(set(pull_for_commit.values())), PULLS_PER_QUERY):
-        for data in _query(client, repo, [_on_pull(number, _PULL) for number in batch]):
-            pulls.append(_pull_info(client, repo, data))
+    pulls = _read_pulls(client, repo, pull_for_commit.values())
 
     checks = _read_checks(client, repo, {released, *(p.head_sha for p in pulls)})
     return ReleaseSnapshot(

@@ -3,7 +3,7 @@
   "uuid": "0b6f8c1e-6f0c-4c39-9a53-3f5b1c7d2e10",
   "metadata": {
    "title": "NIST SSDF 1.1, evgraph pack",
-   "last-modified": "2026-12-24T00:00:00Z",
+   "last-modified": "2026-12-25T00:00:00Z",
    "version": "0.1.0",
    "oscal-version": "1.2.3",
    "props": [
@@ -155,6 +155,42 @@
           "prose": "Identify and document all security requirements for organization-developed software to meet, and maintain the requirements over time."
          },
          {
+          "id": "PO.1.2_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "security-requirements-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PO.1.2.2",
+            "text": "Based on NIST example PO.1.2.2"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PO.1.2_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "Written security requirements"
+           }
+          ]
+         },
+         {
           "id": "PO.1.2_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
@@ -246,6 +282,42 @@
           "id": "PO.2.1_smt",
           "name": "statement",
           "prose": "Create new roles and alter responsibilities for existing roles as needed to encompass all parts of the SDLC. Periodically review and maintain the defined roles and responsibilities, updating them as needed."
+         },
+         {
+          "id": "PO.2.1_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "code-owners-file-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PO.2.1.7",
+            "text": "Based on NIST example PO.2.1.7"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PO.2.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A code owners file that names an owner"
+           }
+          ]
          },
          {
           "id": "PO.2.1_limit",
@@ -374,6 +446,42 @@
           "id": "PO.3.1_smt",
           "name": "statement",
           "prose": "Specify which tools or tool types must or should be included in each toolchain to mitigate identified risks, as well as how the toolchain components are to be integrated with each other."
+         },
+         {
+          "id": "PO.3.1_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "security-tool-list-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PO.3.1.2",
+            "text": "Based on NIST example PO.3.1.2"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PO.3.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A written list of security tools"
+           }
+          ]
          },
          {
           "id": "PO.3.1_limit",
@@ -534,6 +642,42 @@
           "id": "PO.4.1_smt",
           "name": "statement",
           "prose": "Define criteria for software security checks and track throughout the SDLC."
+         },
+         {
+          "id": "PO.4.1_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "security-criteria-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PO.4.1.3",
+            "text": "Based on NIST example PO.4.1.3"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PO.4.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "Written security criteria"
+           }
+          ]
          },
          {
           "id": "PO.4.1_limit",
@@ -803,6 +947,75 @@
           "prose": "Make software integrity verification information available to software acquirers."
          },
          {
+          "id": "PS.2.1_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "checksum-file-on-release"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PS.2.1.1",
+            "text": "Based on NIST example PS.2.1.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PS.2.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A file on the release that is named like a checksum file"
+           }
+          ]
+         },
+         {
+          "id": "PS.2.1_ev2",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "signature-file-on-release"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "a signature lets users check where a file comes from"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PS.2.1_ev2_obj",
+            "name": "assessment-objects",
+            "prose": "A file on the release that is named like a signature"
+           }
+          ]
+         },
+         {
           "id": "PS.2.1_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
@@ -912,6 +1125,42 @@
           "prose": "Collect, safeguard, maintain, and share provenance data for all components of each software release (e.g., in a software bill of materials .SBOM)."
          },
          {
+          "id": "PS.3.2_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "sbom-file-on-release"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PS.3.2.1",
+            "text": "Based on NIST example PS.3.2.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PS.3.2_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A file on the release that is named like an SBOM"
+           }
+          ]
+         },
+         {
           "id": "PS.3.2_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
@@ -977,6 +1226,39 @@
           "prose": "Use forms of risk modeling – such as threat modeling, attack modeling, or attack surface mapping – to help assess the security risk for the software."
          },
          {
+          "id": "PW.1.1_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "threat-model-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "a threat model is one of the forms of risk modeling that the task names"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.1.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A written threat model"
+           }
+          ]
+         },
+         {
           "id": "PW.1.1_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
@@ -1026,6 +1308,42 @@
           "id": "PW.1.2_smt",
           "name": "statement",
           "prose": "Track and maintain the software’s security requirements, risks, and design decisions."
+         },
+         {
+          "id": "PW.1.2_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "security-decision-record-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PW.1.2.2",
+            "text": "Based on NIST example PW.1.2.2"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.1.2_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A written record of a security decision"
+           }
+          ]
          },
          {
           "id": "PW.1.2_limit",
@@ -1119,6 +1437,42 @@
           "id": "PW.2.1_smt",
           "name": "statement",
           "prose": "Have 1) a qualified person (or people) who were not involved with the design and/or 2) automated processes instantiated in the toolchain review the software design to confirm and enforce that it meets all of the security requirements and satisfactorily addresses the identified risk information."
+         },
+         {
+          "id": "PW.2.1_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "design-document-change-reviewed"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PW.2.1.2",
+            "text": "Based on NIST example PW.2.1.2"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.2.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "An approval of the last change to a threat model"
+           }
+          ]
          },
          {
           "id": "PW.2.1_limit",
@@ -1242,6 +1596,39 @@
           "id": "PW.4.1_smt",
           "name": "statement",
           "prose": "Acquire and maintain well-secured software components (e.g., software libraries, modules, middleware, frameworks) from commercial, open-source, and other third-party developers for use by the organization’s software."
+         },
+         {
+          "id": "PW.4.1_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "lockfile-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "a lockfile records which versions of components are used"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.4.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A lockfile in the top folder"
+           }
+          ]
          },
          {
           "id": "PW.4.1_limit",
@@ -1434,6 +1821,75 @@
           "prose": "Follow all secure coding practices that are appropriate to the development languages and environment to meet the organization’s requirements."
          },
          {
+          "id": "PW.5.1_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "secure-coding-standard-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "a written standard shows which practices the project has chosen"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.5.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A written secure coding standard"
+           }
+          ]
+         },
+         {
+          "id": "PW.5.1_ev2",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "style-guide-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "related"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PW.5.1.7",
+            "text": "Based on NIST example PW.5.1.7"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.5.1_ev2_obj",
+            "name": "assessment-objects",
+            "prose": "A written style guide"
+           }
+          ]
+         },
+         {
           "id": "PW.5.1_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
@@ -1513,6 +1969,39 @@
           "prose": "Use compiler, interpreter, and build tools that offer features to improve executable security."
          },
          {
+          "id": "PW.6.1_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "exact-build-tool-version-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "an exact version shows which tool the project chose"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.6.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "An exact version of a build tool in a version file"
+           }
+          ]
+         },
+         {
           "id": "PW.6.1_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
@@ -1562,6 +2051,42 @@
           "id": "PW.6.2_smt",
           "name": "statement",
           "prose": "Determine which compiler, interpreter, and build tool features should be used and how each should be configured, then implement and use the approved configurations."
+         },
+         {
+          "id": "PW.6.2_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "compiler-safety-option-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PW.6.2.7",
+            "text": "Based on NIST example PW.6.2.7"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.6.2_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A safety option of the compiler in a build file"
+           }
+          ]
          },
          {
           "id": "PW.6.2_limit",
@@ -1620,6 +2145,42 @@
           "id": "PW.7.1_smt",
           "name": "statement",
           "prose": "Determine whether code review (a person looks directly at the code to find issues) and/or code analysis (tools are used to find issues in code, either in a fully automated way or in conjunction with a person) should be used, as defined by the organization."
+         },
+         {
+          "id": "PW.7.1_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "code-review-rule-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PW.7.1.1",
+            "text": "Based on NIST example PW.7.1.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.7.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A written rule for code review"
+           }
+          ]
          },
          {
           "id": "PW.7.1_limit",
@@ -1836,6 +2397,42 @@
           "prose": "Determine whether executable code testing should be performed to find vulnerabilities not identified by previous reviews, analysis, or testing and, if so, which types of testing should be used."
          },
          {
+          "id": "PW.8.1_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "security-test-plan-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PW.8.1.1",
+            "text": "Based on NIST example PW.8.1.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.8.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A written plan for security testing"
+           }
+          ]
+         },
+         {
           "id": "PW.8.1_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
@@ -1978,6 +2575,42 @@
           "id": "PW.9.2_smt",
           "name": "statement",
           "prose": "Implement the default settings (or groups of default settings, if applicable), and document each setting for software administrators."
+         },
+         {
+          "id": "PW.9.2_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "secure-settings-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PW.9.2.2",
+            "text": "Based on NIST example PW.9.2.2"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.9.2_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A written description of secure settings"
+           }
+          ]
          },
          {
           "id": "PW.9.2_limit",
@@ -2145,6 +2778,42 @@
           "id": "RV.1.3_smt",
           "name": "statement",
           "prose": "Have a policy that addresses vulnerability disclosure and remediation, and implement the roles, responsibilities, and processes needed to support that policy."
+         },
+         {
+          "id": "RV.1.3_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "security-policy-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "RV.1.3.1",
+            "text": "Based on NIST example RV.1.3.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "RV.1.3_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A written security policy"
+           }
+          ]
          },
          {
           "id": "RV.1.3_limit",

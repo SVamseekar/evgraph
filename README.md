@@ -184,7 +184,9 @@ does not let them read checks.
 - `--gate` returns exit code `1` for unmet expectations, and `--gate --strict`
   also when evgraph could not tell. A release without any changes does not pass
   the gate, and a first release does not pass `--gate --strict`, because there
-  is no earlier release to compare it with.
+  is no earlier release to compare it with. With a framework, plain `--gate` now
+  also fails when a document or file was not found, which is so for nearly every
+  release. Leave rules out with `--ignore RULE`, or use `--framework none`.
 - If you work alone, nobody else can approve your changes, so add
   `--ignore change-reviewed-by-second-person --ignore approval-covers-merged-code`.
   The findings stay in the report. Without `--strict`, the gate lets "could not
@@ -192,7 +194,9 @@ does not let them read checks.
   also when you ignore only `change-reviewed-by-second-person`.
 
 **A report on a private repository contains private information**: usernames,
-first lines of commit messages, and check names. Treat it like the
+first lines of commit messages, and check names. With a framework, it also shows
+file names, headings, the hosts of links, versions of languages and build tools,
+compiler options, and the names of files on the release. Treat it like the
 repository itself. Email addresses are never recorded.
 
 ### By framework (not yet released)
@@ -202,7 +206,8 @@ repository itself. Email addresses are never recorded.
 
 With `evgraph-ssdf` installed, `evgraph release` reports by the tasks of
 [NIST SSDF 1.1](https://doi.org/10.6028/NIST.SP.800-218), a list of 42 tasks
-for secure software development:
+for secure software development. This is a part of a report; `...` marks the
+questions that are left out here:
 
 ```bash
 evgraph release v0.2.0 --repo SVamseekar/evgraph
@@ -218,28 +223,36 @@ Who changed the code, and did someone else look?
   PW.7.2  No second person who can push approved any of 3 changes before merge: #10, #11, #12.
           Evgraph did not look for a code analysis tool.
           Reason: not there; did not look.
-  PS.1.1, PW.7.1, PO.2.1  Did not look: evgraph does not check this yet.
+  PW.7.1  No code review rule found under the English names evgraph knows, in the top folder,
+          .github/ or docs/.
+          Reason: not there.
+  PO.2.1  No CODEOWNERS file in .github/, the top folder or docs/.
+          Reason: not there.
+  PS.1.1  Did not look: evgraph does not check this yet.
 
-Was it scanned and tested for security?
-  Not visible from here:
-  PO.3.3, PW.4.4, PW.8.2, PO.3.1, PO.4.1, PO.4.2, PW.8.1, PW.5.1  Did not look: evgraph does not
-    check this yet.
+...
 
 Can users check what they download?
   Not visible from here:
-  PS.2.1, PS.3.1, PS.3.2  Did not look: evgraph does not check this yet.
+  PS.2.1  None of the 8 files on the release is named like a checksum file (as of today, not at the
+          release).
+          None of the 8 files on the release is named like a signature (as of today, not at the
+          release).
+          Reason: not there.
+  PS.3.2  None of the 8 files on the release is named like an SBOM (as of today, not at the
+          release).
+          Reason: not there.
+  PS.3.1  Did not look: evgraph does not check this yet.
 
-How was it built, and from what?
-  Not visible from here:
-  PW.4.1, PO.3.2, PO.5.1, PW.6.1, PW.6.2  Did not look: evgraph does not check this yet.
+...
 
 What happens when someone finds a vulnerability?
+  RV.1.3  Security policy: SECURITY.md.
+          Found only. Does not show that anyone answers.
   Not visible from here:
-  RV.1.3, RV.1.1, RV.1.2, RV.2.1, RV.2.2  Did not look: evgraph does not check this yet.
+  RV.1.1, RV.1.2, RV.2.1, RV.2.2  Did not look: evgraph does not check this yet.
 
-Are the security decisions written down?
-  Not visible from here:
-  PW.2.1, PO.1.2, PW.1.1, PW.1.2, PW.9.2  Did not look: evgraph does not check this yet.
+...
 
 Cannot be seen in a repository: 12 tasks
   PO.1.1, PO.1.3, PO.2.2, PO.2.3, PO.5.2, PW.1.3, PW.4.2, PW.9.1, RV.3.1, RV.3.2, RV.3.3, RV.3.4
@@ -253,9 +266,12 @@ it, "Found and cross-checked" that something was found and an independent record
 agrees with it, and "Found only" that nothing else confirms it. A task without
 evidence says why.
 
-- **Most tasks are not checked yet.** Only PW.7.2, code review and code
-  analysis, has rules so far, and evgraph does not look for code analysis tools
-  yet. 12 of the 42 tasks cannot be seen in a repository at all.
+- **18 of the 42 tasks have rules, and most of them can only say "Found only"
+  yet.** The exceptions are PW.7.2 and PW.2.1, which can show approvals that GitHub
+  recorded. 12 more tasks are not checked yet, and 12 cannot be seen in a
+  repository at all. Evgraph does not look for code analysis tools yet.
+- "As of today, not at the release" marks what may have changed since the
+  release, such as the files attached to it.
 - NIST did not make or endorse the pack, and no expert has reviewed the mapping.
 - There is no score. A report does not say whether a project follows the SSDF.
 
@@ -272,12 +288,91 @@ With a framework, only text output is available. `--gate` still counts the
 findings of every rule, also of rules that the framework report does not show.
 When the gate fails, evgraph prints up to five reasons to stderr.
 `--framework none --format json` lists the findings of every rule except
-`code-analysis-ran-on-release`, which speaks only when a framework is used.
+`code-analysis-ran-on-release` and the rules about documents and files, which
+speak only when a framework is used.
 
 **With a framework, `--gate --strict` fails for every release for now.** Evgraph
 does not look for code analysis tools yet, so `code-analysis-ran-on-release`
 always answers "could not tell". To leave that rule out, add
 `--ignore code-analysis-ran-on-release` or use `--framework none`.
+
+**Plain `--gate` now also fails when a document or file was not found**, which is
+so for nearly every release. Leave rules out with `--ignore RULE`, or use
+`--framework none`. The ids of the rules are in the
+[list of rules](reference/python/evgraph-rules/README.md#main-features).
+
+#### Documents and files
+
+Only for a report by framework, evgraph also looks for documents and files at the
+release tag.
+
+**Places.** Evgraph searches these places for documents:
+
+- the files directly in the top folder and in `.github/`
+- `docs/`, `doc/`, `adr/`, `adrs/` and `decisions/` at the top, with all their
+  subfolders
+
+If none is found there, the report mentions a document with a matching name in
+another place as "Related". It does not count.
+
+**Names.** Evgraph knows English names only. It looks for these words in the file
+name, and in the headings of Markdown and reStructuredText files. Capital
+letters, `-` and `_` make no difference. The same words in ordinary text do not
+count.
+
+| Document | Words in the file name or a heading |
+| --- | --- |
+| Security policy | "security policy", "reporting a vulnerability", "vulnerability disclosure"; also a file named only `SECURITY` in the top folder, `.github/`, `docs/` or `doc/` |
+| Threat model | "threat model" |
+| Security requirements | "security requirements" |
+| Secure coding standard | "secure coding" |
+| Code review rule | "code review" |
+| Security test plan | "security testing", "security test plan", "fuzzing" |
+| List of security tools | "security tools" |
+| Security criteria | "security criteria" |
+| Description of secure settings | "hardening", "secure configuration", "security settings" |
+| Style guide | "style guide", "coding style", "code style", "coding standard" |
+| Security decision record | "security", "vulnerability" or "threat" in a heading of a file in a folder `adr`, `adrs` or `decisions`, at the top or inside `docs/` or `doc/` |
+
+What to know about the answers:
+
+- **The content is not judged.** "Found" means that a document with such a name
+  or heading exists and has some text. An empty one, or GitHub's unfilled
+  template of a security policy, does not count.
+- **Changelogs are left out**: files and folders named like `CHANGELOG`,
+  `CHANGES`, `HISTORY`, `NEWS` or `release-notes`, also with a version or "old"
+  after the name.
+- **Links in a document are not opened.** The report names at most two of the
+  hosts they lead to, and at most three files.
+- **"Could not tell" is not "not there".** Evgraph says that it could not tell when
+  GitHub sent only part of the list of files, when a document has a matching name
+  but was not opened, such as a PDF, or when something could hide a document: a
+  link or submodule in a searched place, which evgraph does not follow, or a
+  Markdown or reStructuredText file that evgraph did not read. It does not read a
+  file that is too large (over 512,000 bytes), not text, or beyond the first 2,000
+  documents.
+- **The owner's security policy is as of today.** Only if the repository has no
+  security policy and no `SECURITY` file of its own does evgraph look in the
+  owner's public `.github` repository. It reads that repository as it is now, not
+  as it was at the release.
+
+Evgraph also looks for these files:
+
+| File | Where, and what evgraph reads |
+| --- | --- |
+| `CODEOWNERS` | `.github/`, the top folder or `docs/`. Owners are counted, not named |
+| Lockfile, such as `uv.lock` or `package-lock.json` | Top folder. Known by its name only |
+| Version file, such as `.python-version` or `go.mod` | Top folder. Counts if it names an exact version of a tool |
+| `Makefile`, `CMakeLists.txt`, `meson.build`, `configure.ac` | Top folder. Safety options of the compiler, for C and C++ only |
+| Checksum, signature and SBOM files | Files on the release. Known by their names only; nothing is downloaded. As of today, unless GitHub marks the release as immutable |
+
+**The review of a threat model (PW.2.1).** For at most three threat models,
+evgraph looks for the commit that last changed the text, and for an approval of
+its pull request. It compares each of the last 30 commits that touched the file
+with all its parents. It names a commit only if the text that commit left is the
+released one, and only if the pull request behind it did not leave the text as it
+was. Otherwise it says that it could not tell, for example when the file was only
+moved.
 
 #### Permissions in GitHub Actions
 

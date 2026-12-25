@@ -127,6 +127,20 @@ def test_framework_none_gives_the_plain_report(fake_github, monkeypatch, none):
     assert report.to_dict()
 
 
+def test_framework_none_asks_nothing_about_files(fake_github, monkeypatch):
+    install(monkeypatch, DEMO)
+    with_routes = scan_release(repo="o/r", token="t", framework="none").to_text()
+    asked = sorted(fake_github.requests)
+    added = [route for route in fake_github.routes if "/git/trees/" in route or "/assets" in route
+             or route == "/repos/o/.github"]
+    assert len(added) == 3
+    for route in added:
+        del fake_github.routes[route]
+    fake_github.requests.clear()
+    assert scan_release(repo="o/r", token="t", framework="none").to_text() == with_routes
+    assert sorted(fake_github.requests) == asked
+
+
 @pytest.mark.parametrize("framework", [None, "demo", "demo@1.0", read_pack(raw(DEMO), "demo/demo.json")])
 def test_chosen_framework_gives_the_framework_report(fake_github, monkeypatch, framework):
     install(monkeypatch, DEMO)

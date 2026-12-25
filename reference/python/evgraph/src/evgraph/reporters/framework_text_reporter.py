@@ -27,13 +27,14 @@ _REASONS = {
     Reason.MAY_BE_DELETED: "GitHub no longer has it, or may not",
 }
 _MAX_NAMED = 5
+_AS_OF_TODAY = " (as of today, not at the release)"
 _INDENT = "  "
 # Lines continue below the first word after the task numbers, unless the numbers pass this column.
 _LAST_NUMBER_COLUMN = 40
 
 
-class _Changes:
-    """The pull requests and commits of a graph: how each is named, and in which order."""
+class _Cited:
+    """What findings cite in a graph: how each pull request and commit is named, and what is of today."""
 
     def __init__(self, graph: EvidenceGraph) -> None:
         # Pull requests by number, then commits in the order of the graph.
@@ -41,6 +42,7 @@ class _Changes:
         commits = [n for n in graph.nodes if n.type == "Commit"]
         self._names = {n.id: self._name(n) for n in [*pulls, *commits]}
         self._places = {node_id: place for place, node_id in enumerate(self._names)}
+        self._of_today = {n.id for n in graph.nodes if n.attributes.get("as_of") == "scan"}
 
     @staticmethod
     def _name(node: EvidenceNode) -> str:
@@ -49,6 +51,12 @@ class _Changes:
     def is_about_one(self, finding: Finding) -> bool:
         """A finding cites what it is about first."""
         return finding.cited_node_ids[0] in self._names
+
+    def statement(self, finding: Finding) -> str:
+        """The statement of a finding as a sentence, marked if it rests on what was read today."""
+        if self._of_today.isdisjoint(finding.cited_node_ids):
+            return _sentence(finding.statement)
+        return _sentence(one_line(finding.statement).rstrip(".") + _AS_OF_TODAY)
 
     def among(self, findings: Iterable[Finding]) -> list[str]:
         """The names of the changes these findings are about."""
@@ -107,24 +115,24 @@ def _could_not_tell(unknown: list[str]) -> str:
     return f" Could not tell for {len(unknown)}: {_listed(unknown)}." if unknown else ""
 
 
-def _rule_text(result: RuleResult, changes: _Changes) -> str:
+def _rule_text(result: RuleResult, cited: _Cited) -> str:
     """What one linked rule says about the release."""
     if result.is_silent:
         text = f"{result.rule_name}: this check gave no answer."
     else:
-        met, not_met, unknown = (changes.among(found) for found in (result.met, result.not_met, result.unknown))
+        met, not_met, unknown = (cited.among(found) for found in (result.met, result.not_met, result.unknown))
         parts = []
         if met or not_met or unknown:
             if result.link.rule_id == "change-reviewed-by-second-person":
                 parts.append(_approvals(met, not_met, unknown))
             else:
                 parts.append(_numbers(result.rule_name, met, not_met, unknown))
-        parts += [_sentence(f.statement) for f in result.findings if not changes.is_about_one(f)]
+        parts += [cited.statement(f) for f in result.findings if not cited.is_about_one(f)]
         text = " ".join(dict.fromkeys(parts))
     return one_line(text if result.link.counts else f"Related: {text}")
 
 
-def _repeats_approvals(result: RuleResult, task: TaskResult, changes: _Changes) -> bool:
+def _repeats_approvals(result: RuleResult, task: TaskResult, cited: _Cited) -> bool:
     """Whether a related approval-covers-merged-code only says that no change was approved.
 
     change-reviewed-by-second-person in the same task has then already said so, change by change.
@@ -133,7 +141,7 @@ def _repeats_approvals(result: RuleResult, task: TaskResult, changes: _Changes) 
         result.link.rule_id == "approval-covers-merged-code"
         and not result.link.counts
         and not result.is_silent
-        and not any(changes.is_about_one(finding) for finding in result.findings)
+        and not any(cited.is_about_one(finding) for finding in result.findings)
         and any(each.link.rule_id == "change-reviewed-by-second-person" for each in task.results)
     )
 
@@ -154,9 +162,9 @@ def _wrap(text: str, indent: str) -> list[str]:
     )
 
 
-def _task_lines(result: TaskResult, changes: _Changes) -> list[str]:
+def _task_lines(result: TaskResult, cited: _Cited) -> list[str]:
     in_order = sorted(result.results, key=lambda each: not each.link.counts)
-    texts = [_rule_text(each, changes) for each in in_order if not _repeats_approvals(each, result, changes)]
+    texts = [_rule_text(each, cited) for each in in_order if not _repeats_approvals(each, result, cited)]
     if result.strength is not None:
         does_not_show = one_line(result.task.does_not_show or "").rstrip(".")
         limit = f" Does not show {does_not_show}." if does_not_show else ""
@@ -172,7 +180,7 @@ def _has_record(result: TaskResult) -> bool:
     return any(finding.reason is None for each in result.results if each.link.counts for finding in each.findings)
 
 
-def _question_lines(results: list[TaskResult], changes: _Changes) -> list[str]:
+def _question_lines(results: list[TaskResult], cited: _Cited) -> list[str]:
     """Tasks with evidence, tasks whose records speak against them or leave them open, then the others.
 
     Tasks no rule speaks to come last, in one entry.
@@ -180,10 +188,10 @@ def _question_lines(results: list[TaskResult], changes: _Changes) -> list[str]:
     with_evidence = [each for each in results if each.strength is not None]
     with_record = [each for each in results if each.strength is None and _has_record(each)]
     without = [each for each in results if each.strength is None and not _has_record(each)]
-    lines = [line for each in [*with_evidence, *with_record] for line in _task_lines(each, changes)]
+    lines = [line for each in [*with_evidence, *with_record] for line in _task_lines(each, cited)]
     if without:
         lines.append(f"{_INDENT}Not visible from here:")
-        lines += [line for each in without if each.results for line in _task_lines(each, changes)]
+        lines += [line for each in without if each.results for line in _task_lines(each, cited)]
         unchecked = [each.task.id for each in without if not each.results]
         if unchecked:
             lines += _entry(unchecked, ["Did not look: evgraph does not check this yet."])
@@ -215,14 +223,14 @@ def _missing_permission_lines(graph: EvidenceGraph) -> list[str]:
 
 def to_framework_text(graph: EvidenceGraph, result: FrameworkResult) -> str:
     """Renders the tasks of a framework as plain text, under the questions of its pack."""
-    changes = _Changes(graph)
+    cited = _Cited(graph)
     out = [*heading(graph), _pack_line(result.pack), *_missing_permission_lines(graph)]
     visible = [each for each in result.tasks if each.task.strongest is not None]
     for question in result.pack.questions:
         asked = [each for each in visible if each.task.question_id == question.id]
         if asked:
             asked.sort(key=lambda each: each.task.position)
-            out += ["", one_line(question.text), *_question_lines(asked, changes)]
+            out += ["", one_line(question.text), *_question_lines(asked, cited)]
     unseen = [each.task.id for each in result.tasks if each.task.strongest is None]
     if unseen:
         out += ["", f"Cannot be seen in a repository: {_count(len(unseen), 'task')}"]

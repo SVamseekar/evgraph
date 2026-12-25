@@ -8,7 +8,8 @@ from pathlib import Path
 
 import jsonschema
 
-from evgraph.packs import load_framework, read_pack
+from evgraph.discovery import discover_rules
+from evgraph.packs import check_rules, load_framework, read_pack
 from evgraph_core import EvidenceStrength
 
 R = EvidenceStrength.RECORDED_BY_PLATFORM
@@ -75,6 +76,61 @@ MAPPING = {
 }
 
 
+# The rules of each task and whether they count, in the order of the file. Written by hand from the mapping.
+LINKS = {
+    "PO.1.2": [("security-requirements-found", True)],
+    "PO.2.1": [("code-owners-file-found", True)],
+    "PO.3.1": [("security-tool-list-found", True)],
+    "PO.4.1": [("security-criteria-found", True)],
+    "PS.2.1": [("checksum-file-on-release", True), ("signature-file-on-release", True)],
+    "PS.3.2": [("sbom-file-on-release", True)],
+    "PW.1.1": [("threat-model-found", True)],
+    "PW.1.2": [("security-decision-record-found", True)],
+    "PW.2.1": [("design-document-change-reviewed", True)],
+    "PW.4.1": [("lockfile-found", True)],
+    "PW.5.1": [("secure-coding-standard-found", True), ("style-guide-found", False)],
+    "PW.6.1": [("exact-build-tool-version-found", True)],
+    "PW.6.2": [("compiler-safety-option-found", True)],
+    "PW.7.1": [("code-review-rule-found", True)],
+    "PW.7.2": [
+        ("change-reviewed-by-second-person", True),
+        ("code-analysis-ran-on-release", True),
+        ("approval-covers-merged-code", False),
+    ],
+    "PW.8.1": [("security-test-plan-found", True)],
+    "PW.9.2": [("secure-settings-found", True)],
+    "RV.1.3": [("security-policy-found", True)],
+}
+
+# The NIST example each rule is based on, and evgraph's reason where no example names what it looks for.
+EXAMPLES = {
+    "security-policy-found": "RV.1.3.1",
+    "security-requirements-found": "PO.1.2.2",
+    "security-decision-record-found": "PW.1.2.2",
+    "style-guide-found": "PW.5.1.7",
+    "code-review-rule-found": "PW.7.1.1",
+    "change-reviewed-by-second-person": "PW.7.2.1",
+    "code-analysis-ran-on-release": "PW.7.2.4",
+    "security-test-plan-found": "PW.8.1.1",
+    "security-tool-list-found": "PO.3.1.2",
+    "security-criteria-found": "PO.4.1.3",
+    "secure-settings-found": "PW.9.2.2",
+    "code-owners-file-found": "PO.2.1.7",
+    "checksum-file-on-release": "PS.2.1.1",
+    "sbom-file-on-release": "PS.3.2.1",
+    "compiler-safety-option-found": "PW.6.2.7",
+    "design-document-change-reviewed": "PW.2.1.2",
+}
+OWN_JUDGEMENTS = {
+    "threat-model-found": "a threat model is one of the forms of risk modeling that the task names",
+    "secure-coding-standard-found": "a written standard shows which practices the project has chosen",
+    "signature-file-on-release": "a signature lets users check where a file comes from",
+    "lockfile-found": "a lockfile records which versions of components are used",
+    "exact-build-tool-version-found": "an exact version shows which tool the project chose",
+    "approval-covers-merged-code": "an approval of an earlier commit does not show that the merged code was reviewed",
+}
+
+
 def controls(holder):
     for control in holder.get("controls", []):
         yield control
@@ -100,26 +156,37 @@ def test_tasks_match_the_agreed_mapping():
     assert Counter(strongest for strongest, _, _ in MAPPING.values()) == {R: 21, X: 4, F: 5, None: 12}
 
 
-def test_only_the_review_task_has_linked_rules():
-    assert {t.id: [(link.rule_id, link.counts) for link in t.rules] for t in PACK.tasks if t.rules} == {
-        "PW.7.2": [
-            ("change-reviewed-by-second-person", True),
-            ("code-analysis-ran-on-release", True),
-            ("approval-covers-merged-code", False),
-        ]
-    }
+def test_tasks_have_the_agreed_rules():
+    assert {t.id: [(link.rule_id, link.counts) for link in t.rules] for t in PACK.tasks if t.rules} == LINKS
+
+
+def test_every_linked_rule_exists_and_is_strong_enough():
+    check_rules(PACK, discover_rules())
 
 
 def test_cited_nist_examples_exist():
     cited = [
-        (task.id, example)
+        (link.rule_id, example)
         for task in PACK.tasks
         for link in task.rules
         for example in re.findall(r"NIST example (\S+)", link.basis)
     ]
-    assert cited == [("PW.7.2", "PW.7.2.1"), ("PW.7.2", "PW.7.2.4")]
-    for task_id, example in cited:
-        assert example in NIST["examples"][task_id]
+    assert sorted(cited) == sorted(EXAMPLES.items())
+    for task in PACK.tasks:
+        for link in task.rules:
+            for example in re.findall(r"NIST example (\S+)", link.basis):
+                assert example.rsplit(".", 1)[0] == task.id
+                assert example in NIST["examples"][task.id]
+
+
+def test_links_without_a_nist_example_say_why():
+    own = {
+        link.rule_id: link.basis.removeprefix("Evgraph's own judgement: ")
+        for task in PACK.tasks
+        for link in task.rules
+        if link.basis.startswith("Evgraph's own judgement: ")
+    }
+    assert own == OWN_JUDGEMENTS
 
 
 def test_retired_numbers_say_where_they_moved():

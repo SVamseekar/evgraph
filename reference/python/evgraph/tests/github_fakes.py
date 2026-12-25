@@ -2,20 +2,28 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 
-from evgraph.adapters._github_client import GitHubError
+from evgraph.adapters._github_client import GitHubError, GitHubRefused
 
-_ALIAS = re.compile(r'(\w+): (object|pullRequest)\((?:oid|number): "?(\w+)"?\)')
+_ALIAS = re.compile(
+    r'(\w+): (?:(object|pullRequest)\((?:oid|number): "?(\w+)"?\)|object\(expression: ("(?:[^"\\]|\\.)*")\))'
+)
 PUBLISHED = "2026-01-10T00:00:00Z"
 MERGED = "2026-01-05T00:00:00Z"
+BY_INTEGRATION = "Resource not accessible by integration"
+OWNER = "/repos/o/.github"  # the repository of o that holds files for all of its repositories
 
 
 class FakeClient:
     """Answers from `routes`; a route that is an exception is raised, an unknown one fails the test.
 
     REST routes are keyed by path. GraphQL routes are keyed by "object:<sha>" or "pullRequest:<number>",
-    with ":after:<cursor>" added for a later page.
+    with ":after:<cursor>" added for a later page. An object asked for by expression, such as
+    "<sha>:docs/a.md", is keyed by "object:<expression>". The commits of one path have the key
+    "/repos/o/r/commits?path=<path>", with "&sha=<sha>" added where that route is given.
     """
 
     def __init__(self, routes: dict) -> None:
@@ -32,7 +40,11 @@ class FakeClient:
         return answer
 
     def get(self, path, params=None):
-        return self._answer(path)
+        if "path" not in (params or {}):
+            return self._answer(path)
+        route = f"{path}?path={params['path']}"
+        from_commit = f"{route}&sha={params['sha']}"
+        return self._answer(from_commit if from_commit in self.routes else route)
 
     def get_all(self, path, params=None, key=None):
         answer = self._answer(path)
@@ -41,7 +53,8 @@ class FakeClient:
     def graphql(self, query, variables):
         suffix = f":after:{variables['after']}" if variables.get("after") else ""
         found = {
-            alias: self._answer(f"{kind}:{name}{suffix}") for alias, kind, name in _ALIAS.findall(query)
+            alias: self._answer(f"object:{json.loads(expression)}" if expression else f"{kind}:{name}{suffix}")
+            for alias, kind, name, expression in _ALIAS.findall(query)
         }
         assert found, "query asks for no known object"
         return {"repository": found}
@@ -51,13 +64,24 @@ def not_found() -> GitHubError:
     return GitHubError("missing", status=404)
 
 
+def refused(said, fine_grained=False) -> GitHubRefused:
+    return GitHubRefused("the usual message", status=403, said=said, fine_grained=fine_grained)
+
+
 def sha(name) -> str:
     """A 40-character commit id that starts with something readable."""
     return str(name).encode().hex().ljust(40, "0")[:40]
 
 
 def release(tag, published=PUBLISHED, *, prerelease=False, draft=False) -> dict:
-    return {"tag_name": tag, "published_at": published, "prerelease": prerelease, "draft": draft}
+    return {
+        "id": 1,
+        "tag_name": tag,
+        "published_at": published,
+        "prerelease": prerelease,
+        "draft": draft,
+        "immutable": False,
+    }
 
 
 def commit(name, subject=None, tree=None) -> dict:
@@ -96,6 +120,36 @@ def pull_commit(name, *logins, parents=1) -> dict:
     return {"commit": {"oid": sha(name), "parents": {"totalCount": parents}, "author": users[0], "authors": page(users)}}
 
 
+def merge_commit(name, *parents, first_through=None) -> dict:
+    """The commit that a pull request was merged with. For one with a single parent, see land.
+
+    `first_through` is the pull request that the first parent came through.
+    """
+    through = {"nodes": [] if first_through is None else [{"number": first_through}]}
+    nodes = [{"oid": sha(parent), "associatedPullRequests": through} for parent in parents[:1]]
+    return {"oid": sha(name), "parents": {"totalCount": len(parents), "nodes": nodes}}
+
+
+def land(routes, number, *names, onto="base") -> None:
+    """Merges a pull request as these commits, oldest first: one for a squash, or each for a rebase."""
+    parents = ("earlier", onto, *names)
+    through = (number + 1000, *[number] * len(names))
+    history = [
+        {
+            "oid": sha(name),
+            "parents": {"totalCount": 1, "nodes": [{"oid": sha(parent)}]},
+            "associatedPullRequests": {"nodes": [{"number": by}]},
+        }
+        for name, parent, by in zip((onto, *names), parents, through)
+    ]
+    routes[f"pullRequest:{number}"].update(
+        commits=page([pull_commit(name) for name in names]),
+        mergeCommit=merge_commit(names[-1], (onto, *names)[-2], first_through=through[-2]),
+    )
+    routes[f"object:{sha(names[-1])}"]["history"] = {"nodes": history[::-1]}
+    routes[f"/repos/o/r/compare/{sha(names[-1])}...{sha('new')}"] = {"status": "ahead"}
+
+
 def pull(number, *, author="alice", kind="User", merged=MERGED, merged_by="alice", head=None, reviews=None, commits=None):
     head = head or f"head{number}"
     return {
@@ -107,6 +161,7 @@ def pull(number, *, author="alice", kind="User", merged=MERGED, merged_by="alice
         "headRefOid": sha(head),
         "reviews": reviews if isinstance(reviews, dict) else page(reviews or []),
         "commits": commits if isinstance(commits, dict) else page(commits or [pull_commit(head)]),
+        "mergeCommit": merge_commit("merge", "base", head),
     }
 
 
@@ -143,6 +198,79 @@ def add_pull(routes, number, brought, *, runs=(), statuses=(), merged=MERGED, **
     add_checks(routes, details.get("head") or f"head{number}", runs, statuses)
 
 
+def blob_id(path: str) -> str:
+    """sha(path), or a digest for a path that is too long to keep its id apart from others."""
+    return sha(path) if len(path.encode()) <= 20 else hashlib.sha1(path.encode()).hexdigest()
+
+
+def tree_entry(path, *, size=10, mode="100644", kind="blob", blob=None) -> dict:
+    entry = {"path": path, "mode": mode, "type": kind, "sha": blob or blob_id(path)}
+    return entry if size is None else {**entry, "size": size}
+
+
+def add_files(routes, files: dict[str, str], *, links: dict[str, str] | None = None, truncated=False, extra=()) -> None:
+    """The files at the release tag, path -> text, and symbolic links, path -> target.
+
+    `extra` takes entries of the listing as GitHub sends them. No file has a commit yet; see add_history.
+    """
+    links = links or {}
+    folders = {path[:at] for path in (*files, *links) for at, char in enumerate(path) if char == "/"}
+    tree = [
+        *(tree_entry(path, mode="040000", kind="tree", size=None) for path in folders),
+        *(tree_entry(path, size=len(text.encode())) for path, text in files.items()),
+        *(tree_entry(path, size=len(target.encode()), mode="120000") for path, target in links.items()),
+    ]
+    routes[f"/repos/o/r/git/trees/{sha('new')}"] = {"tree": [*tree, *extra], "truncated": truncated}
+    for path, text in (files | links).items():
+        routes[f"object:{blob_id(path)}"] = {"text": text, "isTruncated": False}
+        routes[f"/repos/o/r/commits?path={path}"] = []
+
+
+def add_history(routes, path, *versions, parents=None, start=None) -> None:
+    """The commits that changed a file, as (name, text), newest first.
+
+    The first parent of each is the next older one, unless `parents` holds another as name -> (name, text).
+    `start` is the commit they are asked for from, if not any. A text of None means that the file was
+    not there. A dict is the answer as GitHub sends it.
+    """
+    following = [*versions[1:], None]
+    listed = []
+    for (name, text), older in zip(versions, following):
+        parent = (parents or {}).get(name, older)
+        listed.append({**commit(name), "parents": [] if parent is None else [{"sha": sha(parent[0])}]})
+        for at, content in ((name, text), *([] if parent is None else [parent])):
+            answer = {"text": content, "isTruncated": False} if isinstance(content, str) else content
+            routes[f"object:{sha(at)}:{path}"] = answer
+        routes.setdefault(f"object:{sha(name)}", {"associatedPullRequests": page([])})
+    # What a pull request brings unless a test says otherwise: "merge" puts the newest text on "base".
+    routes.setdefault(f"object:{sha('base')}:{path}", {"text": "before", "isTruncated": False})
+    routes.setdefault(f"object:{sha('merge')}:{path}", routes[f"object:{sha(versions[0][0])}:{path}"])
+    routes[f"/repos/o/r/commits?path={path}" + (f"&sha={sha(start)}" if start else "")] = listed
+
+
+def add_release_files(routes, *names, size=10) -> None:
+    routes["/repos/o/r/releases/1/assets"] = [{"name": name, "size": size, "state": "uploaded"} for name in names]
+
+
+def owner_repo(tree, private=False, name="o/.github"):
+    """A change to routes that gives the owner a .github repository with this listing."""
+
+    def change(routes):
+        routes[OWNER] = {"full_name": name, "private": private}
+        routes[f"{OWNER}/git/trees/HEAD"] = tree
+        routes[f"object:{sha('p')}"] = {"text": "Mail us.", "isTruncated": False}
+
+    return change
+
+
+def policy(*paths, truncated=False, **entry):
+    """The listing of the owner's repository with these files, which all read "Mail us."."""
+    return {"truncated": truncated, "tree": [tree_entry(path, blob=sha("p"), **entry) for path in paths]}
+
+
+POLICY = policy("SECURITY.md")
+
+
 def range_routes(new, old=(), *, status="ahead", tag="v1.1.0", previous="v1.0.0") -> dict:
     """Two releases of o/r with `new` commits between them, and `old` ones only in the previous."""
     routes = {
@@ -162,9 +290,14 @@ def range_routes(new, old=(), *, status="ahead", tag="v1.1.0", previous="v1.0.0"
             "commits": list(old),
         },
     }
+    for name in ("new", "old"):  # see add_history
+        routes[f"/repos/o/r/compare/{sha('merge')}...{sha(name)}"] = {"status": "ahead"}
     add_tag(routes, tag, "new")
     add_tag(routes, previous, "old")
     add_checks(routes, "new")
+    add_files(routes, {})
+    add_release_files(routes)
+    routes["/repos/o/.github"] = not_found()
     for item in new:
         routes.setdefault(f"object:{item['sha']}", {"associatedPullRequests": page([])})
     return routes

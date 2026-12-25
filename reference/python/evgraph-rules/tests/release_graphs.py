@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime, timezone
 from itertools import count
 
@@ -17,12 +18,12 @@ AFTER_RELEASE = "2026-01-11T00:00:00Z"
 _ids = count(1)
 
 
-def node(node_id, node_type, attributes) -> EvidenceNode:
+def node(node_id, node_type, attributes, repo="o/r") -> EvidenceNode:
     return EvidenceNode(
         id=node_id,
         type=node_type,
         observed_at=NOW,
-        source={"repo": "o/r", "url": f"https://github.com/o/r/{node_id}"},
+        source={"repo": repo, "url": f"https://github.com/{repo}/{node_id}"},
         evidence_level=EvidenceLevel.STRUCTURAL,
         attributes=attributes,
     )
@@ -60,9 +61,11 @@ def release_graph(
     release_checks=(),
     compare_status="ahead",
     previous=True,
-    lookups: dict[str, str] | None = None,
+    lookups: dict[str, str | dict] | None = None,
+    files=(),
 ) -> EvidenceGraph:
-    """`pulls` come from pull(); `commits` and `rewritten` are (sha, subject) pairs; `lookups` maps place to result."""
+    """`pulls` come from pull(); `commits` and `rewritten` are (sha, subject) pairs; `lookups` maps place to a result, or to the
+    lookup's attributes. `files` are File attributes; a "repo" among them is the repository that holds the file."""
     target = "release_v1.1.0"
     nodes = [
         node(
@@ -136,5 +139,14 @@ def release_graph(
     for attributes in release_checks:
         add(target, "CHECKED_BY", f"check_{next(_ids)}", "Check", attributes)
     for place, result in (lookups or {}).items():
-        add(target, "LOOKED_AT", f"lookup_{place}", "Lookup", {"place": place, "result": result})
+        attributes = result if isinstance(result, dict) else {"result": result}
+        add(target, "LOOKED_AT", f"lookup_{place}", "Lookup", {"place": place, **attributes})
+    numbers: Counter[str] = Counter()
+    for item in files:
+        attributes = dict(item)
+        repo = attributes.pop("repo", "o/r")
+        numbers[attributes["kind"]] += 1
+        node_id = f"file_{attributes['kind']}_{numbers[attributes['kind']]}"
+        nodes.append(node(node_id, "File", attributes, repo))
+        link(target, "HAS_FILE", node_id)
     return EvidenceGraph(graph_id="g", created_at=NOW, nodes=tuple(nodes), edges=tuple(edges))

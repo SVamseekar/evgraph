@@ -2,8 +2,9 @@
 
 The graph shape is the one the GitHub release adapter documents. A graph
 without a target Release node gives every rule nothing to say. With one, every
-rule answers, except code-analysis-ran-on-release, which also needs the lookup
-it reports on. A finding that rests on missing evidence gives its reason.
+rule answers, except those that rest on a lookup made only for some reports:
+code-analysis-ran-on-release and the rules about documents and files. A finding
+that rests on missing evidence gives its reason.
 """
 
 from __future__ import annotations
@@ -25,6 +26,9 @@ from evgraph_core import (
 
 REASONING_CLASS = EvidenceLevel.CONSISTENCY
 DECISIONS = frozenset({"APPROVED", "CHANGES_REQUESTED", "DISMISSED"})
+# How many things a statement names, so that it cannot grow without limit.
+MAX_LISTED = 3
+PARTIAL_LISTING = "GitHub sent only part of the list of files"
 
 
 def parse_time(value: str | None) -> datetime | None:
@@ -35,13 +39,18 @@ def parse_time(value: str | None) -> datetime | None:
 
 
 def finding(
-    rule_id: str, outcome: Outcome, statement: str, cited: list[EvidenceNode], reason: Reason | None = None
+    rule_id: str,
+    outcome: Outcome,
+    statement: str,
+    cited: list[EvidenceNode],
+    reason: Reason | None = None,
+    reasoning_class: EvidenceLevel = REASONING_CLASS,
 ) -> Finding:
     ids = [n.id for n in cited]
     return Finding(
         id=stable_finding_id(rule_id, ids),
         rule_id=rule_id,
-        level=compute_finding_level(REASONING_CLASS, cited),
+        level=compute_finding_level(reasoning_class, cited),
         outcome=outcome,
         statement=statement,
         cited_node_ids=tuple(ids),
@@ -55,6 +64,15 @@ def pull_name(pull: EvidenceNode) -> str:
 
 def commit_name(commit: EvidenceNode) -> str:
     return f'Commit {commit.attributes["sha"][:7]} "{commit.attributes["subject"]}"'
+
+
+def listed(names: list[str], separator: str = ", ", limit: int = MAX_LISTED) -> str:
+    """The first names, and how many more there are."""
+    if len(names) > limit:
+        return f"{separator.join(names[:limit])} and {len(names) - limit} more"
+    if separator == ", " and len(names) > 1:
+        return f"{separator.join(names[:-1])} and {names[-1]}"
+    return separator.join(names)
 
 
 class ReleaseGraph:
@@ -80,6 +98,25 @@ class ReleaseGraph:
         """What a finding about missing evidence cites: its subject first, where it was looked for last."""
         lookup = self.lookup(place)
         return cited if lookup is None else [*cited, lookup]
+
+    def files(self, kind: str) -> list[EvidenceNode]:
+        """The documents or files of one kind, in graph order."""
+        if self.target is None:
+            return []
+        return [n for n in self.linked(self.target.id, "HAS_FILE") if n.attributes["kind"] == kind]
+
+    def is_held_elsewhere(self, file: EvidenceNode) -> bool:
+        """Whether another repository than the release's own holds the file."""
+        return file.source["repo"] != self.target.attributes["repo"]
+
+    def file_name(self, file: EvidenceNode, *, heading: bool = True) -> str:
+        """The path, with the repository if it is another one, and the heading that was found."""
+        name = file.attributes["path"]
+        if self.is_held_elsewhere(file):
+            name += f" in {file.source['repo']}"
+        if heading and "heading" in file.attributes:
+            name += f', heading "{file.attributes["heading"]}"'
+        return name
 
     def previous(self) -> EvidenceNode | None:
         return None if self.target is None else next(iter(self.linked(self.target.id, "PRECEDED_BY")), None)
@@ -140,6 +177,30 @@ class ReleaseGraph:
         ]
 
 
+def related_sentence(release: ReleaseGraph, files: list[EvidenceNode]) -> str:
+    """What to add about files that have a matching name outside the searched places."""
+    if not files:
+        return ""
+    names = listed([release.file_name(f) for f in files])
+    if len(files) == 1:
+        return f". Related: {names} has such a name in another place"
+    return f". Related: {names} have such names in other places"
+
+
+def not_opened(names: str, count: int) -> str:
+    """What to say about files that match by name only, because their content was not read."""
+    if count == 1:
+        return f"{names} has a matching name, but evgraph did not open it"
+    return f"{names} have matching names, but evgraph did not open them"
+
+
+def not_followed(places: list[str]) -> str:
+    """Why nothing can be said while a link or submodule hides a searched place."""
+    if len(places) == 1:
+        return f"{places[0]} is a link or submodule that evgraph did not follow"
+    return f"{listed(places)} are links or submodules that evgraph did not follow"
+
+
 def no_changes_finding(rule_id: str, release: ReleaseGraph, place: str) -> Finding:
     """The answer of a rule about changes for a target release that has none."""
     previous = release.previous()
@@ -173,6 +234,10 @@ def without_merge_authors(pull: EvidenceNode, approvals: list[EvidenceNode]) -> 
     """Approvals by people who made no merge commit in the pull request. A merge commit can hold hand-made changes."""
     mergers = {login.lower() for login in pull.attributes["merge_authors"]}
     return [r for r in approvals if r.attributes["reviewer"].lower() not in mergers]
+
+
+def on_last_commit(pull: EvidenceNode, approvals: list[EvidenceNode]) -> list[EvidenceNode]:
+    return [r for r in approvals if r.attributes["commit_sha"] == pull.attributes["head_sha"]]
 
 
 def names(reviews: Iterable[EvidenceNode]) -> str:

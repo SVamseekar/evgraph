@@ -56,11 +56,11 @@ def _add_format_argument(subparser: argparse.ArgumentParser) -> None:
     )
 
 
-def _add_gate_arguments(subparser: argparse.ArgumentParser) -> None:
+def _add_gate_arguments(subparser: argparse.ArgumentParser, gate_note: str = "") -> None:
     subparser.add_argument(
         "--gate",
         action="store_true",
-        help="Return exit code 1 when gate findings should fail a pipeline.",
+        help="Return exit code 1 when gate findings should fail a pipeline." + gate_note,
     )
     subparser.add_argument(
         "--strict",
@@ -97,7 +97,11 @@ def _add_release_parser(subparsers) -> None:
         metavar="NAME",
         help="Report by framework: NAME, NAME@VERSION, or none (default: the installed one)",
     )
-    _add_gate_arguments(release_parser)
+    _add_gate_arguments(
+        release_parser,
+        " With a framework, it also fails when a document or file was not found, which is so for nearly every "
+        "release: leave rules out with --ignore RULE_ID, or use --framework none.",
+    )
     release_parser.add_argument(
         "--ignore",
         action="append",

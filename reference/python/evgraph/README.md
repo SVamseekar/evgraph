@@ -35,9 +35,11 @@ findings for whoever is reading the output.
   evidence.
 - **`scan_release(tag, repo=..., since=..., framework=...)`** — *not yet
   released.* Reads what GitHub recorded about one release: its changes, their
-  reviews and their checks. The first six of the seven
+  reviews and their checks. With a framework it also looks for documents and files
+  at the release tag, and for checksum, signature and SBOM files on the release. The
   [release rules](https://github.com/SVamseekar/evgraph/blob/main/reference/python/evgraph-rules/README.md)
-  always answer, and a finding that lacks evidence carries a `reason`.
+  about history, changes and checks always answer; the others answer only with a
+  framework. A finding that lacks evidence carries a `reason`.
   `report.to_text()` prints the report for a person.
 - **Framework packs** — *not yet released.* With a pack such as `evgraph-ssdf`
   installed, `scan_release()` groups the findings by the tasks of that framework,
@@ -53,7 +55,9 @@ findings for whoever is reading the output.
   `ignore` (*not yet released*) takes the ids of rules to leave out of the
   decision. For a report by framework, `fail_on_inconclusive=True` always fails for
   now unless `ignore` holds `code-analysis-ran-on-release`, because evgraph does
-  not look for code analysis tools yet.
+  not look for code analysis tools yet. With `fail_on_inconclusive=False` the gate
+  now also fails when a document or file was not found, which is so for nearly every
+  release. Leave rules out with `ignore`, or use `framework="none"`.
 - **Adapters** — `Model Card` (JSON: model card + approval + deployment,
   linked into one graph), `dataset manifest` (CSV: one `Dataset` node per
   row), and `MLflow model registry` (maps `RegisteredModel`, `ModelVersion`,

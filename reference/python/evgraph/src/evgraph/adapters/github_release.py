@@ -7,13 +7,30 @@ returning a graph built from an incomplete read. If GitHub refuses an optional
 read, the graph is built without it and says so.
 
 The target release is linked by LOOKED_AT to one Lookup node per place, whose
-result is "looked", "did-not-look" or "not-allowed", so that missing evidence
-can name where it was searched for. "not-allowed" means that GitHub did not show
-it to this token; "missing_permission" is added only when GitHub says that the
-token lacks a permission.
+result is "looked", "incomplete", "did-not-look" or "not-allowed", so that missing
+evidence can name where it was searched for. "incomplete" means that GitHub sent
+only part of the list of files. "not-allowed" means that GitHub did not show it to
+this token; "missing_permission" is added only when GitHub says that the token
+lacks a permission.
 
-Usernames are recorded; email addresses never are. The graph of a private
-repository contains private information.
+For a framework report the release is also linked by HAS_FILE to one File node per
+kind of document or file that was recognized: in the repository at the release, on
+the release, or in the owner's .github repository. Its "as_of" is "release", or
+"scan" for what may have changed since the release.
+
+A threat model in the repository is linked by TEXT_LAST_CHANGED_IN to the commit that
+last changed its text, and that commit by MERGED_THROUGH to its pull request. The
+commit is named only if it made the text that the release has, did not only move the
+file, and did not come through a pull request that left the text as it was. If the
+release did not bring it, no INCLUDES edge leads to it, and the checks of a pull
+request read only for it are not recorded. If the previous release has the commit under
+another id, the search goes on from that one. "changes_looked_at" is 30 if none of the
+newest 30 commits of the file changed the text, and 0 for a threat model after the
+third, which is not looked at. With neither the edge nor this attribute, evgraph could
+not tell which commit it was.
+
+Usernames are recorded; email addresses never are. Code owners are counted, not named.
+The graph of a private repository contains private information.
 """
 
 from __future__ import annotations
@@ -21,12 +38,14 @@ from __future__ import annotations
 import re
 import unicodedata
 import uuid
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
 from evgraph.adapters._github_client import GitHubError
+from evgraph.adapters._github_files import MAX_CHANGES, FilesRead, FoundFile
 from evgraph.adapters._github_release_data import CheckInfo, ReleaseInfo, ReleaseSnapshot, fetch_release
 from evgraph_core import (
     AdapterError,
@@ -67,6 +86,13 @@ ASSUMPTIONS = [
         statement=(
             "commit author names and commit dates are not used as evidence, because whoever makes "
             "the commit can set them to anything"
+        ),
+    ),
+    Assumption(
+        id="GHR-005",
+        statement=(
+            "a document is recognized by its file name or a heading, in English; "
+            "whether its content is right or complete is not judged"
         ),
     ),
 ]
@@ -119,6 +145,21 @@ def _iso(moment: datetime | None) -> str | None:
     return None if moment is None else moment.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _file_page(path: str, commit: str) -> str:
+    # A path that is not shown as it is, perhaps for an email address in it, must not be in the address either.
+    return f"blob/{commit}/{quote(path)}" if clean_text(path) == path else f"tree/{commit}"
+
+
+def _file_attributes(file: FoundFile, as_of: str) -> dict:
+    attributes: dict = {"kind": file.kind, "path": clean_text(file.path), "state": file.state, "as_of": as_of}
+    if file.heading is not None:
+        attributes["heading"] = clean_text(file.heading)
+    for name, values in (("details", file.details), ("hosts", file.hosts)):
+        if values:
+            attributes[name] = [clean_text(value) for value in values]
+    return attributes
+
+
 class GitHubReleaseAdapter:
     """APS-Core §3.1 Adapter."""
 
@@ -156,7 +197,8 @@ class _Builder:
         if found.previous is not None:
             self._edge(target, "PRECEDED_BY", self._release(found.previous, is_target=False))
 
-        pull_ids = {pull.number: f"pull_{pull.number}" for pull in self.snapshot.pulls}
+        pulls = (*self.snapshot.pulls, *self.snapshot.design_pulls)
+        pull_ids = {pull.number: f"pull_{pull.number}" for pull in pulls}
         for commit in found.commits:
             node = self._commit(commit.sha, commit.subject)
             self._edge(target, "INCLUDES", node)
@@ -165,7 +207,13 @@ class _Builder:
             elif commit.sha in self.snapshot.pull_for_commit:
                 self._edge(node, "MERGED_THROUGH", pull_ids[self.snapshot.pull_for_commit[commit.sha]])
 
-        for pull in self.snapshot.pulls:
+        for change in self.snapshot.design_changes:
+            if change.commit is not None:
+                self._commit(change.commit.sha, change.commit.subject)
+        for sha, number in self.snapshot.design_pull_for_commit.items():
+            self._edge(f"commit_{sha}", "MERGED_THROUGH", pull_ids[number])
+
+        for pull in pulls:
             node = self._node(
                 pull_ids[pull.number],
                 "PullRequest",
@@ -196,6 +244,8 @@ class _Builder:
             self._checks(node, pull.checks, pull.head_sha)
         self._checks(target, self.snapshot.release_checks, found.release.commit_sha)
         self._lookups(target, found.release.commit_sha)
+        if self.snapshot.files is not None:
+            self._files(target, self.snapshot.files)
 
         return EvidenceGraph(
             graph_id=f"scan_{self.observed_at.isoformat()}_{uuid.uuid4().hex[:6]}",
@@ -205,15 +255,17 @@ class _Builder:
             adapter_manifest=(AdapterInvocation(adapter=ADAPTER_NAME, version=ADAPTER_VERSION),),
         )
 
-    def _node(self, node_id: str, node_type: str, page: str, attributes: dict) -> str:
-        repo = self.snapshot.repo
+    def _node(self, node_id: str, node_type: str, page: str, attributes: dict, repo: str | None = None) -> str:
+        """`page` is a page of `repo`, or a whole address."""
+        repo = repo or self.snapshot.repo
+        url = page if page.startswith("https://") else f"https://github.com/{repo}/{page}"
         self.nodes.setdefault(
             node_id,
             EvidenceNode(
                 id=node_id,
                 type=node_type,
                 observed_at=self.observed_at,
-                source={"repo": repo, "url": f"https://github.com/{repo}/{page}"},
+                source={"repo": repo, "url": url},
                 evidence_level=EVIDENCE_LEVEL,
                 attributes=attributes,
             ),
@@ -260,6 +312,54 @@ class _Builder:
         if runs.missing_permission is not None:
             attributes["missing_permission"] = runs.missing_permission
         return attributes
+
+    def _files(self, release_id: str, files: FilesRead) -> None:
+        release = self.snapshot.range.release
+        release_page = f"releases/tag/{quote(release.tag)}"
+        release_files_as_of = "release" if release.immutable else "scan"
+        owner = self.snapshot.repo.split("/")[0]
+        owner_repo = f"{owner}/.github"
+
+        def looked_at(place: str, page: str, attributes: dict, repo: str | None = None) -> None:
+            node = self._node(f"lookup_{place}", "Lookup", page, {"place": place, **attributes}, repo)
+            self._edge(release_id, "LOOKED_AT", node)
+
+        looked_at("files", f"tree/{release.commit_sha}", {
+            "result": "looked" if files.complete else "incomplete",
+            "has_c_files": files.has_c_files,
+            "unread_documents": files.unread_documents,
+            "unread_places": [clean_text(path) for path in files.unread_places],
+        })
+        looked_at("release-files", release_page, {
+            "result": "looked", "count": files.release_file_count, "as_of": release_files_as_of})
+        if files.owner_policy is not None:
+            # Without a file from it, the repository may not exist, and a link to it would lead nowhere.
+            shown = owner_repo if any(file.source == "owner" for file in files.found) else owner
+            page = f"https://github.com/{shown}"
+            looked_at("owner-security-policy", page, {"result": files.owner_policy, "as_of": "scan"}, owner_repo)
+
+        changes = {change.path: change for change in self.snapshot.design_changes}
+        numbers: Counter[str] = Counter()
+        for file in files.found:
+            numbers[file.kind] += 1
+            repo, page, as_of = {
+                "repository": (None, _file_page(file.path, release.commit_sha), "release"),
+                "release": (None, release_page, release_files_as_of),
+                "owner": (owner_repo, _file_page(file.path, "HEAD"), "scan"),
+            }[file.source]
+            attributes = _file_attributes(file, as_of)
+            changed_in = None
+            if file.is_read_threat_model:
+                change = changes.get(file.path)
+                changed_in = None if change is None else change.commit
+                if change is None:
+                    attributes["changes_looked_at"] = 0
+                elif changed_in is None and change.looked_at == MAX_CHANGES:
+                    attributes["changes_looked_at"] = MAX_CHANGES
+            node = self._node(f"file_{file.kind}_{numbers[file.kind]}", "File", page, attributes, repo)
+            self._edge(release_id, "HAS_FILE", node)
+            if changed_in is not None:
+                self._edge(node, "TEXT_LAST_CHANGED_IN", f"commit_{changed_in.sha}")
 
     def _checks(self, owner_id: str, checks: tuple[CheckInfo, ...], sha: str) -> None:
         for check in checks:

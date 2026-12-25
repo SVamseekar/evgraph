@@ -28,7 +28,24 @@ form `vX.Y.Z`.
   add to the job.
 - `scan_release()` for the same in Python, `Report.to_text()`, and the GitHub
   release adapter behind them.
-- Seven rules: `release-history-continuous`, `change-has-pull-request`,
+- **Documents and files.** With a framework, `evgraph release` also looks for
+  documents and files at the release tag, and for checksum, signature and SBOM
+  files on the release.
+  - Documents are recognized by English words in the file name or in a heading of
+    a Markdown or reStructuredText file. They are searched in the top folder,
+    `.github/`, `docs/`, `doc/` and the top folders `adr/`, `adrs/` and
+    `decisions/`. Changelogs are left out. The content is not judged, and links in
+    a document are not opened.
+  - If the repository has no security policy and no `SECURITY` file, evgraph looks
+    in the owner's public `.github` repository, as it is today.
+  - Lockfiles and files on the release are known by their names only. Nothing is
+    downloaded from the release. Code owners are counted, not named.
+  - For a threat model, evgraph looks for the commit that last changed its text and
+    for an approval of the pull request behind it.
+  - If GitHub sends only part of the list of files, or a link or submodule could
+    hide a document, the answer is "could not tell", never "not there".
+- 26 rules about a release. Seven are about its history, changes and checks:
+  `release-history-continuous`, `change-has-pull-request`,
   `change-reviewed-by-second-person`, `approval-covers-merged-code`,
   `checks-passed-before-merge`, `release-checks-passed` and
   `code-analysis-ran-on-release`. They say nothing about other kinds of
@@ -36,6 +53,22 @@ form `vX.Y.Z`.
   placeholder: it says that evgraph did not look for a code analysis tool, or
   that GitHub did not show evgraph the workflow runs of the released commit, and
   only in a report by framework.
+- The other 19 rules are about documents and files, and also speak only in a report
+  by framework:
+  - 11 about documents: `security-policy-found`, `threat-model-found`,
+    `security-requirements-found`, `security-decision-record-found`,
+    `secure-coding-standard-found`, `code-review-rule-found`,
+    `security-test-plan-found`, `security-tool-list-found`,
+    `security-criteria-found`, `secure-settings-found` and `style-guide-found`.
+  - 4 about files of the project: `code-owners-file-found`, `lockfile-found`,
+    `exact-build-tool-version-found` and `compiler-safety-option-found`.
+  - 3 about files on the release: `checksum-file-on-release`,
+    `signature-file-on-release` and `sbom-file-on-release`.
+  - `design-document-change-reviewed`, about the change that gave a threat model
+    its released text.
+- **With a framework, plain `--gate` now also fails when a document or file was not
+  found**, which is so for nearly every release. Leave rules out with
+  `--ignore RULE`, or use `--framework none`.
 - **The first six rules always answer for a release**, so silence never hides
   missing evidence. Two effects on the gate:
   - A release without any changes fails `--gate`. The four rules about changes
@@ -43,14 +76,17 @@ form `vX.Y.Z`.
     `approval-covers-merged-code` and `checks-passed-before-merge`) are "not
     met" for it.
   - A first release fails `--gate --strict`, because
-    `release-history-continuous` has no earlier release to compare with.
+    `release-history-continuous` has no earlier release to compare with. With a
+    framework, plain `--gate` also fails when a document or file was not found, as
+    described above.
 - **`evgraph-ssdf`**, a fifth package: NIST SSDF 1.1 as a framework pack. It
   holds data only. With it installed, `evgraph release` reports by the 42 tasks
-  of the SSDF. Rules are linked only to PW.7.2 so far; for the other tasks the
-  report says that evgraph does not check them yet, or that they cannot be seen
-  in a repository. For PW.7.2 the report also shows approvals that do not cover
-  the last commit of a pull request, as a related line that does not change the
-  status. NIST did not make or endorse the pack.
+  of the SSDF. Rules are linked to 18 tasks, and most of these can only say
+  "Found only" yet. For 12 other tasks the report says that evgraph does not
+  check them yet, and for the last 12 that they cannot be seen in a repository.
+  For PW.7.2 the report also shows approvals that do not cover the last commit
+  of a pull request, as a related line that does not change the status. NIST did
+  not make or endorse the pack.
 - **A report by framework goes on without `actions: read`.** With a framework,
   evgraph also asks GitHub for the workflow runs of the released commit. If
   GitHub refuses, the report is still made. When GitHub says that the token
@@ -64,7 +100,9 @@ form `vX.Y.Z`.
   because evgraph does not look for code analysis tools yet and
   `code-analysis-ran-on-release` always answers "could not tell". To leave that
   rule out, add `--ignore code-analysis-ran-on-release` or use
-  `--framework none`.
+  `--framework none`. Plain `--gate` now also fails when a document or file was not
+  found, which is so for nearly every release. Leave rules out with
+  `--ignore RULE`, or use `--framework none`.
 - **Framework packs** from any package: data files in OSCAL's catalog format,
   registered under the entry point group `evgraph.packs`. `load_framework()`
   finds and checks one. See `docs/specs/PES-v0.1.md`.

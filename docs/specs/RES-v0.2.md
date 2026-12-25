@@ -100,6 +100,8 @@ A conforming `Rule` implementation MUST satisfy:
 
 Six built-in rules are about a release: `release-history-continuous`, `change-has-pull-request`, `change-reviewed-by-second-person`, `approval-covers-merged-code`, `checks-passed-before-merge` and `release-checks-passed`. They always answer for a release, also for one without any changes, and stay silent about a graph without one, such as that of a model card. The subject of `code-analysis-ran-on-release` is the adapter's record that it did not look for code analysis, or that GitHub did not show it the workflow runs of the released commit. Without such a record the rule is silent.
 
+The subject of the rules about documents and files is the adapter's record that it listed the files of the repository at the release, or the files attached to the release. The adapter makes these records only for a report by framework. Without such a record these rules are silent. With one, each of them answers, also when nothing was found. `design-document-change-reviewed` rests on the record about the repository as well.
+
 ---
 
 ## 4. Finding Model
@@ -153,12 +155,13 @@ A reason explains a missing piece of evidence. It does not replace the outcome:
 | The evidence was read and deviates from the expectation, e.g. a check failed | `EXPECTATION_NOT_MET` | none |
 | A completed search found nothing, e.g. a pull request without a counting approval, or a release without changes | `EXPECTATION_NOT_MET` | `NOT_THERE` |
 | The evidence is missing, and it is not certain that it never existed | `INCONCLUSIVE` | one of the other three |
+| GitHub sent only part of a listing, and that part does not hold the evidence | `INCONCLUSIVE` | `DID_NOT_LOOK` |
 | The evidence was read, and it does not settle the question | `INCONCLUSIVE` | none |
 
 - `NOT_THERE` MUST be used only where absence is certain. A platform that refuses access, or that may have deleted the record, does not show absence.
 - The last row is for evidence that exists but is unclear. Two examples from the release rules: `approval-covers-merged-code` when the only approval is by an account that no longer exists, and `release-history-continuous` when GitHub answers a comparison with a result the rule does not know. When there is no earlier release to compare with, `release-history-continuous` has the reason `DID_NOT_LOOK`.
 - A rule that gives no reason stays valid. A consumer MUST NOT guess one from the `statement`.
-- No built-in rule uses `NOT_ALLOWED_TO_LOOK` yet.
+- Two built-in rules use `NOT_ALLOWED_TO_LOOK`: `code-analysis-ran-on-release` when GitHub did not show the workflow runs, and `security-policy-found` when it did not show whether the owner has a policy for all repositories.
 
 ### 4.3 Confidence-Inheritance Invariant (Finding.level)
 

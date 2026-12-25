@@ -49,8 +49,9 @@ by convention.
   name, entirely independent of any one adapter's implementation — so it
   applies unmodified to any future adapter (a different model registry, for
   example) that produces the same shape.
-- **Seven rules about a GitHub release** — *not yet released.* They read the graph
-  of `evgraph release` and stay silent about everything else:
+- **26 rules about a GitHub release** — *not yet released.* They read the graph
+  of `evgraph release` and stay silent about everything else. Seven are about its
+  history, changes and checks:
 
   | Rule | What it expects |
   | --- | --- |
@@ -62,15 +63,48 @@ by convention.
   | `release-checks-passed` | Every check on the released commit that finished before the release had passed by then |
   | `code-analysis-ran-on-release` | Code analysis ran on the released commit. For now it only says that evgraph did not look for a tool, or that GitHub did not show evgraph the workflow runs, and only when a framework is used |
 
-  The first six always answer for a release. When evidence is missing, the
+  The other 19 are about documents and files, and answer only when a framework is
+  used. The [main README](https://github.com/SVamseekar/evgraph#documents-and-files)
+  says where evgraph looks and which names it knows.
+
+  | Rule | What it expects |
+  | --- | --- |
+  | `security-policy-found` | A security policy, in the repository or in the owner's public `.github` repository |
+  | `threat-model-found` | A threat model |
+  | `security-requirements-found` | Security requirements |
+  | `security-decision-record-found` | A decision record with a heading about security |
+  | `secure-coding-standard-found` | A secure coding standard |
+  | `code-review-rule-found` | A code review rule |
+  | `security-test-plan-found` | A security test plan |
+  | `security-tool-list-found` | A list of security tools |
+  | `security-criteria-found` | Security criteria |
+  | `secure-settings-found` | A description of secure settings |
+  | `style-guide-found` | A style guide |
+  | `code-owners-file-found` | A `CODEOWNERS` file that names at least one owner |
+  | `lockfile-found` | A lockfile in the top folder, known by its name only |
+  | `exact-build-tool-version-found` | A version file in the top folder that names an exact version of a tool |
+  | `compiler-safety-option-found` | A build file in the top folder that names a safety option of a C or C++ compiler |
+  | `checksum-file-on-release` | A file on the release that is named like a checksum file |
+  | `signature-file-on-release` | A file on the release that is named like a signature |
+  | `sbom-file-on-release` | A file on the release that is named like an SBOM |
+  | `design-document-change-reviewed` | A second person who can push approved the pull request that last changed the text of a threat model |
+
+  A document counts by its name or a heading. Its content is not judged. "Not
+  there" is said only when nothing stood in the way of seeing the file; otherwise
+  the finding is inconclusive.
+
+  The first six rules always answer for a release. When evidence is missing, the
   finding has a `reason`, such as `NOT_THERE` for a release without changes or
   `MAY_BE_DELETED` when GitHub shows no checks. When the evidence is there but
   unclear, the finding is inconclusive and has no reason, for example when the
   only approval is by an account that no longer exists.
-- **Evidence strength** — *not yet released.* The release rules declare
-  `evidence_strength = EvidenceStrength.RECORDED_BY_PLATFORM`: they read what
-  GitHub itself recorded. The field is optional, but only a rule that has it can
-  be linked from a framework pack. Such a rule should return one finding per
+- **Evidence strength** — *not yet released.* The release rules declare an
+  `evidence_strength`. The seven rules in the first table and
+  `design-document-change-reviewed` have
+  `EvidenceStrength.RECORDED_BY_PLATFORM`: they read what GitHub itself
+  recorded. The other 18 have `EvidenceStrength.FOUND_ONLY`: nothing else
+  confirms what they found. The field is optional, but only a rule that has it
+  can be linked from a framework pack. Such a rule should return one finding per
   change, because reports by framework count findings.
 - **Entry-point registration** — all of these rules register under
   `evgraph.rules` in this package's `pyproject.toml`. Installing a

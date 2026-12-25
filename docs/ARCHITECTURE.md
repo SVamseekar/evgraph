@@ -207,7 +207,7 @@ Architectural decisions are recorded here as they're made, so debates aren't re-
 
 **Reasoning:** Until now a scan needed files in a shape that Evgraph defines, so only people who already knew it could try it. Most developers already have evidence that somebody else recorded: GitHub keeps the pull requests, reviews and checks behind each release. Reading that needs no preparation. It also shows sooner whether the project helps anyone, which ADR-0007 left open.
 
-**Consequences:** `evgraph release` reads one GitHub release and is the first command built for this purpose. A person reads its output first, so it prints text by default. A wrong statement about a stranger's project counts as a defect that blocks a release, and an incomplete read is an error rather than a partial report. The existing commands and their defaults do not change.
+**Consequences:** `evgraph release` reads one GitHub release and is the first command built for this purpose. A person reads its output first, so it prints text by default. A wrong statement about a stranger's project counts as a defect that blocks a release, and an incomplete read is an error rather than a partial report. In a report by framework there is one exception: when GitHub refuses a read that the report can do without, or sends only part of a file listing, the report goes on, says what evgraph could not see, and never treats it as absent. The existing commands and their defaults do not change.
 
 **Alternatives considered:** Asking developers to write an evidence file first (rejected: it moves the work to them, and a claim they write is weaker than a record). Judging general repository health (rejected: OpenSSF Scorecard covers it).
 

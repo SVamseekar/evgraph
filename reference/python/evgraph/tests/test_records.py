@@ -8,6 +8,7 @@ from evgraph.adapters._records import (
     branch_rules,
     busiest_branch,
     signature_kind,
+    tag_signature_kind,
 )
 
 
@@ -113,7 +114,6 @@ def test_whether_a_pull_request_is_needed(active, enabled, rule, expected):
 
 
 @pytest.mark.parametrize("active, rule", [
-    ([{"type": "pull_request"}], None),
     ([pull_request(None)], None),
     ([pull_request({})], None),
     ([pr(None)], None),
@@ -125,6 +125,21 @@ def test_whether_a_pull_request_is_needed(active, enabled, rule, expected):
 def test_a_rule_of_the_wrong_form_is_not_a_rule_without_approvals(active, rule):
     with pytest.raises((KeyError, TypeError)):
         branch_rules(active, rule is not None, rule)
+
+
+@pytest.mark.parametrize("active, enabled, rule, unclear, complete", [
+    ([{"type": "pull_request"}], False, None, True, True),
+    ([pr(1), {"type": "pull_request"}], False, None, True, True),
+    ([{"type": "pull_request"}], True, None, True, False),  # classic protection is not shown either
+    ([pr(1)], False, None, False, True),
+    ([{"type": "deletion"}], False, None, False, True),  # has no parameters
+    (None, False, None, False, False),
+])
+def test_a_pull_request_rule_without_parameters_leaves_the_approvals_open(active, enabled, rule, unclear, complete):
+    found = branch_rules(active, enabled, rule)
+    assert (found.unclear, found.complete) == (unclear, complete)
+    if unclear:
+        assert found.pull_request is True
 
 
 def encoded(content):
@@ -160,7 +175,29 @@ def test_attestations(value, expected):
     ({"state": "VALID", "isValid": True, "wasSignedByGitHub": True}, "github"),
     ({"state": "VALID", "isValid": True, "wasSignedByGitHub": False}, "person"),
     ({"state": "UNKNOWN_KEY", "isValid": False, "wasSignedByGitHub": False}, "unverified"),
-    ({"state": "GPGVERIFY_UNAVAILABLE", "isValid": False, "wasSignedByGitHub": False}, "unchecked"),
 ])
 def test_signatures(value, expected):
     assert signature_kind(value) == expected
+
+
+@pytest.mark.parametrize("state", ["GPGVERIFY_UNAVAILABLE", "GPGVERIFY_ERROR", "OCSP_PENDING", "OCSP_ERROR"])
+def test_a_check_that_did_not_finish(state):
+    """GraphQL writes the state of a commit in capitals, REST the reason for a tag in small letters."""
+    assert signature_kind({"state": state, "isValid": False, "wasSignedByGitHub": False}) == "unchecked"
+    assert tag_signature_kind({"verified": False, "reason": state.lower()}) == "unchecked"
+
+
+@pytest.mark.parametrize("verification, expected", [
+    ({"verified": True, "reason": "valid"}, "verified"),
+    ({"verified": True}, "verified"),
+    ({"verified": False, "reason": "unsigned"}, "unsigned"),
+    ({"verified": False, "reason": "unknown_key"}, "unverified"),
+    ({"verified": False, "reason": "a_new_reason"}, "unverified"),
+    ({"verified": False}, "not-said"),  # it can be unsigned
+    ({"verified": False, "reason": None}, "not-said"),
+    ({"verified": "yes", "reason": "valid"}, "not-said"),
+    ({}, "not-said"),
+    (None, "not-said"),
+])
+def test_signature_of_a_tag(verification, expected):
+    assert tag_signature_kind(verification) == expected

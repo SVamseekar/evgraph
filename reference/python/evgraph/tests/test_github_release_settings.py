@@ -97,6 +97,15 @@ def test_protection_that_is_not_shown_is_not_absent():
     assert place(graph, "branch-rules")["result"] == "not-allowed"
 
 
+@pytest.mark.parametrize("protected, result", [(False, "unclear"), (True, "not-allowed")])
+def test_a_pull_request_rule_without_parameters(protected, result):
+    """GitHub's description of its API lets them be missing. Protection that is hidden as well says more."""
+    rules = [{"type": "pull_request"}]
+    graph, _ = scanned(lambda routes: add_branch(routes, "main", rules=rules, protected=protected))
+    found = place(graph, "branch-rules")
+    assert (found["result"], found["pull_request"], found["approvals"]) == (result, True, 0)
+
+
 def test_a_branch_that_was_renamed_is_not_a_branch_without_rules():
     """GitHub then answers with the branch under its new name, and lists no rule for the old one."""
 
@@ -122,8 +131,12 @@ def test_a_branch_name_with_a_separator():
     ([], None, "looked", []),
     ([{"id": 1}], {"rules": page([{"type": "UPDATE"}, {"type": "DELETION"}, {"type": "UPDATE"}])},
      "looked", ["DELETION", "UPDATE"]),
-    ([{"id": 1}], {"rules": page([])}, "not-allowed", None),  # for another tag, or not shown
+    ([{"id": 1}], {"rules": page([])}, "unclear", None),  # for another tag, or not shown
     ([{"id": 1}], None, "not-allowed", None),
+    ([{"id": 1}], {"rules": None}, "not-allowed", None),
+    ([{"id": 1}], refused(BY_INTEGRATION), "not-allowed", None),
+    (not_found(), {"rules": page([])}, "not-allowed", None),
+    (refused("Upgrade to GitHub Pro"), {"rules": page([])}, "not-allowed", None),
     (not_found(), {"rules": page([{"type": "UPDATE"}])}, "looked", ["UPDATE"]),
     ([], {"rules": page([{"type": "UPDATE"}])}, "looked", ["UPDATE"]),  # what one read shows is not absent
 ])
@@ -193,9 +206,12 @@ def test_a_failure_stops_the_report(route):
     (f"{BASE}/branches/main", {"name": "main"}),
     (f"{BASE}/branches/main", {"name": "main", "protection": {"enabled": None}}),
     (f"{BASE}/rules/branches/main", [{}]),
-    (f"{BASE}/rules/branches/main", [{"type": "pull_request"}]),
+    (f"{BASE}/rules/branches/main", [{"type": "pull_request", "parameters": None}]),
+    (f"{BASE}/rules/branches/main", [{"type": "pull_request", "parameters": {}}]),
     (f"{BASE}/environments", {"environments": [{"name": None, "protection_rules": []}]}),
-    (f"{BASE}/environments", {"environments": [{"name": "x"}]}),
+    (f"{BASE}/environments", {"environments": [{"name": "x", "protection_rules": None}]}),
+    (f"{BASE}/environments", {"environments": [{"name": "x", "protection_rules": {}}]}),
+    (f"{BASE}/environments", {"environments": [{"name": "x", "protection_rules": [{}]}]}),
     ("ref:refs/heads/main", {}),
     (TAG_REF, {}),
     (TAG_REF, {"rules": page([{"type": None}])}),
@@ -274,16 +290,17 @@ def test_signers_are_counted():
         "unverified": 1,
         "unchecked": 1,
         "signers": [["jo", 2], ["al", 1]],
-        "tag_verified": None,
+        "tag_signature": None,  # the tag has no object of its own
     }
 
 
 @pytest.mark.parametrize("verification, expected", [
-    ({"verification": {"verified": True}}, True),
-    ({"verification": {"verified": False}}, False),
-    ({"verification": {"verified": "yes"}}, None),
-    ({"verification": None}, None),
-    ({}, None),
+    ({"verification": {"verified": True, "reason": "valid"}}, "verified"),
+    ({"verification": {"verified": False, "reason": "unsigned"}}, "unsigned"),
+    ({"verification": {"verified": False, "reason": "gpgverify_unavailable"}}, "unchecked"),
+    ({"verification": {"verified": False, "reason": "unknown_key"}}, "unverified"),
+    ({"verification": None}, "not-said"),
+    ({}, "not-said"),
 ])
 def test_signature_of_an_annotated_tag(verification, expected):
     """Where a tag names another tag, the signature of the one that the release has counts."""
@@ -292,7 +309,7 @@ def test_signature_of_an_annotated_tag(verification, expected):
         f"{BASE}/git/tags/t1": {"object": {"type": "tag", "sha": "t2"}, **verification},
         f"{BASE}/git/tags/t2": {"object": {"type": "commit", "sha": sha("new")}, "verification": {"verified": True}},
     }))
-    assert place(graph, "signatures")["tag_verified"] is expected
+    assert place(graph, "signatures")["tag_signature"] == expected
 
 
 def test_more_commits_and_pull_requests_than_one_query_holds():
@@ -332,8 +349,20 @@ def test_environments_and_their_protection_rules():
         "result": "looked",
         "count": 2,
         "protected": [["pypi", ["required_reviewers", "wait_timer"]]],
+        "unclear": 0,
         "as_of": "scan",
     }
+
+
+def test_environments_of_which_github_does_not_say_the_rules():
+    listed = [
+        {"name": "pypi", "protection_rules": [{"type": "wait_timer"}]},
+        {"name": "docs"},
+        {"name": "test", "protection_rules": []},
+    ]
+    found = place(scanned(answers({f"{BASE}/environments": {"environments": listed}}))[0], "environments")
+    assert (found["result"], found["count"], found["unclear"]) == ("looked", 3, 1)
+    assert found["protected"] == [["pypi", ["wait_timer"]]]
 
 
 @pytest.mark.parametrize("enabled", [True, False])
@@ -421,7 +450,18 @@ def test_a_filter_that_finds_nothing(nothing):
 def test_only_404_for_attestations_is_no_answer():
     found = place(scanned(files=["a.zip"])[0], "attestations")
     assert (found["result"], found["files"], found["asked"]) == ("not-allowed", 1, 0)
+    assert found["refused"] == 0
     assert "missing_permission" not in found
+
+
+@pytest.mark.parametrize("answer", [refused(BY_INTEGRATION), refused("SAML enforcement")])
+def test_refused_files_are_counted(answer):
+    def change(routes):
+        add_attestations(routes, "a.zip")
+        routes[attestations_of("b.zip")] = answer
+
+    found = place(scanned(change, files=["a.zip", "b.zip", "c.zip"])[0], "attestations")
+    assert (found["result"], found["asked"], found["refused"], found["listed"]) == ("looked", 2, 1, 0)
 
 
 def test_an_empty_list_of_attestations_is_an_answer():

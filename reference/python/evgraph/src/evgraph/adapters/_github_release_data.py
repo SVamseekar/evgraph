@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import quote
 
 from evgraph.adapters._github_client import GitHubError, GitHubRefused, required_read_message
+from evgraph.adapters._records import tag_signature_kind
 
 if TYPE_CHECKING:
     from evgraph.adapters._github_files import FilesRead, TextChange
@@ -38,7 +39,7 @@ class ReleaseInfo:
     prerelease: bool
     id: int | None = None
     immutable: bool | None = None  # True means that GitHub lets nobody replace its files; None: not said
-    tag_verified: bool | None = None  # GitHub's check of the signature of an annotated tag; None: not said
+    tag_signature: str | None = None  # see tag_signature_kind; None for a tag that is not annotated
 
 
 @dataclass(frozen=True)
@@ -128,12 +129,12 @@ def _read_release(client: Any, repo: str, tag: str | None) -> ReleaseInfo:
     return _release_info(data)
 
 
-def _resolve_tag(client: Any, repo: str, tag: str) -> tuple[str, bool | None]:
-    """The commit a tag names, and whether GitHub verified the signature of the tag, if it is annotated.
+def _resolve_tag(client: Any, repo: str, tag: str) -> tuple[str, str | None]:
+    """The commit a tag names, and what GitHub's check of its signature shows, if it is annotated.
 
     Read by full ref, because a branch can have the same name.
     """
-    verified = None
+    signature = None
     try:
         target = client.get(f"/repos/{repo}/git/ref/tags/{quote(tag)}")["object"]
         for step in range(5):
@@ -141,7 +142,7 @@ def _resolve_tag(client: Any, repo: str, tag: str) -> tuple[str, bool | None]:
                 break
             annotated = client.get(f"/repos/{repo}/git/tags/{target['sha']}")
             if step == 0:  # a tag can name another tag, whose signature is not that of this one
-                verified = _bool_or_none((annotated.get("verification") or {}).get("verified"))
+                signature = tag_signature_kind(annotated.get("verification"))
             target = annotated["object"]
     except GitHubError as exc:
         if exc.status != 404:
@@ -149,7 +150,7 @@ def _resolve_tag(client: Any, repo: str, tag: str) -> tuple[str, bool | None]:
         raise GitHubError(f"{repo} has no git tag named {tag}. Check the tag name.", status=404) from exc
     if target["type"] != "commit":
         raise GitHubError(f"the tag {tag} does not point to a commit. Choose another tag.")
-    return target["sha"], verified
+    return target["sha"], signature
 
 
 def _find_previous(client: Any, repo: str, target: ReleaseInfo, since: str | None) -> ReleaseInfo | None:
@@ -241,8 +242,8 @@ def _match_content(new: tuple[CommitInfo, ...], old: tuple[CommitInfo, ...]) -> 
 def fetch_range(client: Any, repo: str, tag: str | None, since: str | None) -> CommitRange:
     """The release, the one it is compared with, and the commits between them, oldest first."""
     release = _read_release(client, repo, tag)
-    commit_sha, verified = _resolve_tag(client, repo, release.tag)
-    release = replace(release, commit_sha=commit_sha, tag_verified=verified)
+    commit_sha, signature = _resolve_tag(client, repo, release.tag)
+    release = replace(release, commit_sha=commit_sha, tag_signature=signature)
     previous = _find_previous(client, repo, release, since)
     if previous is None:
         return CommitRange(release, None, "first", _whole_history(client, repo, release), {})

@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 # Signature states that mean GitHub's own check did not finish, so nothing is known about the signature.
+# For a tag, GitHub gives the same words as a reason, in small letters.
 _UNCHECKED = frozenset({"GPGVERIFY_UNAVAILABLE", "GPGVERIFY_ERROR", "OCSP_PENDING", "OCSP_ERROR"})
 
 
@@ -23,6 +24,7 @@ class BranchRules:
     """What the rules of a branch ask for. Where several rules apply, the strictest one wins."""
 
     complete: bool  # both systems of rules, rulesets and classic protection, were readable
+    unclear: bool = False  # GitHub did not say what a rule about pull requests asks for
     approvals: int = 0
     code_owners: bool = False
     # Changes only by pull request. None: could not tell, as GitHub does not say it for classic protection.
@@ -45,10 +47,12 @@ def branch_rules(active: list[dict] | None, classic_enabled: bool | None, update
     `active` holds the rules of the rulesets, or is None if GitHub refused them. `classic_enabled` is
     protection.enabled of the branch, or None if unknown. `update_rule` is GraphQL's refUpdateRule, which is
     null both when there is no classic protection and when it is not shown. A rule of the wrong form raises
-    KeyError or TypeError, because it must not pass for one that asks for nothing.
+    KeyError or TypeError, because it must not pass for one that asks for nothing. Only its parameters may
+    be missing, by GitHub's own description, and then the result is unclear.
     """
     seen = {rule["type"] for rule in active or ()}
-    asked = [rule["parameters"] for rule in active or () if rule["type"] == "pull_request"]
+    pull_request_rules = [rule for rule in active or () if rule["type"] == "pull_request"]
+    asked = [rule["parameters"] for rule in pull_request_rules if "parameters" in rule]
     classic = update_rule or {}
     counts = [0, *(_count(parameters["required_approving_review_count"]) for parameters in asked)]
     if update_rule is not None and update_rule["requiredApprovingReviewCount"] is not None:
@@ -60,6 +64,7 @@ def branch_rules(active: list[dict] | None, classic_enabled: bool | None, update
     )
     return BranchRules(
         complete=active is not None and (classic_enabled is False or update_rule is not None),
+        unclear=len(asked) < len(pull_request_rules),
         approvals=max(counts),
         code_owners=code_owners,
         pull_request=by_pull_request or (False if active is not None and classic_enabled is False else None),
@@ -107,3 +112,21 @@ def signature_kind(signature: dict | None) -> str:
     if signature["isValid"]:
         return "github" if signature["wasSignedByGitHub"] else "person"
     return "unchecked" if signature["state"] in _UNCHECKED else "unverified"
+
+
+def tag_signature_kind(verification: dict | None) -> str:
+    """What GitHub's check of an annotated tag shows.
+
+    "verified", "unsigned", "unverified" if GitHub could not verify the signature, "unchecked" if its check
+    failed or is still pending, or "not-said".
+    """
+    verified = None if verification is None else verification.get("verified")
+    reason = None if verification is None else verification.get("reason")
+    if verified is True:
+        return "verified"
+    # Without a reason the tag can be unsigned, or have a signature that GitHub could not verify.
+    if verified is not False or not isinstance(reason, str):
+        return "not-said"
+    if reason == "unsigned":
+        return "unsigned"
+    return "unchecked" if reason.upper() in _UNCHECKED else "unverified"

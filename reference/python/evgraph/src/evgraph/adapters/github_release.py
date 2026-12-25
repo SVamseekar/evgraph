@@ -7,9 +7,10 @@ returning a graph built from an incomplete read. If GitHub refuses an optional
 read, the graph is built without it and says so.
 
 The target release is linked by LOOKED_AT to one Lookup node per place, whose
-result is "looked", "incomplete", "did-not-look" or "not-allowed", so that missing
-evidence can name where it was searched for. "incomplete" means that GitHub sent
-only part of the list of files. "not-allowed" means that GitHub did not show it to
+result is "looked", "incomplete", "did-not-look", "unclear" or "not-allowed", so that
+missing evidence can name where it was searched for. "incomplete" means that GitHub sent
+only part of the list of files. "unclear" means that GitHub refused nothing, but its
+answer does not settle the question. "not-allowed" means that GitHub did not show it to
 this token; "missing_permission" is added only when GitHub says that the token
 lacks a permission.
 
@@ -34,17 +35,21 @@ A framework report also looks at these places:
 - "branch-rules": the rules of the branch that most pull requests of the release were merged
   into, or of the default branch if there are none, from rulesets and classic protection
   together. "not-allowed" means that not all of them were shown; a rule that was seen is
-  recorded all the same, and 0 and false then mean "not seen". "pull_request" is null if evgraph
+  recorded all the same, and 0 and false then mean "not seen". "unclear" means the same for
+  approvals and code owners only: GitHub did not say what a rule about pull requests asks for.
+  "pull_request" is null if evgraph
   could not tell: GitHub does not say whether classic protection asks for a pull request.
-- "tag-rules": the types of the rules that apply to the tag. Here "not-allowed" also means that
-  the repository has rulesets for tags, but GitHub shows no rule for this tag.
+- "tag-rules": the types of the rules that apply to the tag. "unclear" means that the
+  repository has rulesets for tags, but GitHub lists no rule for this tag.
 - "signatures": who signed the commits of the release, counted from GitHub's own check, and
-  whether GitHub verified the signature of the tag. "tag_verified" is null for a tag without its
-  own object, or if GitHub did not say.
+  what that check shows for the tag. "tag_signature" is "verified", "unsigned", "unverified" for a
+  signature that GitHub could not verify, "unchecked" if its check failed or is pending, "not-said",
+  or null for a tag without its own object.
 - "environments": how many there are, and the types of the rules of the protected ones.
+  "unclear" counts those for which GitHub did not say whether they have rules.
 - "private-reporting": whether private vulnerability reporting is switched on.
-- "attestations": "files" of the release, "asked" with an answer from GitHub, "listed" with an
-  attestation, and the number of files for each type. "did-not-look" means that GitHub gives a
+- "attestations": "files" of the release, "asked" with an answer from GitHub, "refused" by
+  GitHub, "listed" with an attestation, and the number of files for each type. "did-not-look" means that GitHub gives a
   digest for none of the files. At most 100 files are asked about.
 
 The target release then also says whether it is immutable, or null if GitHub did not.
@@ -401,7 +406,8 @@ class _Builder:
         def looked_at(place: str, page: str, result: str, attributes: dict) -> None:
             self._looked_at(release_id, page, {"place": place, "result": result, **attributes})
 
-        looked_at("branch-rules", "rules", "looked" if rules.complete else "not-allowed", {
+        branch_result = "not-allowed" if not rules.complete else "unclear" if rules.unclear else "looked"
+        looked_at("branch-rules", "rules", branch_result, {
             "branch": clean_text(settings.branch),
             "approvals": rules.approvals,
             "approval_in_some_cases": rules.approval_in_some_cases,
@@ -411,7 +417,8 @@ class _Builder:
             "blocks_deletion": rules.blocks_deletion,
             "as_of": "scan",
         })
-        looked_at("tag-rules", "rules", "not-allowed" if tag_rules is None else "looked", {
+        tag_result = "not-allowed" if not settings.tag_rules_shown else "unclear" if tag_rules is None else "looked"
+        looked_at("tag-rules", "rules", tag_result, {
             **({} if tag_rules is None else {"types": list(tag_rules)}), "as_of": "scan"})
 
         kinds = Counter(kind for kind, _ in settings.signatures)
@@ -424,7 +431,7 @@ class _Builder:
             "unverified": kinds["unverified"],
             "unchecked": kinds["unchecked"],
             "signers": [list(each) for each in sorted(signers.items(), key=lambda each: (-each[1], each[0]))],
-            "tag_verified": release.tag_verified,
+            "tag_signature": release.tag_signature,
         })
 
         environments, reporting = settings.environments, settings.private_reporting
@@ -435,7 +442,8 @@ class _Builder:
                 for name, types in environments.answer
                 if types
             ]
-            found = {"count": len(environments.answer), "protected": protected}
+            unclear = sum(types is None for _, types in environments.answer)
+            found = {"count": len(environments.answer), "protected": protected, "unclear": unclear}
         elif environments.missing_permission is not None:
             found = {"missing_permission": environments.missing_permission}
         looked_at("environments", "deployments", "looked" if environments.allowed else "not-allowed", {
@@ -454,6 +462,7 @@ class _Builder:
         looked_at("attestations", "attestations", result, {
             "files": attested.files,
             "asked": attested.asked,
+            "refused": attested.refused,
             "listed": attested.listed,
             "types": [list(each) for each in attested.types],
             **({} if permission is None else {"missing_permission": permission}),

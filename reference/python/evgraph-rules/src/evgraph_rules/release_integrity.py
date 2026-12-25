@@ -23,6 +23,12 @@ from evgraph_rules._release_graph import (
     not_there,
 )
 
+# What to say of a tag without a verified signature, by the kind of its signature. Others need no words.
+_TAG_SIGNATURES = {
+    "unverified": "{} tag has a signature that GitHub could not verify",
+    "unchecked": "GitHub could not check the signature of {} tag",
+    "not-said": "GitHub did not say whether {} tag is signed",
+}
 _WEBSITE = "signed by GitHub itself, which signs changes made on its website"
 # How a statement names each type, in this order.
 _TYPES = {"provenance": "provenance", "sbom": "an SBOM", "release": "release", "other": "another type"}
@@ -50,28 +56,35 @@ class CodeSignedByPersonRule(LookupRule):
     def _answer(self, found: dict, tag: str) -> Answer:
         total, by_person, by_github = found["commits"], found["by_person"], found["by_github"]
         others = self._others(found)
+        tag_signature = found["tag_signature"]
         if by_person:
-            parts = ["the tag"] if found["tag_verified"] else []
+            parts = ["the tag"] if tag_signature == "verified" else []
             parts.append(f"{by_person} of {_commits(total)} signed by {self._signers(found)}")
             if by_github:
                 parts.append(f"{by_github} {_WEBSITE}")
             return met(f"Verified signatures: {'; '.join([*parts, *others])}")
-        if found["tag_verified"]:
+        if tag_signature == "verified":
             return met(self._tag_alone(total, by_github, others))
+        # GitHub's check of the tag is missing, so the tag may have a good signature.
+        tag_open = tag_signature in ("unchecked", "not-said")
+        about_tag = _TAG_SIGNATURES.get(tag_signature)
         if not total:
-            return not_there(
-                "The release has no commits of its own, and its tag has no signature that GitHub verified"
-            )
+            about_tag = (about_tag or "{} tag has no signature that GitHub verified").format("its")
+            answer = left_open if tag_open else not_there
+            return answer(f"The release has no commits of its own, and {about_tag}")
+        first = [] if about_tag is None else [about_tag.format("the" if tag_open else "The")]
         if by_github:
             signed = f"{by_github} of {_commits(total)} {_is(by_github)} {_WEBSITE}"
             made = "it" if total == 1 else "them"
-            return left_open(f"{'; '.join([signed, *others])}. This does not show who made {made}")
-        if found["unchecked"]:
-            return left_open("; ".join(others))
-        none = "The only commit has no" if total == 1 else f"None of the {total} commits has a"
+            return left_open(f"{'; '.join([*first, signed, *others])}. This does not show who made {made}")
+        if found["unchecked"] or tag_open:
+            return left_open("; ".join([*first, *others]))
+        none = "the only commit has no" if total == 1 else f"none of the {total} commits has a"
+        if not first:
+            none = none[0].upper() + none[1:]
         # That all of them are unsigned needs no number.
         more = others if found["unverified"] else []
-        return not_there("; ".join([f"{none} signature that GitHub verified", *more]))
+        return not_there("; ".join([*first, f"{none} signature that GitHub verified", *more]))
 
     @staticmethod
     def _tag_alone(total: int, by_github: int, others: list[str]) -> str:
@@ -167,12 +180,17 @@ class _AttestationRule(LookupRule):
             return self._judge(found, dict(found["types"]))
         if asked == files:
             return not_there(f"GitHub lists no attestation for {every}")
-        return did_not_look(
-            f"GitHub lists no attestation for {_of_files(asked, found)}{_no_answer(asked, found)}"
+        return _not_every_file(
+            f"GitHub lists no attestation for {_of_files(asked, found)}{_no_answer(asked, found)}", found
         )
 
     def _judge(self, found: dict, types: dict[str, int]) -> Answer:
         raise NotImplementedError
+
+
+def _not_every_file(statement: str, found: dict) -> Answer:
+    """Some files have no answer: GitHub refused it, or else evgraph did not ask."""
+    return not_shown(statement) if found["refused"] else did_not_look(statement)
 
 
 def _of_files(count: int, found: dict) -> str:
@@ -228,4 +246,4 @@ class ProvenanceOrSbomAttestationListedRule(_AttestationRule):
         statement = f"GitHub lists attestations for {_of_files(count, found)}, but no provenance and no SBOM"
         if found["asked"] == found["files"]:
             return not_there(statement)
-        return did_not_look(statement + _no_answer(count, found))
+        return _not_every_file(statement + _no_answer(count, found), found)

@@ -21,9 +21,19 @@ def _approvals(count: int) -> str:
     return f"{count} approval{'' if count == 1 else 's'} before a merge"
 
 
-def _in_some_cases_only(branch: str) -> Answer:
+def _in_some_cases_only(found: dict) -> Answer:
     """No reason: evgraph saw the rule, and it asks for an approval of some changes but not of all."""
-    return left_open(f"A rule on the branch {branch} asks for an approval in certain cases only")
+    more = {
+        "not-allowed": "; GitHub did not show evgraph all rules",
+        "unclear": "; GitHub did not say how many approvals another rule asks for",
+    }.get(found["result"], "")
+    return left_open(f"A rule on the branch {found['branch']} asks for an approval in certain cases only{more}")
+
+
+def _pull_request_rule_unclear(branch: str, what: str) -> Answer:
+    return left_open(
+        f"A rule on the branch {branch} asks for a pull request, but GitHub did not say whether it asks for {what}"
+    )
 
 
 def _rules_not_all_shown(branch: str, question: str) -> Answer:
@@ -46,9 +56,11 @@ class ApprovalRequiredByBranchRule(LookupRule):
         if found["approvals"]:
             return met(f"A rule on the branch {branch} asks for {_approvals(found['approvals'])}")
         if found["approval_in_some_cases"]:
-            return _in_some_cases_only(branch)
+            return _in_some_cases_only(found)
         if found["result"] == "not-allowed":
             return _rules_not_all_shown(branch, "an approval is required")
+        if found["result"] == "unclear":
+            return _pull_request_rule_unclear(branch, "an approval")
         return not_there(f"No rule on the branch {branch} asks for an approval before a merge")
 
 
@@ -69,6 +81,8 @@ class CodeOwnerReviewRequiredByBranchRule(LookupRule):
             return met(f"A rule on the branch {branch} asks for a review by a code owner")
         if found["result"] == "not-allowed":
             return _rules_not_all_shown(branch, "a review by a code owner is required")
+        if found["result"] == "unclear":
+            return _pull_request_rule_unclear(branch, "a review by a code owner")
         return not_there(f"No rule on the branch {branch} asks for a review by a code owner")
 
 
@@ -99,7 +113,7 @@ class BranchRuleLimitsChangesRule(LookupRule):
         if limits:
             return met(f"Rules on the branch {branch}: {', '.join(limits)}")
         if found["approval_in_some_cases"]:
-            return _in_some_cases_only(branch)
+            return _in_some_cases_only(found)
         if found["result"] == "not-allowed":
             return _rules_not_all_shown(branch, "changes are limited")
         return not_there(f"No rule on the branch {branch} asks for an approval, or blocks a force push or deletion")
@@ -117,8 +131,9 @@ class TagRuleLimitsChangesRule(LookupRule):
     place = "tag-rules"
 
     def _answer(self, found: dict, tag: str) -> Answer:
-        if found["result"] == "not-allowed":
-            return not_shown(f"Evgraph could not tell whether a rule applies to the tag {tag}")
+        if found["result"] != "looked":
+            answer = not_shown if found["result"] == "not-allowed" else left_open
+            return answer(f"Evgraph could not tell whether a rule applies to the tag {tag}")
         limits = [words for kind, words in _TAG_LIMITS if kind in found["types"]]
         if limits:
             return met(f"Rules on the tag {tag}: {', '.join(limits)}")
@@ -143,9 +158,16 @@ class EnvironmentHasProtectionRulesRule(LookupRule):
     def _answer(self, found: dict, tag: str) -> Answer:
         if found["result"] == "not-allowed":
             return not_shown("GitHub did not show evgraph the deployment environments")
-        count, protected = found["count"], found["protected"]
+        count, protected, unclear = found["count"], found["protected"], found["unclear"]
         if not count:
             return not_there("The repository has no deployment environments")
+        have = "it has" if unclear == 1 else "they have"
+        if not protected and unclear:
+            if count == 1:
+                return left_open("GitHub did not say whether the only deployment environment has protection rules")
+            return left_open(
+                f"GitHub did not say for {unclear} of {count} deployment environments whether {have} protection rules"
+            )
         if not protected:
             if count == 1:
                 return not_there(
@@ -159,9 +181,12 @@ class EnvironmentHasProtectionRulesRule(LookupRule):
         for name, kinds in protected:
             words = dict.fromkeys(_ENVIRONMENT_RULES.get(kind, "another rule") for kind in kinds)
             names.append(f"{name} ({', '.join(words)})")
+        more = ""
+        if unclear:
+            more = f"; for {unclear} environment{'' if unclear == 1 else 's'} GitHub did not say whether {have} any"
         return met(
             f"{len(protected)} of {count} deployment environment{'' if count == 1 else 's'} "
-            f"{'has' if len(protected) == 1 else 'have'} protection rules: {listed(names)}"
+            f"{'has' if len(protected) == 1 else 'have'} protection rules: {listed(names)}{more}"
         )
 
 

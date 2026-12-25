@@ -41,6 +41,7 @@ _SIGNATURE = "signature { isValid state wasSignedByGitHub signer { login } }"  #
 class AttestationsRead:
     files: int  # of the release
     asked: int  # files for which GitHub gave an answer
+    refused: int  # files for which GitHub refused one
     listed: int  # files with at least one attestation
     types: tuple[tuple[str, int], ...]  # type -> number of files; a file can count for several
     missing_permission: str | None = None
@@ -51,8 +52,9 @@ class SettingsRead:
     branch: str
     rules: BranchRules
     tag_rules: tuple[str, ...] | None  # None: could not tell
+    tag_rules_shown: bool  # False if GitHub refused what is needed to tell
     signatures: tuple[tuple[str, str | None], ...]  # kind and login for each commit of the range
-    environments: OptionalRead  # (name, types of its protection rules) for each
+    environments: OptionalRead  # (name, types of its protection rules or None if not said) for each
     private_reporting: OptionalRead  # whether it is switched on
     attestations: AttestationsRead
 
@@ -92,10 +94,11 @@ def read_settings(client: Any, snapshot: ReleaseSnapshot, default_branch: str) -
         )
 
         signed = tuple(each for batch in signatures for each in batch.result())
-        update_rule, tag_types = refs.result().answer or (None, ())
+        update_rule, tag_types = refs.result().answer or (None, None)
+        tag_rulesets = rulesets.result().answer
         rules = branch_rules(active.result().answer, classic.result().answer, update_rule)
         # What GraphQL shows counts. That nothing applies is known only if there is no ruleset for tags.
-        tag_rules = tag_types or (() if rulesets.result().answer == [] else None)
+        tag_rules = tag_types or (() if tag_rulesets == [] else None)
         environments_read, reporting_read = environments.result(), reporting.result()
         # These can be 400 requests, so they start only when nothing before them failed.
         attestations = _attestations(client, snapshot, pool)
@@ -103,6 +106,7 @@ def read_settings(client: Any, snapshot: ReleaseSnapshot, default_branch: str) -
             branch=branch,
             rules=rules,
             tag_rules=tag_rules,
+            tag_rules_shown=tag_rules is not None or (tag_types is not None and tag_rulesets is not None),
             signatures=signed,
             environments=environments_read,
             private_reporting=reporting_read,
@@ -135,8 +139,8 @@ def _classic_enabled(client: Any, repo: str, branch: str) -> bool | None:
     return enabled if answer["name"] == branch else None
 
 
-def _rules_of_refs(client: Any, snapshot: ReleaseSnapshot, branch: str) -> tuple[dict | None, tuple[str, ...]]:
-    """The classic rule of the branch, and the types of the rules that apply to the tag, as far as shown."""
+def _rules_of_refs(client: Any, snapshot: ReleaseSnapshot, branch: str) -> tuple[dict | None, tuple[str, ...] | None]:
+    """The classic rule of the branch, and the types of the rules that apply to the tag. None: not shown."""
     repo = snapshot.repo
 
     def on_ref(name: str, fields: str) -> str:
@@ -151,14 +155,22 @@ def _rules_of_refs(client: Any, snapshot: ReleaseSnapshot, branch: str) -> tuple
     ]
     head, tag = _query(client, repo, selections, missing_ok=True)
     rules = None if tag is None else tag["rules"]
-    nodes = [] if rules is None else _all_nodes(client, repo, rules, "rules", "type", on_tag)
-    types = tuple(sorted({_checked(node["type"], str) for node in nodes}))
+    types = None
+    if rules is not None:
+        nodes = _all_nodes(client, repo, rules, "rules", "type", on_tag)
+        types = tuple(sorted({_checked(node["type"], str) for node in nodes}))
     return None if head is None else head["refUpdateRule"], types
 
 
-def _environments(client: Any, repo: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
+def _environments(client: Any, repo: str) -> tuple[tuple[str, tuple[str, ...] | None], ...]:
+    def types(environment: dict) -> tuple[str, ...] | None:
+        if "protection_rules" not in environment:  # by GitHub's own description they can be missing
+            return None
+        rules = _checked(environment["protection_rules"], list)
+        return tuple(sorted({_checked(rule["type"], str) for rule in rules}))
+
     return tuple(
-        (_checked(each["name"], str), tuple(sorted({_checked(rule["type"], str) for rule in each["protection_rules"]})))
+        (_checked(each["name"], str), types(each))
         for each in client.get_all(f"/repos/{repo}/environments", key="environments")
     )
 
@@ -176,6 +188,7 @@ def _attestations(client: Any, snapshot: ReleaseSnapshot, pool: ThreadPoolExecut
         files=len(snapshot.files.digests),
         # A 404 can also hide the attestations from this token. After an answer for another file it does not.
         asked=sum(each.allowed for each in reads) if found else 0,
+        refused=sum(not each.allowed for each in reads),
         listed=sum(1 for types in found if types),
         types=tuple(sorted(Counter(name for types in found for name in types).items())),
         missing_permission=next((each.missing_permission for each in reads if each.missing_permission), None),

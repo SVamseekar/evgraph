@@ -90,13 +90,13 @@ class DesignDocumentChangeReviewedRule:
         pull = next(iter(release.linked(commit.id, "MERGED_THROUGH")), None)
         if pull is None:
             statement = (
-                f"Last change to the threat model in {where}: commit {commit.attributes['sha'][:7]}, for which GitHub shows no pull "
+                f"Released text of the threat model in {where} came with commit {commit.attributes['sha'][:7]}, for which GitHub shows no pull "
                 "request merged before the release"
             )
             cited = release.with_lookup([file, commit], "reviews")
             return self._finding(Outcome.EXPECTATION_NOT_MET, statement, cited, Reason.NOT_THERE)
         outcome, judged, cited, reason = judge_approval(release, pull)
-        statement = f"Last change to the threat model in {where}: {judged[0].lower()}{judged[1:]}"
+        statement = f"Released text of the threat model in {where} came with {judged[0].lower()}{judged[1:]}"
         if outcome is Outcome.EXPECTATION_MET:
             statement += _which_commit(release, pull)
         return self._finding(outcome, statement, [file, *cited], reason)

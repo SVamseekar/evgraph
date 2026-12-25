@@ -8,7 +8,7 @@ from release_graphs import AFTER_MERGE, MERGED, NOW, node, pull, release_graph, 
 MET, NOT_MET, UNKNOWN = Outcome.EXPECTATION_MET, Outcome.EXPECTATION_NOT_MET, Outcome.INCONCLUSIVE
 NOT_THERE, DID_NOT = Reason.NOT_THERE, Reason.DID_NOT_LOOK
 RULE = DesignDocumentChangeReviewedRule()
-LAST_CHANGE = "Last change to the threat model in SECURITY.md: "
+LAST_CHANGE = "Released text of the threat model in SECURITY.md came with "
 LISTING = {"result": "looked", "has_c_files": False, "unread_documents": 0, "unread_places": []}
 
 

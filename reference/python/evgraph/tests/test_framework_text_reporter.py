@@ -582,7 +582,7 @@ def test_report_of_documents_files_and_a_reviewed_threat_model():
     assert said == (
         f"RV.1.3 Security policy: SECURITY.md in o/.github{TODAY}. {found} "
         f"PW.1.1 Threat model: {path}. {found} "
-        f"PW.2.1 Last change to the threat model in {path}: pull request #70: approved before "
+        f"PW.2.1 Released text of the threat model in {path} came with pull request #70: approved before "
         f"merge by bob. Recorded by GitHub. Does not show {limit}. "
         f"PS.2.1 The release has a file that is named like a checksum file: checksums.txt{TODAY}. "
         f"The 1 file on the release is not named like a signature{TODAY}. {found} "

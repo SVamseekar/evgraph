@@ -1,0 +1,115 @@
+import base64
+import json
+
+import pytest
+
+from evgraph.adapters._records import (
+    attestation_type,
+    branch_rules,
+    busiest_branch,
+    signature_kind,
+)
+
+
+def pr(approvals=1, owners=False, reviewers=None):
+    parameters = {"required_approving_review_count": approvals, "require_code_owner_review": owners}
+    if reviewers is not None:
+        parameters["required_reviewers"] = [
+            {"file_patterns": ["docs/*"], "minimum_approvals": count} for count in reviewers
+        ]
+    return {"type": "pull_request", "parameters": parameters}
+
+
+def classic(approvals=0, owners=False, force=False, delete=False):
+    return {
+        "requiredApprovingReviewCount": approvals,
+        "requiresCodeOwnerReviews": owners,
+        "allowsForcePushes": force,
+        "allowsDeletions": delete,
+    }
+
+
+@pytest.mark.parametrize("bases, expected", [
+    ([], "main"),
+    (["5.x", "5.x", "main"], "5.x"),
+    (["5.x", "main"], "main"),
+    (["b", "a"], "a"),
+])
+def test_branch(bases, expected):
+    assert busiest_branch(bases, "main") == expected
+
+
+@pytest.mark.parametrize("active, enabled, rule, complete, approvals, owners", [
+    ([], False, None, True, 0, False),  # both readable, no rule
+    ([], True, None, False, 0, False),  # classic protection is on, but not shown
+    (None, False, None, False, 0, False),  # rulesets refused
+    ([], None, None, False, 0, False),  # branch gone
+    ([pr(1)], False, None, True, 1, False),
+    ([pr(1), pr(2, True)], False, None, True, 2, True),  # several rulesets: the strictest wins
+    ([pr(1)], True, classic(3), True, 3, False),
+    ([pr(2)], True, None, False, 2, False),  # incomplete, but a rule was seen
+    ([], True, classic(None, None), True, 0, False),  # GitHub leaves the count empty
+    ([{"type": "deletion"}, {"type": "copilot_code_review"}], False, None, True, 0, False),
+])
+def test_rules(active, enabled, rule, complete, approvals, owners):
+    found = branch_rules(active, enabled, rule)
+    assert (found.complete, found.approvals, found.code_owners) == (complete, approvals, owners)
+
+
+@pytest.mark.parametrize("active, expected", [
+    ([pr(0, reviewers=[1])], True),
+    ([pr(0), pr(0, reviewers=[0, 2])], True),
+    ([pr(0, reviewers=[0])], False),
+    ([pr(0, reviewers=[])], False),
+    ([pr(1)], False),
+    ([{"type": "pull_request", "parameters": {"required_reviewers": None}}], False),
+    (None, False),
+])
+def test_approvals_for_some_files(active, expected):
+    found = branch_rules(active, False, None)
+    assert found.approvals_for_some_files is expected
+
+
+def test_limits():
+    found = branch_rules([{"type": "non_fast_forward"}], True, classic(delete=False, force=True))
+    assert found.blocks_force_push and found.blocks_deletion
+    assert not branch_rules([], False, None).blocks_deletion
+
+
+def encoded(content):
+    return {"bundle": {"dsseEnvelope": {"payload": base64.b64encode(content).decode()}}}
+
+
+def attestation(predicate):
+    return encoded(json.dumps({"predicateType": predicate}).encode())
+
+
+@pytest.mark.parametrize("value, expected", [
+    (attestation("https://slsa.dev/provenance/v1"), "provenance"),
+    (attestation("https://spdx.dev/Document/v2.3"), "sbom"),
+    (attestation("https://cyclonedx.org/bom"), "sbom"),
+    (attestation("https://in-toto.io/attestation/release/v0.2"), "release"),
+    (attestation("https://example.org/x"), "other"),
+    (attestation(None), None),
+    (attestation(["a"]), None),
+    ({"bundle": None}, None),
+    ({}, None),
+    ({"bundle": {"dsseEnvelope": {"payload": "%%%"}}}, None),
+    (encoded(b"[]"), None),
+    (encoded(b"\xff\xfe"), None),
+    (encoded(b"[" * 100_000), None),  # nested too deep to be read
+])
+def test_attestations(value, expected):
+    assert attestation_type(value) == expected
+
+
+@pytest.mark.parametrize("value, expected", [
+    (None, "none"),
+    ({"state": "UNSIGNED", "isValid": False, "wasSignedByGitHub": False}, "none"),
+    ({"state": "VALID", "isValid": True, "wasSignedByGitHub": True}, "github"),
+    ({"state": "VALID", "isValid": True, "wasSignedByGitHub": False}, "person"),
+    ({"state": "UNKNOWN_KEY", "isValid": False, "wasSignedByGitHub": False}, "unverified"),
+    ({"state": "GPGVERIFY_UNAVAILABLE", "isValid": False, "wasSignedByGitHub": False}, "unchecked"),
+])
+def test_signatures(value, expected):
+    assert signature_kind(value) == expected

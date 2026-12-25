@@ -6,6 +6,19 @@ from evgraph_rules.model_version_has_training_provenance import (
 from evgraph_rules.release_changes import ChangeHasPullRequestRule
 from evgraph_rules.release_checks import ChecksPassedBeforeMergeRule, ReleaseChecksPassedRule
 from evgraph_rules.release_code_analysis import CodeAnalysisRanOnReleaseRule
+from evgraph_rules.release_documents import (
+    CodeReviewRuleFoundRule,
+    SecureCodingStandardFoundRule,
+    SecureSettingsFoundRule,
+    SecurityCriteriaFoundRule,
+    SecurityDecisionRecordFoundRule,
+    SecurityPolicyFoundRule,
+    SecurityRequirementsFoundRule,
+    SecurityTestPlanFoundRule,
+    SecurityToolListFoundRule,
+    StyleGuideFoundRule,
+    ThreatModelFoundRule,
+)
 from evgraph_rules.release_history import ReleaseHistoryContinuousRule
 from evgraph_rules.release_reviews import ApprovalCoversMergedCodeRule, ChangeReviewedBySecondPersonRule
 
@@ -16,8 +29,19 @@ __all__ = [
     "ChangeReviewedBySecondPersonRule",
     "ChecksPassedBeforeMergeRule",
     "CodeAnalysisRanOnReleaseRule",
+    "CodeReviewRuleFoundRule",
     "DatasetManifestCompleteRule",
     "ModelVersionHasTrainingProvenanceRule",
     "ReleaseChecksPassedRule",
     "ReleaseHistoryContinuousRule",
+    "SecureCodingStandardFoundRule",
+    "SecureSettingsFoundRule",
+    "SecurityCriteriaFoundRule",
+    "SecurityDecisionRecordFoundRule",
+    "SecurityPolicyFoundRule",
+    "SecurityRequirementsFoundRule",
+    "SecurityTestPlanFoundRule",
+    "SecurityToolListFoundRule",
+    "StyleGuideFoundRule",
+    "ThreatModelFoundRule",
 ]

@@ -383,6 +383,15 @@ def test_gate_fails_for_a_release_without_documents_only_with_a_framework(demo_p
     assert "evgraph: gate: threat-model-found: EXPECTATION_NOT_MET: No threat model found" in capsys.readouterr().err
 
 
+def test_gate_fails_on_a_setting_that_is_not_met(demo_pack, clean_release, capsys):
+    others = [rule_id for rule_id in SETTINGS_RULES if rule_id != "private-reporting-enabled"]
+    ignored = _ignore([*_rules_about_files(), *others])
+    assert main(["release", "--repo", "o/r", "--gate", *ignored]) == 1
+    assert [line for line in capsys.readouterr().err.splitlines() if ": gate: " in line] == [
+        "evgraph: gate: private-reporting-enabled: EXPECTATION_NOT_MET: Private vulnerability reporting is switched off"
+    ]
+
+
 class _PrivateRepository:
     """What GitHub answers a fine-grained token on a private repository: the repository, and nothing in it."""
 

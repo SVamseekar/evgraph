@@ -89,7 +89,7 @@ def test_required_code_owner_review(lookup, outcome, reason, statement):
     (rules(pull_request=True, code_owners=True, approval_in_some_cases=True), MET, None,
      "Rules on the branch main: changes only by pull request"),
     (rules(code_owners=True, approval_in_some_cases=True), MET, None,
-     "Rules on the branch main: a review by a code owner"),
+     "Rules on the branch main: a review by a code owner for files that have one"),
     (rules(blocks_force_push=True, approval_in_some_cases=True), MET, None,
      "Rules on the branch main: no force push"),
     (rules("not-allowed", blocks_deletion=True), MET, None, "Rules on the branch main: no deletion"),
@@ -111,7 +111,7 @@ def test_branch_rule_limits_changes(lookup, outcome, reason, statement):
     (tags("CREATION", "REQUIRED_SIGNATURES"), NOT_MET, NOT_THERE,
      "No rule on the tag v1.1.0 blocks its update, its deletion or a force push"),
     (tags(result="not-allowed"), UNKNOWN, NOT_SHOWN,
-     "Tag rules: GitHub did not show evgraph the rules of the tag v1.1.0"),
+     "Evgraph could not tell whether a rule applies to the tag v1.1.0"),
 ])
 def test_tag_rule_limits_changes(lookup, outcome, reason, statement):
     check(TagRuleLimitsChangesRule, lookup, outcome, reason, statement)
@@ -124,7 +124,7 @@ REVIEWERS = ["required_reviewers"]
     (environments(6, ("gh-acceptance-testing", REVIEWERS), ("live", ["branch_policy", "wait_timer"]),
                   ("qa", ["a_new_rule", "another_new_rule"])), MET, None,
      "3 of 6 deployment environments have protection rules: gh-acceptance-testing (required reviewers), "
-     "live (limit on branches, wait timer) and qa (another rule)"),
+     "live (limit on branches or tags, wait timer) and qa (another rule)"),
     (environments(5, *((name, REVIEWERS) for name in "abcd")), MET, None,
      "4 of 5 deployment environments have protection rules: a (required reviewers), b (required reviewers), "
      "c (required reviewers) and 1 more"),
@@ -132,8 +132,10 @@ REVIEWERS = ["required_reviewers"]
      "1 of 2 deployment environments has protection rules: live (required reviewers)"),
     (environments(1, ("live", REVIEWERS)), MET, None,
      "1 of 1 deployment environment has protection rules: live (required reviewers)"),
-    (environments(8), NOT_MET, NOT_THERE, "None of the 8 deployment environments has a protection rule"),
-    (environments(1), NOT_MET, NOT_THERE, "The only deployment environment has no protection rule"),
+    (environments(8), NOT_MET, NOT_THERE, 
+     "None of the 8 deployment environments has required reviewers, a wait timer or a limit on branches or tags"),
+    (environments(1), NOT_MET, NOT_THERE, 
+     "The only deployment environment has no required reviewers, wait timer or limit on branches or tags"),
     (environments(0), NOT_MET, NOT_THERE, "The repository has no deployment environments"),
     (environments(result="not-allowed"), UNKNOWN, NOT_SHOWN,
      "GitHub did not show evgraph the deployment environments"),

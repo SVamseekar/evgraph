@@ -17,7 +17,7 @@ _TAG_LIMITS = (("UPDATE", "no update"), ("DELETION", "no deletion"), ("NON_FAST_
 _ENVIRONMENT_RULES = {
     "required_reviewers": "required reviewers",
     "wait_timer": "wait timer",
-    "branch_policy": "limit on branches",
+    "branch_policy": "limit on branches or tags",
 }
 
 
@@ -127,7 +127,7 @@ class BranchRuleLimitsChangesRule(_SettingsRule):
         elif found["pull_request"]:
             limits.append("changes only by pull request")
         elif found["code_owners"]:
-            limits.append("a review by a code owner")
+            limits.append("a review by a code owner for files that have one")
         if found["blocks_force_push"]:
             limits.append("no force push")
         if found["blocks_deletion"]:
@@ -154,7 +154,7 @@ class TagRuleLimitsChangesRule(_SettingsRule):
 
     def _answer(self, found: dict, tag: str) -> _Answer:
         if found["result"] == "not-allowed":
-            return _not_shown(f"Tag rules: GitHub did not show evgraph the rules of the tag {tag}")
+            return _not_shown(f"Evgraph could not tell whether a rule applies to the tag {tag}")
         limits = [words for kind, words in _TAG_LIMITS if kind in found["types"]]
         if limits:
             return _met(f"Rules on the tag {tag}: {', '.join(limits)}")
@@ -167,7 +167,9 @@ class EnvironmentHasProtectionRulesRule(_SettingsRule):
     """At least one deployment environment has a protection rule.
 
     It does not show that the release was deployed through that environment.
-    Who may bypass a rule is not visible, and the settings are those of today.
+    Protection rules of GitHub Apps are not in the answer that evgraph reads, so
+    it does not see them. Who may bypass a rule is not visible, and the settings
+    are those of today.
     """
 
     id = "environment-has-protection-rules"
@@ -182,8 +184,13 @@ class EnvironmentHasProtectionRulesRule(_SettingsRule):
             return _not_there("The repository has no deployment environments")
         if not protected:
             if count == 1:
-                return _not_there("The only deployment environment has no protection rule")
-            return _not_there(f"None of the {count} deployment environments has a protection rule")
+                return _not_there(
+                    "The only deployment environment has no required reviewers, wait timer or limit on branches or tags"
+                )
+            return _not_there(
+                f"None of the {count} deployment environments has required reviewers, a wait timer "
+                "or a limit on branches or tags"
+            )
         names = []
         for name, kinds in protected:
             words = dict.fromkeys(_ENVIRONMENT_RULES.get(kind, "another rule") for kind in kinds)

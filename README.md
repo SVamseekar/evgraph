@@ -453,9 +453,9 @@ env:
 These keys belong to the job. On a private repository evgraph stops without the first four. The last
 two are optional. On a private repository, GitHub does not show the deployment environments and
 workflow runs without `actions: read`, and does not show the attestations without
-`attestations: read`. The report by framework is still made, and its first lines name the missing
-permission. If your job needs other permissions, list them too: GitHub sets every permission that
-is not listed to `none`.
+`attestations: read`. The report by framework is still made, and its first lines name a missing
+permission that evgraph needed. If your job needs other permissions, list them too: GitHub sets every
+permission that is not listed to `none`.
 
 ### CI Promotion Gate
 

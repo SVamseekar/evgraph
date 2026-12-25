@@ -102,6 +102,8 @@ Six built-in rules are about a release: `release-history-continuous`, `change-ha
 
 The subject of the rules about documents and files is the adapter's record that it listed the files of the repository at the release, or the files attached to the release. The adapter makes these records only for a report by framework. Without such a record these rules are silent. With one, each of them answers, also when nothing was found. `design-document-change-reviewed` rests on the record about the repository as well.
 
+The rules about settings, signatures, attestations and immutable releases answer when the graph holds the adapter's record of that setting, of the signatures or of the attestations, or, for `release-immutable`, the release's `immutable` attribute. The adapter makes these only for a report by framework, and without them these rules are silent.
+
 ---
 
 ## 4. Finding Model

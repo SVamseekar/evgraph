@@ -31,23 +31,36 @@ from evgraph_rules.release_files import (
 )
 from evgraph_rules.release_history import ReleaseHistoryContinuousRule
 from evgraph_rules.release_reviews import ApprovalCoversMergedCodeRule, ChangeReviewedBySecondPersonRule
+from evgraph_rules.release_settings import (
+    ApprovalRequiredByBranchRule,
+    BranchRuleLimitsChangesRule,
+    CodeOwnerReviewRequiredByBranchRule,
+    EnvironmentHasProtectionRulesRule,
+    PrivateReportingEnabledRule,
+    TagRuleLimitsChangesRule,
+)
 
 __all__ = [
     "ApprovalCoversMergedCodeRule",
     "ApprovalPrecedesDeploymentRule",
+    "ApprovalRequiredByBranchRule",
+    "BranchRuleLimitsChangesRule",
     "ChangeHasPullRequestRule",
     "ChangeReviewedBySecondPersonRule",
     "ChecksPassedBeforeMergeRule",
     "ChecksumFileOnReleaseRule",
     "CodeAnalysisRanOnReleaseRule",
+    "CodeOwnerReviewRequiredByBranchRule",
     "CodeOwnersFileFoundRule",
     "CodeReviewRuleFoundRule",
     "CompilerSafetyOptionFoundRule",
     "DatasetManifestCompleteRule",
     "DesignDocumentChangeReviewedRule",
+    "EnvironmentHasProtectionRulesRule",
     "ExactBuildToolVersionFoundRule",
     "LockfileFoundRule",
     "ModelVersionHasTrainingProvenanceRule",
+    "PrivateReportingEnabledRule",
     "ReleaseChecksPassedRule",
     "ReleaseHistoryContinuousRule",
     "SbomFileOnReleaseRule",
@@ -61,5 +74,6 @@ __all__ = [
     "SecurityToolListFoundRule",
     "SignatureFileOnReleaseRule",
     "StyleGuideFoundRule",
+    "TagRuleLimitsChangesRule",
     "ThreatModelFoundRule",
 ]

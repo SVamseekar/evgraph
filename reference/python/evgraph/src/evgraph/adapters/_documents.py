@@ -61,6 +61,8 @@ _BARE_URL = re.compile(r"https?://\S*", re.IGNORECASE)
 _URL = re.compile(r"https?://", re.IGNORECASE)
 # It ends at the next "/", which every later "http://" holds, so reading all of them stays linear.
 _AUTHORITY = re.compile(r"[^\s/?#<>\"`]*")
+# The ")" that closes the target of a Markdown link, before more of a link. No user name holds a bracket.
+_LINK_END = re.compile(r"\)(?=!?\[|\])")
 # A host, perhaps with a port. It is matched as far as it goes, and what follows is checked apart, so
 # that no shorter match is ever taken: a part of "jo.smith%40corp.com" would be a part of a user name.
 _HOST = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[\w.-]+)(?::\d+)?")
@@ -353,9 +355,11 @@ def _hosts(text: str, repo: str) -> tuple[str, ...]:
         at = word[0].rfind("@")
         last_at = word.start() + at if at >= 0 else -1
         for url in _URL.finditer(text, word.start(), word.end()):
-            authority = _AUTHORITY.match(text, url.end())
-            host = _host(text, url.end(), authority.end(), last_at >= authority.end())
-            if host and not (host == "github.com" and own.match(text, authority.end())):
+            end = _AUTHORITY.match(text, url.end()).end()
+            if text.endswith("](", 0, url.start()) and (closing := _LINK_END.search(text, url.end(), end)):
+                end = closing.start()
+            host = _host(text, url.end(), end, last_at >= end)
+            if host and not (host == "github.com" and own.match(text, end)):
                 hosts[host] = None
     return tuple(hosts)
 

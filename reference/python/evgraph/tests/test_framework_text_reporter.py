@@ -554,7 +554,9 @@ def test_files_of_a_release_that_can_change_are_marked_as_of_today(immutable):
 def test_a_cut_listing_never_says_not_there(rule_id):
     text = flat(framework_report(with_files({}, truncated=True), only(rule_id)))
     assert "not there" not in text
-    assert "No " not in text.split("Who looked?")[1].split("This reports")[0]
+    said = text.split("Who looked?")[1].split("This reports")[0]
+    assert "No " not in said
+    assert "could not tell" in said.lower()
 
 
 def test_report_of_documents_files_and_a_reviewed_threat_model():

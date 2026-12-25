@@ -178,7 +178,7 @@ class CompilerSafetyOptionFoundRule(_RepositoryFileRule):
     def _beyond(self, listing: EvidenceNode) -> str | None:
         if listing.attributes["has_c_files"]:
             return None
-        return "Evgraph knows such options only for C and C++, and the repository has no C or C++ file"
+        return "Evgraph knows safety options of the compiler only for C and C++, and the repository has no C or C++ file"
 
 
 class _ReleaseFileRule(_FileRule):

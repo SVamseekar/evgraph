@@ -19,7 +19,7 @@ NO_OWNERS = "No CODEOWNERS file in .github/, the top folder or docs/"
 NO_LOCKFILE = "No lockfile that evgraph knows in the top folder"
 NO_VERSION = "No exact version of a build tool in the files evgraph knows, in the top folder"
 NO_BUILD_FILE = "No Makefile, CMakeLists.txt, meson.build or configure.ac in the top folder"
-NO_C = "Evgraph knows such options only for C and C++, and the repository has no C or C++ file"
+NO_C = "Evgraph knows safety options of the compiler only for C and C++, and the repository has no C or C++ file"
 
 
 def only(rule, graph):

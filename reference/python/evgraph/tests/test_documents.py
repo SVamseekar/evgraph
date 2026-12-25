@@ -157,6 +157,10 @@ def test_hosts_of_links():
     ("https://jo:" + "9" * 2000 + "@a.org", ("a.org",)),
     ("https://jo:pa'ss@a.org https://jo:#x@b.org https://jo:pa\\ss@c.org", ("a.org", "c.org")),
     ("<!-- https://a.org -->", ()),
+    ("[a](https://a.org)[b](mailto:x@y.org)", ("a.org",)),
+    ("[![b](https://a.org)](mailto:x@y.org) [c](https://c.org)![d](mailto:x@y.org)", ("a.org", "c.org")),
+    # Without the brackets of a link on both sides it can be a user name.
+    ("https://jo.smith)[x]/y@b.org https://jo.smith)/x@b.org", ()),
 ])
 def test_hosts_hold_no_user_names_and_nothing_raises(text, expected):
     assert match_document("SECURITY.md", text, "o/r")[0].hosts == expected
@@ -167,6 +171,7 @@ HOSTILE = [
     "# threat model\n", "# security policy\nx\n", "## security\n# hardening\n",
     "# [![a](b)](c)\n", "# <a>x</a> http://\n", "a <!-- ", "` <!-- ", "` `` ``` <!-- ", "<pre>\n", "    <!--\n",
     "https://a.org)", "https://a.org,", "<!-- a --> `<!--` ",
+    "](http://a)", "](http://a)[",
     "http://", "https://a.org ", "http://a@", "https://github.com/o/r ", "http://[", "https://" + "a" * 999,
 ]
 

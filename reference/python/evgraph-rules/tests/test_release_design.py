@@ -97,7 +97,7 @@ def test_one_finding_for_each_threat_model():
 
 
 COULD_NOT = "Could not tell whether there is a threat model, so no review of one was looked for"
-NONE_FOUND = "No threat model found, so no review of one"
+NONE_FOUND = "No threat model found under the English names evgraph knows, so no review of one was looked for"
 
 
 @pytest.mark.parametrize("files, listing, outcome, reason, statement", [

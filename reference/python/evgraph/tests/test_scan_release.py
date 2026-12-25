@@ -131,9 +131,9 @@ def test_framework_none_asks_nothing_about_files(fake_github, monkeypatch):
     install(monkeypatch, DEMO)
     with_routes = scan_release(repo="o/r", token="t", framework="none").to_text()
     asked = sorted(fake_github.requests)
-    added = [route for route in fake_github.routes if "/git/trees/" in route or "/assets" in route
-             or route == "/repos/o/.github"]
-    assert len(added) == 3
+    places = ("/git/trees/", "/assets", "/rule", "/branches/", "/environments", "/private-", "ref:")
+    added = [route for route in fake_github.routes if route == "/repos/o/.github" or any(p in route for p in places)]
+    assert len(added) == 10
     for route in added:
         del fake_github.routes[route]
     fake_github.requests.clear()

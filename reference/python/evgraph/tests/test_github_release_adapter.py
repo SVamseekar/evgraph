@@ -137,6 +137,12 @@ def test_extended_scan_says_what_it_did_not_look_at():
         "files": "looked",
         "release-files": "looked",
         "owner-security-policy": "looked",
+        "branch-rules": "looked",
+        "tag-rules": "looked",
+        "signatures": "looked",
+        "environments": "looked",
+        "private-reporting": "looked",
+        "attestations": "looked",
     }
 
 
@@ -144,7 +150,7 @@ def test_lookups_hang_on_the_target_release():
     graph = scan(extended=True)
     looked_at = {(e.source_id, e.target_id) for e in graph.edges if e.type == "LOOKED_AT"}
     assert looked_at == {("release_v1.1.0", n.id) for n in graph.nodes if n.type == "Lookup"}
-    assert len(looked_at) == 7
+    assert len(looked_at) == 13
 
 
 def test_lookup_names_the_commits_page_of_the_target_release():
@@ -246,7 +252,7 @@ def test_a_commit_that_github_does_not_find_is_named():
 
 
 def test_adapter_declares_assumptions():
-    assert [a.id for a in GitHubReleaseAdapter.assumptions] == ["GHR-001", "GHR-002", "GHR-003", "GHR-004", "GHR-005"]
+    assert [a.id for a in GitHubReleaseAdapter.assumptions] == [f"GHR-00{number}" for number in range(1, 7)]
 
 
 def test_graph_names_the_adapter_and_scan_time():
@@ -386,7 +392,7 @@ def test_workflow_runs_are_asked_last_for_the_released_commit_under_the_real_nam
             return super().get(path, params)
 
     routes = {**range_routes([commit("a")]), RUNS: {"total_count": 0}}
-    routes["/repos/O/R"] = {"full_name": "o/r"}
+    routes["/repos/O/R"] = routes["/repos/o/r"]
     client = Client(routes)
     GitHubReleaseAdapter().scan(client, GitHubReleaseSource("O/R", extended=True))
     assert asked[-1] == (RUNS, {"head_sha": sha("new"), "per_page": 1})
@@ -401,7 +407,13 @@ def test_plain_report_reads_nothing_extra():
     assert "lookup_code-analysis" not in {n.id for n in graph.nodes}
     assert "File" not in {n.type for n in graph.nodes}
     tree = f"/repos/o/r/git/trees/{sha('new')}"
-    assert not {RUNS, tree, "/repos/o/r/releases/1/assets", "/repos/o/.github"} & set(client.requests)
+    settings = {route for route in client.routes if route.startswith((
+        "ref:", "/repos/o/r/rule", "/repos/o/r/branches/", "/repos/o/r/environments", "/repos/o/r/private-"))}
+    assert len(settings) == 7
+    extra = {RUNS, tree, "/repos/o/r/releases/1/assets", "/repos/o/.github", *settings}
+    assert not extra & set(client.requests)
+    assert client.requests.count(f"object:{sha('a')}") == 1  # its signature is not asked for
+    assert "immutable" not in graph.node("release_v1.1.0").attributes
 
 
 def test_required_refusal_comes_first(monkeypatch):

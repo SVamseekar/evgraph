@@ -100,6 +100,7 @@ class FilesRead:
     found: tuple[FoundFile, ...]
     release_file_count: int
     owner_policy: str | None  # looked or not-allowed; None if it was not needed
+    digests: tuple[tuple[str, str | None], ...] = ()  # name and digest of each file of the release
 
 
 def _is_link(entry: dict) -> bool:
@@ -245,8 +246,10 @@ def _project_file(entry: dict, kind: str, text: str | None) -> FoundFile | None:
     return FoundFile(kind, path, state, "repository", details=details, blob=entry["sha"])
 
 
-def _release_files(client: Any, repo: str, release: ReleaseInfo) -> tuple[int, list[FoundFile]]:
-    """How many files the release has, and those that are known by their name."""
+def _release_files(
+    client: Any, repo: str, release: ReleaseInfo
+) -> tuple[tuple[tuple[str, str | None], ...], list[FoundFile]]:
+    """Name and digest of each file of the release, and those files that are known by their name."""
     if release.id is None:
         raise ValueError("the release has no id")
     assets = client.get_all(f"/repos/{repo}/releases/{release.id}/assets")
@@ -256,7 +259,7 @@ def _release_files(client: Any, repo: str, release: ReleaseInfo) -> tuple[int, l
         kind = release_file_kind(asset["name"])
         if kind is not None:
             found.append(FoundFile(kind, asset["name"], "found" if asset["size"] else "empty", "release"))
-    return len(uploaded), found
+    return tuple((asset["name"], asset["digest"]) for asset in uploaded), found
 
 
 def _policy_rank(entry: dict) -> int | None:
@@ -330,7 +333,7 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
             project_file = _project_file(entry, kinds[path], texts.get(path))
             found += [] if project_file is None else [project_file]
 
-    release_file_count, release_files = _release_files(client, repo, release)
+    digests, release_files = _release_files(client, repo, release)
     found += release_files
 
     owner, name = repo.split("/")
@@ -349,8 +352,9 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
         unread_documents=len((with_headings - read) | behind_links),
         unread_places=tuple(sorted([*linked_places, *submodules])),
         found=tuple(found),
-        release_file_count=release_file_count,
+        release_file_count=len(digests),
         owner_policy=owner_policy,
+        digests=digests,
     )
 
 

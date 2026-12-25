@@ -29,6 +29,24 @@ newest 30 commits of the file changed the text, and 0 for a threat model after t
 third, which is not looked at. With neither the edge nor this attribute, evgraph could
 not tell which commit it was.
 
+A framework report also looks at these places:
+
+- "branch-rules": the rules of the branch that most pull requests of the release were merged
+  into, from rulesets and classic protection together. "not-allowed" means that not all of them
+  were shown; a rule that was seen is recorded all the same.
+- "tag-rules": the types of the rules that apply to the tag. Here "not-allowed" also means that
+  the repository has rulesets for tags, but GitHub shows no rule for this tag.
+- "signatures": who signed the commits of the release, counted from GitHub's own check, and
+  whether GitHub verified the signature of the tag. "tag_verified" is null for a tag without its
+  own object, or if GitHub did not say.
+- "environments": how many there are, and the types of the rules of the protected ones.
+- "private-reporting": whether private vulnerability reporting is switched on.
+- "attestations": "files" of the release, "asked" with an answer from GitHub, "listed" with an
+  attestation, and the number of files for each type. "did-not-look" means that GitHub gives a
+  digest for none of the files. At most 100 files are asked about.
+
+The target release then also says whether it is immutable, or null if GitHub did not.
+
 Usernames are recorded; email addresses never are. Code owners are counted, not named.
 The graph of a private repository contains private information.
 """
@@ -46,6 +64,7 @@ from urllib.parse import quote
 
 from evgraph.adapters._github_client import GitHubError
 from evgraph.adapters._github_files import MAX_CHANGES, FilesRead, FoundFile
+from evgraph.adapters._github_records import SettingsRead
 from evgraph.adapters._github_release_data import CheckInfo, ReleaseInfo, ReleaseSnapshot, fetch_release
 from evgraph_core import (
     AdapterError,
@@ -93,6 +112,13 @@ ASSUMPTIONS = [
         statement=(
             "a document is recognized by its file name or a heading, in English; "
             "whether its content is right or complete is not judged"
+        ),
+    ),
+    Assumption(
+        id="GHR-006",
+        statement=(
+            "branch rules are those of the branch that most pull requests of the release were merged into, "
+            "at the time of the scan"
         ),
     ),
 ]
@@ -246,6 +272,8 @@ class _Builder:
         self._lookups(target, found.release.commit_sha)
         if self.snapshot.files is not None:
             self._files(target, self.snapshot.files)
+        if self.snapshot.settings is not None:
+            self._settings(target, self.snapshot.settings)
 
         return EvidenceGraph(
             graph_id=f"scan_{self.observed_at.isoformat()}_{uuid.uuid4().hex[:6]}",
@@ -289,6 +317,8 @@ class _Builder:
         }
         if is_target:
             attributes["compare_status"] = self.snapshot.range.status
+            if self.extended:
+                attributes["immutable"] = release.immutable
         kind = "tree" if release.published_at is None else "releases/tag"
         return self._node(f"release_{tag}", "Release", f"{kind}/{quote(release.tag)}", attributes)
 
@@ -300,9 +330,11 @@ class _Builder:
         if self.extended:
             lookups.append(self._code_analysis())
         for attributes in lookups:
-            place = attributes["place"]
-            node = self._node(f"lookup_{place}", "Lookup", f"commits/{sha}", attributes)
-            self._edge(release_id, "LOOKED_AT", node)
+            self._looked_at(release_id, f"commits/{sha}", attributes)
+
+    def _looked_at(self, release_id: str, page: str, attributes: dict, repo: str | None = None) -> None:
+        node = self._node(f"lookup_{attributes['place']}", "Lookup", page, attributes, repo)
+        self._edge(release_id, "LOOKED_AT", node)
 
     def _code_analysis(self) -> dict:
         runs = self.snapshot.workflow_runs
@@ -316,13 +348,12 @@ class _Builder:
     def _files(self, release_id: str, files: FilesRead) -> None:
         release = self.snapshot.range.release
         release_page = f"releases/tag/{quote(release.tag)}"
-        release_files_as_of = "release" if release.immutable else "scan"
+        release_files_as_of = "release" if release.immutable is True else "scan"
         owner = self.snapshot.repo.split("/")[0]
         owner_repo = f"{owner}/.github"
 
         def looked_at(place: str, page: str, attributes: dict, repo: str | None = None) -> None:
-            node = self._node(f"lookup_{place}", "Lookup", page, {"place": place, **attributes}, repo)
-            self._edge(release_id, "LOOKED_AT", node)
+            self._looked_at(release_id, page, {"place": place, **attributes}, repo)
 
         looked_at("files", f"tree/{release.commit_sha}", {
             "result": "looked" if files.complete else "incomplete",
@@ -360,6 +391,72 @@ class _Builder:
             self._edge(release_id, "HAS_FILE", node)
             if changed_in is not None:
                 self._edge(node, "TEXT_LAST_CHANGED_IN", f"commit_{changed_in.sha}")
+
+    def _settings(self, release_id: str, settings: SettingsRead) -> None:
+        release = self.snapshot.range.release
+        rules, tag_rules = settings.rules, settings.tag_rules
+
+        def looked_at(place: str, page: str, result: str, attributes: dict) -> None:
+            self._looked_at(release_id, page, {"place": place, "result": result, **attributes})
+
+        looked_at("branch-rules", "rules", "looked" if rules.complete else "not-allowed", {
+            "branch": clean_text(settings.branch),
+            "approvals": rules.approvals,
+            "approval_in_some_cases": rules.approval_in_some_cases,
+            "code_owners": rules.code_owners,
+            "pull_request": rules.pull_request,
+            "blocks_force_push": rules.blocks_force_push,
+            "blocks_deletion": rules.blocks_deletion,
+            "as_of": "scan",
+        })
+        looked_at("tag-rules", "rules", "not-allowed" if tag_rules is None else "looked", {
+            **({} if tag_rules is None else {"types": list(tag_rules)}), "as_of": "scan"})
+
+        kinds = Counter(kind for kind, _ in settings.signatures)
+        signers = Counter(clean_text(login) for kind, login in settings.signatures if kind == "person" and login)
+        looked_at("signatures", f"commits/{release.commit_sha}", "looked", {
+            "commits": len(settings.signatures),
+            "by_person": kinds["person"],
+            "by_github": kinds["github"],
+            "unsigned": kinds["none"],
+            "unverified": kinds["unverified"],
+            "unchecked": kinds["unchecked"],
+            "signers": [list(each) for each in sorted(signers.items(), key=lambda each: (-each[1], each[0]))],
+            "tag_verified": release.tag_verified,
+        })
+
+        environments, reporting = settings.environments, settings.private_reporting
+        found: dict = {}
+        if environments.allowed:
+            protected = [
+                [clean_text(name), [clean_text(kind) for kind in types]]
+                for name, types in environments.answer
+                if types
+            ]
+            found = {"count": len(environments.answer), "protected": protected}
+        elif environments.missing_permission is not None:
+            found = {"missing_permission": environments.missing_permission}
+        looked_at("environments", "deployments", "looked" if environments.allowed else "not-allowed", {
+            **found, "as_of": "scan"})
+        looked_at("private-reporting", "security", "looked" if reporting.allowed else "not-allowed", {
+            **({"enabled": reporting.answer} if reporting.allowed else {}), "as_of": "scan"})
+
+        attested = settings.attestations
+        if attested.asked or not attested.files:
+            result = "looked"
+        elif any(digest is not None for _, digest in self.snapshot.files.digests):
+            result = "not-allowed"
+        else:
+            result = "did-not-look"
+        permission = attested.missing_permission
+        looked_at("attestations", "attestations", result, {
+            "files": attested.files,
+            "asked": attested.asked,
+            "listed": attested.listed,
+            "types": [list(each) for each in attested.types],
+            **({} if permission is None else {"missing_permission": permission}),
+            "as_of": "release" if release.immutable is True else "scan",
+        })
 
     def _checks(self, owner_id: str, checks: tuple[CheckInfo, ...], sha: str) -> None:
         for check in checks:

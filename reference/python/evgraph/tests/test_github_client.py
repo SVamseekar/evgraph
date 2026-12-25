@@ -394,3 +394,22 @@ def test_refusal_of_a_fine_grained_token_never_holds_it():
             github.graphql("query", {})
         assert error.value.fine_grained and error.value.said == "echo [token]"
         assert token not in f"{error.value} {error.value!r} {error.value.said} {vars(error.value)}"
+
+
+@pytest.mark.parametrize("message", ["API rate limit exceeded", "You have exceeded a secondary Rate Limit."])
+def test_graphql_rate_limit_marked_forbidden_is_no_refusal(message):
+    found = graphql_error({"type": "FORBIDDEN", "message": REFUSED}, {"type": "FORBIDDEN", "message": message})
+    assert not isinstance(found, GitHubRefused)
+    assert str(found) == (
+        f"GitHub could not answer the query: {REFUSED}; {message}. "
+        "Check the token's access, or run the command again later."
+    )
+
+
+@pytest.mark.parametrize("body", [b"", b"<html>"], ids=["empty", "not-json"])
+def test_403_without_a_readable_reason(body):
+    url = "https://api.github.com/x"
+    github, _ = client(urllib.error.HTTPError(url, 403, "reason", Message(), io.BytesIO(body)))
+    with pytest.raises(GitHubRefused) as error:
+        github.get("/x")
+    assert error.value.said == "" and not error.value.lacks_permission

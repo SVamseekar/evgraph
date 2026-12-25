@@ -193,7 +193,8 @@ class GitHubClient:
                 f"GitHub could not answer the query: {'; '.join(messages[:3])}. "
                 "Check the token's access, or run the command again later."
             )
-            if all(isinstance(e, dict) and e.get("type") == "FORBIDDEN" for e in errors):
+            forbidden = all(isinstance(e, dict) and e.get("type") == "FORBIDDEN" for e in errors)
+            if forbidden and not any("rate limit" in m.lower() for m in messages):
                 raise self._refused(message, "; ".join(dict.fromkeys(messages)))
             raise GitHubError(self._safe(message))
         if not isinstance(body.get("data"), dict):

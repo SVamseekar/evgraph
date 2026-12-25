@@ -366,8 +366,8 @@ def _state(kind: str, section: Section) -> str:
     return "found" if section.has_text else "empty"
 
 
-def _read(path: str, text: str) -> tuple[Section, dict[str, Section]]:
-    """The whole file, and kind -> the section whose heading names it."""
+def _read(path: str, text: str) -> tuple[Section, dict[str, list[Section]]]:
+    """The whole file, and kind -> the sections whose heading names it."""
     folders, _, ending = _split(path)
     if ending == ".rst" or ending in _MARKDOWN_ENDINGS:
         whole, found = _parse(text, restructured=ending == ".rst")
@@ -378,27 +378,19 @@ def _read(path: str, text: str) -> tuple[Section, dict[str, Section]]:
         whole, found = Section("", "\n".join(lines)), []
 
     record = is_searched(path) and not _DECISION_FOLDERS.isdisjoint(folders)
-    by_heading: dict[str, Section] = {}
-
-    def keep(kind: str, section: Section) -> None:
-        # The first section with text wins over an earlier empty one.
-        best = by_heading.get(kind)
-        if best is None or (not best.has_text and section.has_text):
-            by_heading[kind] = section
-
+    by_heading: dict[str, list[Section]] = {}
     for section in found:
         heading = _phrase_text(section.heading)
         for kind in _kinds(heading):
-            keep(kind, section)
+            by_heading.setdefault(kind, []).append(section)
         if record and _DECISION_PATTERN.search(heading):
-            keep(_DECISION, section)
+            by_heading.setdefault(_DECISION, []).append(section)
     return whole, by_heading
 
 
-def section_text(path: str, text: str, kind: str) -> str | None:
-    """The text below the heading that makes the file a document of this kind, or None without one."""
-    section = _read(path, text)[1].get(kind)
-    return None if section is None else section.text
+def section_texts(path: str, text: str, kind: str) -> list[str]:
+    """The text below each heading that names this kind of document."""
+    return [section.text for section in _read(path, text)[1].get(kind, [])]
 
 
 def match_document(path: str, text: str, repo: str) -> list[Match]:
@@ -407,8 +399,9 @@ def match_document(path: str, text: str, repo: str) -> list[Match]:
     by_name = _name_kinds(path)
     matches = []
     for kind in (*DOCUMENTS, _DECISION):
-        section = whole if kind in by_name else by_heading.get(kind)
-        if section is not None:
+        named = [whole] if kind in by_name else by_heading.get(kind, [])
+        if named:
+            section = next((s for s in named if s.has_text), named[0])
             heading = None if kind in by_name else section.heading
             matches.append(Match(kind, path, _state(kind, section), heading, _hosts(section.text, repo)))
     return matches

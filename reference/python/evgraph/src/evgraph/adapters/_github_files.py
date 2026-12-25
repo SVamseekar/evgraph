@@ -19,7 +19,7 @@ from evgraph.adapters._documents import (
     match_document,
     match_elsewhere,
     match_unread,
-    section_text,
+    section_texts,
     wants_text,
 )
 from evgraph.adapters._github_client import GitHubError
@@ -79,11 +79,11 @@ class FoundFile:
 
 @dataclass(frozen=True)
 class TextChange:
-    """The last change to the text of a document, which can be one section of a file."""
+    """The last change to the text of a document, which can be sections of a file."""
 
     path: str
     commit: CommitInfo | None  # None if it was not found
-    looked_at: int  # how many commits were compared before the answer was known
+    looked_at: int | None  # how many commits were compared; None if evgraph could not tell which one it was
 
 
 @dataclass(frozen=True)
@@ -349,30 +349,37 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
     )
 
 
-def _compared_text(found: FoundFile, text: str) -> str | None:
-    """The part of an earlier text of the file that holds the document. None if it held none.
-
-    Line endings and spaces at the end of a line or of the text make no difference.
-    """
-    if found.heading is not None:
-        text = section_text(found.path, text, found.kind)
-        if text is None:
-            return None
+def _trimmed(text: str) -> str:
+    """Without what makes no difference: line endings, and spaces at the end of a line or of the text."""
     return "\n".join(line.rstrip() for line in text.removeprefix("\ufeff").splitlines()).rstrip()
+
+
+def _compared_text(found: FoundFile, text: str) -> str:
+    """The part of an earlier text of the file that holds the document. Empty if it held none."""
+    if found.heading is None:
+        return _trimmed(text)
+    parts = [_trimmed(part) for part in section_texts(found.path, text, found.kind)]
+    return "\n".join(part for part in parts if part)
+
+
+def _was_added(client: Any, repo: str, sha: str, path: str) -> bool:
+    """Whether GitHub says that the commit added the file, and did not move or copy it."""
+    files = client.get(f"/repos/{repo}/commits/{sha}")["files"]
+    return any(file["filename"] == path and file["status"] == "added" for file in files)
 
 
 def last_text_change(client: Any, repo: str, sha: str, found: FoundFile) -> TextChange:
     """The newest commit up to `sha` that changed the text of a document.
 
-    Each commit is compared with its first parent. The next older commit in GitHub's list, which is
-    sorted by date, can belong to another branch. For the same reason a commit that made another text
-    than `found` has is not named: whoever makes a commit can set its date.
+    A commit changed it if its text differs from that of every parent: a merge that took the text of one
+    side changed nothing. The next older commit in GitHub's list, which is sorted by date, can belong to
+    another branch. For the same reason a commit that made another text than `found` has is not named:
+    whoever makes a commit can set its date.
     """
-    released = None if found.text is None else _compared_text(found, found.text)
+    unknown = TextChange(found.path, None, None)
     params = {"path": found.path, "sha": sha, "per_page": MAX_CHANGES}
     commits = client.get(f"/repos/{repo}/commits", params)
-    first_parents = [next((parent["sha"] for parent in commit["parents"]), None) for commit in commits]
-    wanted = [at for pair in zip((commit["sha"] for commit in commits), first_parents) for at in pair if at]
+    wanted = [at for commit in commits for at in (commit["sha"], *(parent["sha"] for parent in commit["parents"]))]
     # Earlier texts have about the size of the one at the release.
     batches = iter(_text_batches(dict.fromkeys(wanted, found.size or 0)))
     answers: dict[str, dict | None] = {}
@@ -385,21 +392,28 @@ def last_text_change(client: Any, repo: str, sha: str, found: FoundFile) -> Text
             answers.update(zip(batch, _query(client, repo, selections, listed="file", missing_ok=True)))
         return answers[at]
 
-    for looked_at, (commit, parent) in enumerate(zip(commits, first_parents)):
-        texts: list[str | None] = []
-        for at in (commit["sha"], parent):
-            # GitHub answers null where the path did not exist, and an empty object where it was a folder.
-            answer = None if at is None else answer_at(at)
-            if not answer:
-                texts.append(None)
-            elif answer["isTruncated"] is False and answer["text"] is not None:
-                texts.append(_compared_text(found, answer["text"]))
-            else:  # an older commit may not be the last change
-                return TextChange(found.path, None, looked_at)
-        if texts[0] != texts[1]:
-            if texts[0] is None or texts[0] != released:
-                return TextChange(found.path, None, looked_at)
-            return TextChange(found.path, _commit_info(commit), looked_at + 1)
+    def text_at(at: str) -> str | None:
+        """None if the text did not come whole."""
+        answer = answer_at(at)
+        if not answer:  # null where the path did not exist, and an empty object where it was a folder
+            return ""
+        whole = answer["isTruncated"] is False and answer["text"] is not None
+        return _compared_text(found, answer["text"]) if whole else None
+
+    for looked_at, commit in enumerate(commits, 1):
+        text = text_at(commit["sha"])
+        if text is None:  # an older commit may not be the last change
+            return unknown
+        parents = [parent["sha"] for parent in commit["parents"]]
+        before = [text_at(parent) for parent in parents] or [""]
+        if text in before:
+            continue
+        if None in before or found.text is None or text != _compared_text(found, found.text):
+            return unknown
+        is_new_path = parents and not any(answer_at(parent) for parent in parents)
+        if is_new_path and not _was_added(client, repo, commit["sha"], found.path):
+            return unknown
+        return TextChange(found.path, _commit_info(commit), looked_at)
     return TextChange(found.path, None, len(commits))
 
 
@@ -418,6 +432,6 @@ def threat_model_changes(
         if change.commit is not None and change.commit.sha in same_content:
             change = last_text_change(client, repo, same_content[change.commit.sha], model)
             if change.commit is None:  # unknown, because the release does hold a change
-                change = replace(change, looked_at=0)
+                change = replace(change, looked_at=None)
         changes.append(change)
     return tuple(changes)

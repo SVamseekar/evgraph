@@ -199,7 +199,8 @@ def add_history(routes, path, *versions, parents=None, start=None) -> None:
     """The commits that changed a file, as (name, text), newest first.
 
     The first parent of each is the next older one, unless `parents` holds another as name -> (name, text).
-    `start` is the commit they are asked for from, if not any. A text of None means that the file was not there. A dict is the answer as GitHub sends it.
+    `start` is the commit they are asked for from, if not any. A text of None means that the file was
+    not there. A dict is the answer as GitHub sends it.
     """
     following = [*versions[1:], None]
     listed = []

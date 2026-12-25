@@ -607,14 +607,39 @@ def test_the_commit_that_added_the_file():
     assert changed(("c1", model("x")), brought="c1")[0] == commit_ids("c1")
 
 
-def test_the_commit_that_renamed_the_file():
+def file_status(name, status, path="SECURITY.md"):
+    """What GitHub says that a commit did to a file, among others."""
+    files = [{"filename": "other.md", "status": "added"}, {"filename": path, "status": status}]
+    return {f"/repos/o/r/commits/{sha(name)}": {**commit(name), "files": files}}
+
+
+@pytest.mark.parametrize("status, found", [
+    ("added", ["c1"]), ("renamed", []), ("copied", []), ("modified", [])])
+def test_a_commit_whose_parent_lacks_the_file(status, found):
+    """A file that was moved may have had its text long before."""
     versions = [("c2", model("x", "b")), ("c1", model("x"))]
-    assert changed(*versions, parents={"c1": ("c0", None)})[0] == commit_ids("c1")
+    answers = file_status("c1", status)
+    named, graph, client = changed(*versions, parents={"c1": ("c0", None)}, more=lambda r: r.update(answers))
+    assert (named, looked_at(graph)) == (commit_ids(*found), None)
+    assert client.requests.count(*answers) == 1
+
+
+def test_a_file_that_github_does_not_list_for_the_commit():
+    answers = file_status("c1", "added", path="docs/SECURITY.md")
+    found, graph, _ = changed(("c1", model("x")), parents={"c1": ("c0", None)}, more=lambda r: r.update(answers))
+    assert (found, looked_at(graph)) == ([], None)
+
+
+def test_what_a_commit_did_to_the_file_is_asked_only_if_no_parent_has_it():
+    _, _, client = changed(("c2", model("x")), ("c1", model("old")))
+    assert not any(route == f"/repos/o/r/commits/{sha(name)}" for route in client.requests for name in ("c1", "c2"))
 
 
 def test_a_path_that_was_a_folder_before():
     """GitHub answers with an empty object for something that is no file."""
-    assert changed(("c1", model("x")), parents={"c1": ("c0", {})})[0] == commit_ids("c1")
+    answers = file_status("c1", "added")
+    found, _, _ = changed(("c1", model("x")), parents={"c1": ("c0", {})}, more=lambda r: r.update(answers))
+    assert found == commit_ids("c1")
 
 
 def test_the_commit_that_added_the_section():
@@ -651,6 +676,61 @@ def test_each_commit_is_compared_with_its_first_parent():
     assert changed(*versions, parents=parents)[0] == commit_ids("c1")
 
 
+def merge(name, *parents, path="SECURITY.md"):
+    """A change to routes that gives a listed commit these parents, as (name, text)."""
+
+    def change(routes):
+        listed = next(c for c in routes[f"/repos/o/r/commits?path={path}"] if c["sha"] == sha(name))
+        listed["parents"] = [{"sha": sha(parent)} for parent, _ in parents]
+        for parent, text in parents:
+            answer = text if text is None or isinstance(text, dict) else {"text": text, "isTruncated": False}
+            routes[f"object:{sha(parent)}:{path}"] = answer
+
+    return change
+
+
+def test_a_branch_that_was_brought_up_to_date_did_not_change_the_model():
+    """Its merge of main holds the text of a direct push, which its own first parent lacks."""
+    update = merge("update", ("feature", model("old", "b")), ("direct", model("new")))
+
+    def more(routes):
+        update(routes)
+        add_pull(routes, 70, ["update", "feature"], reviews=[review(1)])
+
+    versions = [("update", model("new", "b")), ("direct", model("new")), ("feature", model("old", "b"))]
+    found, graph, _ = changed(*versions, parents={"direct": ("base", model("old"))}, more=more)
+    assert found == commit_ids("direct")
+    assert targets(graph, "MERGED_THROUGH") == []
+
+
+def test_the_merge_of_a_pull_request_did_not_change_the_model():
+    """Its text is that of the branch, so the commit of the branch is named."""
+    more = merge("merge", ("team", model("old", "b")), ("feature", model("new")))
+    versions = [("merge", model("new", "b")), ("team", model("old", "b")), ("feature", model("new"))]
+    parents = {"team": ("base", model("old")), "feature": ("base", model("old"))}
+    assert changed(*versions, parents=parents, more=more)[0] == commit_ids("feature")
+
+
+def test_a_merge_that_differs_from_every_parent():
+    more = merge("merge", ("a1", model("one")), ("a2", model("two")))
+    assert changed(("merge", model("both")), ("a1", model("one")), more=more)[0] == commit_ids("merge")
+
+
+def test_a_merge_with_a_parent_that_lacks_the_file():
+    more = merge("merge", ("a1", None), ("a2", model("two")))
+    assert changed(("merge", model("both")), ("a2", model("two")), more=more)[0] == commit_ids("merge")
+
+
+@pytest.mark.parametrize("parents, found", [
+    ([("a1", CUT), ("a2", model("x"))], ["a2"]),  # equal to one parent, whatever the other holds
+    ([("a1", model("old")), ("a2", CUT)], []),
+])
+def test_a_merge_with_a_parent_whose_text_was_cut(parents, found):
+    versions = [("merge", model("x", "b")), ("a2", model("x")), ("a0", model("old"))]
+    named, graph, _ = changed(*versions, more=merge("merge", *parents))
+    assert (named, looked_at(graph)) == (commit_ids(*found), None)
+
+
 def test_a_change_to_another_text_than_the_released_one_is_not_named():
     """A reviewed change on another branch, which the merge did not take, is dated after the real one."""
     parents = {
@@ -682,10 +762,18 @@ def test_a_text_that_did_not_come_whole_makes_the_change_unknown(answer):
     ("# Threat model\r\na  \r\n\r\n# Team\r\n", "# Threat model\na\n# Team\n"),
     ("# Team\n## Threat model\na\n", "# Threat model\na\n"),  # another level
     ("# Threat model (new)\na\n", "# Threat model\na\n"),
-    ("# Threat model\na\n", "# Threat model\n# Threat model\na\n"),  # the first section with text counts
+    ("# Threat model\na\n", "# Threat model\n# Threat model\na\n"),  # an empty one adds nothing
+    ("# Threat model\na\n\n# Threat model B\nb\n", "# Threat model\na\n# Threat model B\nb\n"),
 ])
 def test_what_is_no_change_of_a_section(newer, older):
     assert changed(("c2", newer), ("c1", older))[0] == commit_ids("c1")
+
+
+def test_every_section_about_the_threat_model_counts():
+    def two(second):
+        return f"# Threat model\na\n# Team\nt\n# Threat model for plugins\n{second}\n"
+
+    assert changed(("c3", two("new")), ("c2", two("old")), ("c1", model("a")))[0] == commit_ids("c3")
 
 
 def test_a_section_that_moved_below_another_heading_level_and_changed():

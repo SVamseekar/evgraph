@@ -366,8 +366,9 @@ Evgraph also looks for these files:
 evgraph looks for the commit that last changed the text, and for an approval of
 its pull request. It compares each of the last 30 commits that touched the file
 with all its parents. It names a commit only if the text that commit left is the
-released one. Otherwise it says that it could not tell, for example when the file
-was only moved.
+released one, and only if the pull request behind it did not leave the text as it
+was. Otherwise it says that it could not tell, for example when the file was only
+moved.
 
 #### Permissions in GitHub Actions
 

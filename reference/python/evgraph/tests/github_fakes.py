@@ -120,24 +120,34 @@ def pull_commit(name, *logins, parents=1) -> dict:
     return {"commit": {"oid": sha(name), "parents": {"totalCount": parents}, "author": users[0], "authors": page(users)}}
 
 
-def merge_commit(name, *parents) -> dict:
-    """The commit that a pull request was merged with. For one with a single parent, see land."""
-    nodes = [{"oid": sha(parent)} for parent in parents[:1]]
+def merge_commit(name, *parents, first_through=None) -> dict:
+    """The commit that a pull request was merged with. For one with a single parent, see land.
+
+    `first_through` is the pull request that the first parent came through.
+    """
+    through = {"nodes": [] if first_through is None else [{"number": first_through}]}
+    nodes = [{"oid": sha(parent), "associatedPullRequests": through} for parent in parents[:1]]
     return {"oid": sha(name), "parents": {"totalCount": len(parents), "nodes": nodes}}
 
 
 def land(routes, number, *names, onto="base") -> None:
     """Merges a pull request as these commits, oldest first: one for a squash, or each for a rebase."""
+    parents = ("earlier", onto, *names)
+    through = (number + 1000, *[number] * len(names))
     history = [
         {
             "oid": sha(name),
-            "parents": {"nodes": [{"oid": sha(parent)}]},
+            "parents": {"totalCount": 1, "nodes": [{"oid": sha(parent)}]},
             "associatedPullRequests": {"nodes": [{"number": by}]},
         }
-        for name, parent, by in zip((onto, *names), ("earlier", onto, *names), (number + 1000, *[number] * len(names)))
+        for name, parent, by in zip((onto, *names), parents, through)
     ]
-    routes[f"pullRequest:{number}"]["mergeCommit"] = merge_commit(names[-1], (onto, *names)[-2])
+    routes[f"pullRequest:{number}"].update(
+        commits=page([pull_commit(name) for name in names]),
+        mergeCommit=merge_commit(names[-1], (onto, *names)[-2], first_through=through[-2]),
+    )
     routes[f"object:{sha(names[-1])}"]["history"] = {"nodes": history[::-1]}
+    routes[f"/repos/o/r/compare/{sha(names[-1])}...{sha('new')}"] = {"status": "ahead"}
 
 
 def pull(number, *, author="alice", kind="User", merged=MERGED, merged_by="alice", head=None, reviews=None, commits=None):
@@ -151,7 +161,7 @@ def pull(number, *, author="alice", kind="User", merged=MERGED, merged_by="alice
         "headRefOid": sha(head),
         "reviews": reviews if isinstance(reviews, dict) else page(reviews or []),
         "commits": commits if isinstance(commits, dict) else page(commits or [pull_commit(head)]),
-        "mergeCommit": merge_commit(f"merge{number}", "base", head),
+        "mergeCommit": merge_commit("merge", "base", head),
     }
 
 
@@ -232,7 +242,9 @@ def add_history(routes, path, *versions, parents=None, start=None) -> None:
             answer = {"text": content, "isTruncated": False} if isinstance(content, str) else content
             routes[f"object:{sha(at)}:{path}"] = answer
         routes.setdefault(f"object:{sha(name)}", {"associatedPullRequests": page([])})
+    # What a pull request brings unless a test says otherwise: "merge" puts the newest text on "base".
     routes.setdefault(f"object:{sha('base')}:{path}", {"text": "before", "isTruncated": False})
+    routes.setdefault(f"object:{sha('merge')}:{path}", routes[f"object:{sha(versions[0][0])}:{path}"])
     routes[f"/repos/o/r/commits?path={path}" + (f"&sha={sha(start)}" if start else "")] = listed
 
 
@@ -278,6 +290,8 @@ def range_routes(new, old=(), *, status="ahead", tag="v1.1.0", previous="v1.0.0"
             "commits": list(old),
         },
     }
+    for name in ("new", "old"):  # see add_history
+        routes[f"/repos/o/r/compare/{sha('merge')}...{sha(name)}"] = {"status": "ahead"}
     add_tag(routes, tag, "new")
     add_tag(routes, previous, "old")
     add_checks(routes, "new")

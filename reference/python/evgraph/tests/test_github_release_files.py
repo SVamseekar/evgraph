@@ -23,6 +23,7 @@ from github_fakes import (
     owner_repo,
     land,
     page,
+    pull_commit,
     policy,
     range_routes,
     refused,
@@ -752,14 +753,21 @@ def test_a_pull_request_that_brought_the_text_is_named():
     assert targets(graph, "MERGED_THROUGH") == ["pull_70"]
 
 
-def landed(versions, names, *, before, parents=None, brought=None, files=None):
-    """The commit named for a model, with #70 landed as these commits on a branch that held `before`."""
+def landed(versions, names, *, before, after=None, parents=None, brought=None, files=None, more_routes=None):
+    """The commit named for a model, with #70 landed as these commits on a branch that held `before`.
+
+    `after` is the text at the last of them, if not the released one.
+    """
 
     def more(routes):
         add_pull(routes, 70, brought or names, reviews=[review(1)])
         routes.setdefault(f"object:{sha(names[-1])}", {})
         land(routes, 70, *names, onto="main")
         routes[f"object:{sha('main')}:SECURITY.md"] = before
+        if after is not None or names[-1] not in dict(versions):
+            routes[f"object:{sha(names[-1])}:SECURITY.md"] = after or text(versions[0][1])
+        if more_routes is not None:
+            more_routes(routes)
         if files is not None:
             routes[f"/repos/o/r/compare/{sha('main')}...{sha(names[-1])}"] = {"files": files}
 
@@ -796,6 +804,66 @@ def test_a_pull_request_on_top_of_a_squashed_one():
         versions, ["squash"], parents={"c1": ("main", model("new"))}, before=text(model("new")), brought=["c1", "c2"]
     )
     assert found == []
+
+
+@pytest.mark.parametrize("after", [text(model("old")), CUT, None])
+@pytest.mark.parametrize("names", [["squash"], ["r1", "r2", "r3"]])
+def test_a_text_that_was_withdrawn_before_the_merge(names, after):
+    """Another pull request, built before the withdrawal, brought the text of #70 into the release."""
+
+    def withdrawn(routes):
+        routes[f"object:{sha(names[-1])}:SECURITY.md"] = after
+
+    versions = [("c1", model("new"))]
+    before = text(model("old"))
+    assert landed(versions, names, parents=ONTO, before=before, brought=["c1", *names]) == commit_ids("c1")
+    assert landed(versions, names, parents=ONTO, before=before, brought=["c1", *names], more_routes=withdrawn) == []
+
+
+def test_a_landed_branch_that_holds_a_merge():
+    """Pushed as it was, it can hold a commit that main had already. Its first commit does not say what main had."""
+
+    def with_merge(routes):
+        update = routes[f"object:{sha('last')}"]["history"]["nodes"][1]
+        assert update["oid"] == sha("update")
+        update["parents"]["totalCount"] = 2
+
+    names = ["c1", "update", "last"]
+    options = {"parents": ONTO, "before": text(model("old"))}
+    assert landed([("c1", model("new"))], names, **options) == commit_ids("c1")
+    assert landed([("c1", model("new"))], names, **options, more_routes=with_merge) == []
+
+
+def test_a_landed_branch_that_ends_with_a_merge():
+    """The first parent of a merge that GitHub made is no commit of the pull request."""
+    commit_of_pull = merge_commit("merge", "main", "c2", first_through=70)
+    found, graph = merged_as(commit_of_pull, *ALTERED, base=text(model("old")))
+    assert (found, looked_at(graph)) == ([], None)
+
+
+def test_more_landed_commits_than_the_pull_request_has():
+    """One of them was on the branch before, for example by a direct push."""
+
+    def fewer(routes):
+        routes["pullRequest:70"]["commits"] = page([pull_commit("c2")])
+
+    versions = [("c1", model("new"))]
+    options = {"parents": ONTO, "before": text(model("old"))}
+    assert landed(versions, ["c1", "c2"], **options, more_routes=fewer) == []
+
+
+@pytest.mark.parametrize("answer, found", [
+    ({"status": "ahead"}, ["c2"]), ({"status": "identical"}, ["c2"]),
+    ({"status": "diverged"}, []), ({"status": "behind"}, []), (not_found(), [])])
+def test_a_pull_request_merged_into_another_branch(answer, found):
+    """Its commit came into the release another way."""
+
+    def more(routes):
+        add_pull(routes, 70, ["c2"], reviews=[review(1)])
+        routes[f"/repos/o/r/compare/{sha('merge')}...{sha('new')}"] = answer
+
+    named, graph, _ = changed(*ALTERED, more=more)
+    assert (named, looked_at(graph)) == (commit_ids(*found), None)
 
 
 def test_a_rebase_of_more_commits_than_are_read():
@@ -973,13 +1041,15 @@ def test_another_commit_of_a_pull_request_of_the_release():
     assert client.requests.count("pullRequest:7") == 2  # once for its merge commit
 
 
-def with_earlier_copy(*versions, parents=None):
+def with_earlier_copy(*versions, parents=None, change=None):
     """The release has commit "a", the previous one the same content as "b", whose history is `versions`."""
     routes = range_routes([commit("a", "same", "t")], [commit("b", "same", "t")], status="diverged")
     add_files(routes, {"SECURITY.md": model("x")})
     add_history(routes, "SECURITY.md", ("a", model("x")), start="new")
     add_history(routes, "SECURITY.md", *versions, parents=parents, start="b")
     add_pull(routes, 70, ["b"], reviews=[review(1)])
+    if change:
+        change(routes)
     return GitHubReleaseAdapter().scan(FakeClient(routes), GitHubReleaseSource("o/r", extended=True))
 
 
@@ -989,6 +1059,16 @@ def test_a_commit_that_the_previous_release_has_under_another_id():
     assert changed_in(graph) == commit_ids("b")
     assert [(e.source_id, e.target_id) for e in graph.edges if e.type == "MERGED_THROUGH"] == [
         (*commit_ids("b"), "pull_70")]
+
+
+@pytest.mark.parametrize("status, found", [("ahead", ["b"]), ("diverged", [])])
+def test_the_pull_request_of_an_earlier_copy_is_in_the_previous_release(status, found):
+    def change(routes):
+        routes[f"/repos/o/r/compare/{sha('merge')}...{sha('new')}"] = {"status": "diverged"}
+        routes[f"/repos/o/r/compare/{sha('merge')}...{sha('old')}"] = {"status": status}
+
+    graph = with_earlier_copy(("b", model("x")), ("c1", model("old")), change=change)
+    assert changed_in(graph) == commit_ids(*found)
 
 
 def test_an_earlier_copy_that_did_not_change_the_model():

@@ -58,6 +58,7 @@ _HEADING_ENDINGS = (".md", ".markdown", ".rst")
 _SYMBOLIC_LINK = "120000"
 _SUBMODULE = "160000"
 _POLICY = "security-policy"
+_PULLS_OF_LANDED = "associatedPullRequests(first: 10) { nodes { number } }"
 _POLICY_FOLDERS = (".github", "", "docs")  # GitHub uses the first of these
 
 
@@ -87,6 +88,7 @@ class TextChange:
     path: str
     commit: CommitInfo | None  # None if it was not found
     looked_at: int | None  # how many commits were compared; None if evgraph could not tell which one it was
+    in_previous: bool = False  # the commit is one of the previous release, which this one has under another id
 
 
 @dataclass(frozen=True)
@@ -440,63 +442,107 @@ def threat_model_changes(
         change = last_text_change(client, repo, sha, model)
         if change.commit is not None and change.commit.sha in same_content:
             change = last_text_change(client, repo, same_content[change.commit.sha], model)
-            if change.commit is None:  # unknown, because the release does hold a change
-                change = replace(change, looked_at=None)
+            # Without a commit it is unknown, because the release does hold a change.
+            looked_at = None if change.commit is None else change.looked_at
+            change = replace(change, looked_at=looked_at, in_previous=True)
         changes.append(change)
     return tuple(changes)
 
 
-def _before_pull(client: Any, repo: str, number: int, merge: dict) -> str | None:
+def _before_pull(client: Any, repo: str, number: int, pull: dict) -> str | None:
     """The commit that the branch was at before the pull request landed on it. None if GitHub does not show it."""
-    parents = merge["parents"]
-    if parents["totalCount"] != 1:
-        return parents["nodes"][0]["oid"] if parents["nodes"] else None
+
+    def is_of_pull(commit: dict) -> bool:
+        return number in (other["number"] for other in commit["associatedPullRequests"]["nodes"])
+
+    merge = pull["mergeCommit"]
+    parent = next(iter(merge["parents"]["nodes"]), None)
+    if parent is None or not is_of_pull(parent):
+        return None if parent is None else parent["oid"]
+    if merge["parents"]["totalCount"] != 1:  # a merge inside a branch that was pushed as it was
+        return None
     # A rebase puts every commit of the pull request on the branch, and GitHub names only the last one as
     # its merge commit. So this goes back to the first commit that belongs to no such pull request.
-    fields = "oid parents(first: 1) { nodes { oid } } associatedPullRequests(first: 10) { nodes { number } }"
+    fields = f"oid parents(first: 1) {{ totalCount nodes {{ oid }} }} {_PULLS_OF_LANDED}"
     history = f"history(first: {COMMITS_PER_QUERY}) {{ nodes {{ {fields} }} }}"
-    commits = {
-        commit["oid"]: commit
-        for commit in _query(client, repo, [_on_commit(merge["oid"], history)])[0]["history"]["nodes"]
-    }
-    at = parents["nodes"][0]["oid"]
-    while at in commits and number in (pull["number"] for pull in commits[at]["associatedPullRequests"]["nodes"]):
-        at = next((parent["oid"] for parent in commits[at]["parents"]["nodes"]), None)
+    answer = _query(client, repo, [_on_commit(merge["oid"], history)])[0]
+    commits = {commit["oid"]: commit for commit in answer["history"]["nodes"]}
+    at, landed = parent["oid"], 1
+    while at in commits and is_of_pull(commits[at]):
+        parents = commits[at]["parents"]
+        landed += 1
+        # A rebase makes no merges, and no more commits than the pull request has.
+        if parents["totalCount"] != 1 or landed > pull["commits"]["totalCount"]:
+            return None
+        at = parents["nodes"][0]["oid"]
     return at if at in commits else None
 
 
-def _brought_text(client: Any, repo: str, found: FoundFile, number: int, merge: dict | None) -> bool:
-    """Whether GitHub shows that the branch did not have the text before this pull request."""
-    before = None if merge is None else _before_pull(client, repo, number, merge)
-    if before is None or found.text is None:
+def _holds(client: Any, repo: str, sha: str, commit: str) -> bool:
+    """Whether the history of `sha` holds the commit."""
+    try:
+        answer = client.get(f"/repos/{repo}/compare/{commit}...{sha}", {"per_page": 1})
+    except GitHubError as exc:
+        if exc.status != 404:  # they share no history
+            raise
         return False
-    answer = _read_at(client, repo, found.path, [before])[0]
-    if not answer:  # its commits can hold a move in two steps: a copy, and the removal of the old file
-        whole = client.get(f"/repos/{repo}/compare/{before}...{merge['oid']}", {"per_page": 1})
-        return _is_added(whole["files"], found.path)
-    text = _earlier_text(found, answer)
-    return text is not None and text != _compared_text(found, found.text)
+    return answer["status"] in ("ahead", "identical")
+
+
+def _brought_text(client: Any, repo: str, found: FoundFile, number: int, pull: dict) -> bool:
+    """Whether GitHub shows that the branch had the text after this pull request, and not before it."""
+    if pull["mergeCommit"] is None or found.text is None:
+        return False
+    before, after = _before_pull(client, repo, number, pull), pull["mergeCommit"]["oid"]
+    if before is None:
+        return False
+    batches = _text_batches(dict.fromkeys((before, after), found.size or 0))
+    old, new = (answer for batch in batches for answer in _read_at(client, repo, found.path, batch))
+    text, released = _earlier_text(found, old), _compared_text(found, found.text)
+    if text is None or text == released or _earlier_text(found, new) != released:
+        return False
+    if old:
+        return True
+    # The commits of the pull request can hold a move in two steps: a copy, and the removal of the old file.
+    whole = client.get(f"/repos/{repo}/compare/{before}...{after}", {"per_page": 1})
+    return _is_added(whole["files"], found.path)
 
 
 def without_idle_pulls(
-    client: Any, repo: str, files: FilesRead, changes: tuple[TextChange, ...], pull_for_commit: dict[str, int]
+    client: Any,
+    repo: str,
+    files: FilesRead,
+    changes: tuple[TextChange, ...],
+    pull_for_commit: dict[str, int],
+    release: str,
+    previous: str | None,
 ) -> tuple[TextChange, ...]:
     """The changes, unknown where the pull request of the commit did not bring the text.
 
     It can hold a commit that the branch had already, or undo its own change, or hold the commits of a
-    pull request that was squashed before. Git leaves a merge that changed nothing out of the commits of the file.
+    pull request that was squashed before. Its text can also have come into the release another way, by a
+    direct push or another pull request that holds the same commit. Git leaves a merge that changed nothing
+    out of the commits of the file. `release` and `previous` are the commits of the two releases.
     """
     numbers = sorted({pull_for_commit[c.commit.sha] for c in changes if c.commit and c.commit.sha in pull_for_commit})
     if not numbers:
         return changes
-    fields = "mergeCommit { oid parents(first: 1) { totalCount nodes { oid } } }"
-    answers = _query(client, repo, [_on_pull(number, fields) for number in numbers])
-    merges = {number: answer["mergeCommit"] for number, answer in zip(numbers, answers)}
+    parent = f"parents(first: 1) {{ totalCount nodes {{ oid {_PULLS_OF_LANDED} }} }}"
+    fields = f"commits {{ totalCount }} mergeCommit {{ oid {parent} }}"
+    pulls = dict(zip(numbers, _query(client, repo, [_on_pull(number, fields) for number in numbers])))
     models = {file.path: file for file in files.found if file.is_read_threat_model}
+
+    def is_proven(change: TextChange, number: int) -> bool:
+        if not _brought_text(client, repo, models[change.path], number, pulls[number]):
+            return False
+        merge = pulls[number]["mergeCommit"]["oid"]
+        within = previous if change.in_previous else release
+        return merge == change.commit.sha or _holds(client, repo, within, merge)
+
     checked = []
     for change in changes:
         number = None if change.commit is None else pull_for_commit.get(change.commit.sha)
-        if number is not None and not _brought_text(client, repo, models[change.path], number, merges[number]):
+        if number is not None and not is_proven(change, number):
             change = TextChange(change.path, None, None)
         checked.append(change)
     return tuple(checked)

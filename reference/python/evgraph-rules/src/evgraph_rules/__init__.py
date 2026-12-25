@@ -6,6 +6,7 @@ from evgraph_rules.model_version_has_training_provenance import (
 from evgraph_rules.release_changes import ChangeHasPullRequestRule
 from evgraph_rules.release_checks import ChecksPassedBeforeMergeRule, ReleaseChecksPassedRule
 from evgraph_rules.release_code_analysis import CodeAnalysisRanOnReleaseRule
+from evgraph_rules.release_design import DesignDocumentChangeReviewedRule
 from evgraph_rules.release_documents import (
     CodeReviewRuleFoundRule,
     SecureCodingStandardFoundRule,
@@ -19,6 +20,15 @@ from evgraph_rules.release_documents import (
     StyleGuideFoundRule,
     ThreatModelFoundRule,
 )
+from evgraph_rules.release_files import (
+    ChecksumFileOnReleaseRule,
+    CodeOwnersFileFoundRule,
+    CompilerSafetyOptionFoundRule,
+    ExactBuildToolVersionFoundRule,
+    LockfileFoundRule,
+    SbomFileOnReleaseRule,
+    SignatureFileOnReleaseRule,
+)
 from evgraph_rules.release_history import ReleaseHistoryContinuousRule
 from evgraph_rules.release_reviews import ApprovalCoversMergedCodeRule, ChangeReviewedBySecondPersonRule
 
@@ -28,12 +38,19 @@ __all__ = [
     "ChangeHasPullRequestRule",
     "ChangeReviewedBySecondPersonRule",
     "ChecksPassedBeforeMergeRule",
+    "ChecksumFileOnReleaseRule",
     "CodeAnalysisRanOnReleaseRule",
+    "CodeOwnersFileFoundRule",
     "CodeReviewRuleFoundRule",
+    "CompilerSafetyOptionFoundRule",
     "DatasetManifestCompleteRule",
+    "DesignDocumentChangeReviewedRule",
+    "ExactBuildToolVersionFoundRule",
+    "LockfileFoundRule",
     "ModelVersionHasTrainingProvenanceRule",
     "ReleaseChecksPassedRule",
     "ReleaseHistoryContinuousRule",
+    "SbomFileOnReleaseRule",
     "SecureCodingStandardFoundRule",
     "SecureSettingsFoundRule",
     "SecurityCriteriaFoundRule",
@@ -42,6 +59,7 @@ __all__ = [
     "SecurityRequirementsFoundRule",
     "SecurityTestPlanFoundRule",
     "SecurityToolListFoundRule",
+    "SignatureFileOnReleaseRule",
     "StyleGuideFoundRule",
     "ThreatModelFoundRule",
 ]

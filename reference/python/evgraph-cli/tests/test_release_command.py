@@ -14,12 +14,22 @@ import pytest
 
 from evgraph import Report
 from evgraph.adapters._github_client import FINE_GRAINED_MESSAGE, GitHubClient
+from evgraph.discovery import discover_rules
 from evgraph.framework import group_findings
 from evgraph.packs import load_framework
 from evgraph.packs.oscal import NAMESPACE
 from evgraph.report import FORMAT_MESSAGE
 from evgraph_cli.main import main
-from evgraph_core import EvidenceEdge, EvidenceGraph, EvidenceLevel, EvidenceNode, Finding, Outcome
+from evgraph_core import (
+    EvidenceEdge,
+    EvidenceGraph,
+    EvidenceLevel,
+    EvidenceNode,
+    EvidenceStrength,
+    Finding,
+    Outcome,
+    rule_strength,
+)
 from evgraph_rules import ChangeHasPullRequestRule, ReleaseHistoryContinuousRule
 
 # `evgraph_cli.main` and `evgraph.scan` are also names of functions, so the modules are looked up by path.
@@ -321,6 +331,15 @@ def clean_release(monkeypatch):
     monkeypatch.setattr(scan_module, "GitHubClient", lambda token: fakes.FakeClient(routes))
 
 
+def _rules_about_files():
+    found_only = [r.id for r in discover_rules() if rule_strength(r) is EvidenceStrength.FOUND_ONLY]
+    return [*found_only, "design-document-change-reviewed"]
+
+
+def _ignore(rule_ids):
+    return [argument for rule_id in rule_ids for argument in ("--ignore", rule_id)]
+
+
 ANALYSIS = "code-analysis-ran-on-release"
 NOT_LOOKED = f"evgraph: gate: {ANALYSIS}: INCONCLUSIVE: Evgraph did not look for a code analysis tool"
 
@@ -336,8 +355,20 @@ NOT_LOOKED = f"evgraph: gate: {ANALYSIS}: INCONCLUSIVE: Evgraph did not look for
 )
 def test_gate_of_a_clean_release(demo_pack, clean_release, capsys, arguments, code, reasons):
     """With any framework, evgraph says that it did not look for code analysis, and --strict fails on that."""
-    assert main(["release", "--repo", "o/r", "--gate", *arguments]) == code
+    # The release has no documents, so the rules that look for one, or for its review, are left out.
+    assert main(["release", "--repo", "o/r", "--gate", *arguments, *_ignore(_rules_about_files())]) == code
     assert [line for line in capsys.readouterr().err.splitlines() if ": gate: " in line] == reasons
+
+
+def test_gate_fails_for_a_release_without_documents_only_with_a_framework(demo_pack, clean_release, capsys):
+    assert main(["release", "--repo", "o/r", "--gate", "--framework", "none"]) == 0
+    capsys.readouterr()
+    assert main(["release", "--repo", "o/r", "--gate"]) == 1
+    capsys.readouterr()
+    # The gate names only the first reasons, so the other rules about files are left out to see this one.
+    others = [rule_id for rule_id in _rules_about_files() if rule_id != "threat-model-found"]
+    assert main(["release", "--repo", "o/r", "--gate", *_ignore(others)]) == 1
+    assert "evgraph: gate: threat-model-found: EXPECTATION_NOT_MET: No threat model found" in capsys.readouterr().err
 
 
 class _PrivateRepository:

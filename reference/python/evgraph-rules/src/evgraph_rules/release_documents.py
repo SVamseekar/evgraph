@@ -10,10 +10,12 @@ from evgraph_core import EvidenceGraph, EvidenceLevel, EvidenceNode, EvidenceStr
 
 from evgraph_rules._release_graph import (
     MAX_LISTED,
+    PARTIAL_LISTING,
     ReleaseGraph,
     finding,
     listed,
     not_followed,
+    not_opened,
     related_sentence,
 )
 
@@ -102,15 +104,13 @@ class DocumentRule:
             statement = f"{self.label}: {_found(release, by_state['found'])}"
             return self._finding(Outcome.EXPECTATION_MET, statement, by_state["found"])
         if unopened := by_state["not-opened"]:
-            has = "has a matching name" if len(unopened) == 1 else "have matching names"
-            them = "it" if len(unopened) == 1 else "them"
-            statement = f"{self.label}: {_file_names(release, unopened)} {has}, but evgraph did not open {them}"
+            statement = f"{self.label}: {not_opened(_file_names(release, unopened), len(unopened))}"
             return self._finding(Outcome.INCONCLUSIVE, statement, unopened, Reason.DID_NOT_LOOK)
 
         looked = [release.target, listing]
         hidden = None
         if listing.attributes["result"] == "incomplete":
-            hidden = "GitHub sent only part of the list of files"
+            hidden = PARTIAL_LISTING
         elif listing.attributes["unread_places"]:
             hidden = not_followed(listing.attributes["unread_places"])
         elif listing.attributes["unread_documents"]:

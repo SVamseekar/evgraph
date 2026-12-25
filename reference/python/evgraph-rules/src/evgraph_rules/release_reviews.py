@@ -54,77 +54,70 @@ class ChangeReviewedBySecondPersonRule:
         )
 
     def _judge(self, release: ReleaseGraph, pull: EvidenceNode) -> Finding:
-        approvals = release.counting_approvals(pull)
-        uninvolved = without_merge_authors(pull, approvals)
-        if uninvolved and not pull.attributes["has_unknown_author"]:
-            return finding(
-                self.id,
-                Outcome.EXPECTATION_MET,
-                f"{pull_name(pull)}: approved before merge by {names(uninvolved)}",
-                [pull, *uninvolved],
-            )
-        if approvals and not uninvolved:
-            return finding(
-                self.id,
-                Outcome.INCONCLUSIVE,
-                f"{pull_name(pull)}: approved before merge by {names(approvals)}, who also made a merge commit in "
-                "it, and a merge commit can hold changes of its own",
-                [pull, *approvals],
-            )
-        if approvals:
-            return finding(
-                self.id,
-                Outcome.INCONCLUSIVE,
-                f"{pull_name(pull)}: approved before merge by {names(approvals)}, but GitHub cannot link every "
-                "author to an account, so this may not be a second person",
-                [pull, *approvals],
-            )
-        gone = release.approvals_by_deleted_accounts(pull)
-        if gone:
-            return finding(
-                self.id,
-                Outcome.INCONCLUSIVE,
-                f"{pull_name(pull)}: approved before merge by an account that no longer exists, so this may not "
-                "be a second person",
-                [pull, *gone],
-            )
-        notes, cited = self._why_not(release, pull)
-        statement = "; ".join([f"{pull_name(pull)}: no approval before merge from a second person who can push", *notes])
-        return finding(
-            self.id,
-            Outcome.EXPECTATION_NOT_MET,
-            statement,
-            release.with_lookup([pull, *cited], "reviews"),
-            Reason.NOT_THERE,
-        )
+        outcome, statement, cited, reason = judge_approval(release, pull)
+        return finding(self.id, outcome, statement, cited, reason)
 
-    def _why_not(self, release: ReleaseGraph, pull: EvidenceNode) -> tuple[list[str], list[EvidenceNode]]:
-        """What GitHub did record, so a reader sees why it does not count."""
-        notes, cited = [], []
-        for review in release.decisions(pull):
-            who, state = review.attributes["reviewer"], review.attributes["state"]
-            if state == "DISMISSED":
-                note = f"a review by {who} was dismissed"
-            elif state == "CHANGES_REQUESTED":
-                note = f"{who} requested changes"
-            elif review.attributes["is_bot"]:
-                note = f"{who} approved but is a bot"
-            elif is_author(pull, who):
-                note = f"{who} approved but is listed as an author"
-            else:
-                note = f"{who} approved but has no push access now"
-            notes.append(note)
+
+def judge_approval(
+    release: ReleaseGraph, pull: EvidenceNode
+) -> tuple[Outcome, str, list[EvidenceNode], Reason | None]:
+    """Whether a second person approved the pull request before the merge: outcome, statement, cited, reason."""
+    approvals = release.counting_approvals(pull)
+    uninvolved = without_merge_authors(pull, approvals)
+    if uninvolved and not pull.attributes["has_unknown_author"]:
+        statement = f"{pull_name(pull)}: approved before merge by {names(uninvolved)}"
+        return Outcome.EXPECTATION_MET, statement, [pull, *uninvolved], None
+    if approvals and not uninvolved:
+        statement = (
+            f"{pull_name(pull)}: approved before merge by {names(approvals)}, who also made a merge commit in "
+            "it, and a merge commit can hold changes of its own"
+        )
+        return Outcome.INCONCLUSIVE, statement, [pull, *approvals], None
+    if approvals:
+        statement = (
+            f"{pull_name(pull)}: approved before merge by {names(approvals)}, but GitHub cannot link every "
+            "author to an account, so this may not be a second person"
+        )
+        return Outcome.INCONCLUSIVE, statement, [pull, *approvals], None
+    gone = release.approvals_by_deleted_accounts(pull)
+    if gone:
+        statement = (
+            f"{pull_name(pull)}: approved before merge by an account that no longer exists, so this may not "
+            "be a second person"
+        )
+        return Outcome.INCONCLUSIVE, statement, [pull, *gone], None
+    notes, cited = _why_not(release, pull)
+    statement = "; ".join([f"{pull_name(pull)}: no approval before merge from a second person who can push", *notes])
+    return Outcome.EXPECTATION_NOT_MET, statement, release.with_lookup([pull, *cited], "reviews"), Reason.NOT_THERE
+
+
+def _why_not(release: ReleaseGraph, pull: EvidenceNode) -> tuple[list[str], list[EvidenceNode]]:
+    """What GitHub did record, so a reader sees why it does not count."""
+    notes, cited = [], []
+    for review in release.decisions(pull):
+        who, state = review.attributes["reviewer"], review.attributes["state"]
+        if state == "DISMISSED":
+            note = f"a review by {who} was dismissed"
+        elif state == "CHANGES_REQUESTED":
+            note = f"{who} requested changes"
+        elif review.attributes["is_bot"]:
+            note = f"{who} approved but is a bot"
+        elif is_author(pull, who):
+            note = f"{who} approved but is listed as an author"
+        else:
+            note = f"{who} approved but has no push access now"
+        notes.append(note)
+        cited.append(review)
+    merged_at = parse_time(pull.attributes["merged_at"])
+    for review in release.linked(pull.id, "REVIEWED_BY"):
+        late = parse_time(review.attributes["submitted_at"]) > merged_at
+        if late and review.attributes["state"] == "APPROVED":
+            notes.append(f"{review.attributes['reviewer'] or 'a deleted account'} approved after the merge")
             cited.append(review)
-        merged_at = parse_time(pull.attributes["merged_at"])
-        for review in release.linked(pull.id, "REVIEWED_BY"):
-            late = parse_time(review.attributes["submitted_at"]) > merged_at
-            if late and review.attributes["state"] == "APPROVED":
-                notes.append(f"{review.attributes['reviewer'] or 'a deleted account'} approved after the merge")
-                cited.append(review)
-        merged_by = pull.attributes["merged_by"]
-        if merged_by is not None and not is_author(pull, merged_by):
-            notes.append(f"merged by {merged_by}, which is not an approval")
-        return notes, cited
+    merged_by = pull.attributes["merged_by"]
+    if merged_by is not None and not is_author(pull, merged_by):
+        notes.append(f"merged by {merged_by}, which is not an approval")
+    return notes, cited
 
 
 class ApprovalCoversMergedCodeRule:

@@ -65,6 +65,14 @@ security_tool_list_found = "evgraph_rules.release_documents:SecurityToolListFoun
 security_criteria_found = "evgraph_rules.release_documents:SecurityCriteriaFoundRule"
 secure_settings_found = "evgraph_rules.release_documents:SecureSettingsFoundRule"
 style_guide_found = "evgraph_rules.release_documents:StyleGuideFoundRule"
+code_owners_file_found = "evgraph_rules.release_files:CodeOwnersFileFoundRule"
+lockfile_found = "evgraph_rules.release_files:LockfileFoundRule"
+exact_build_tool_version_found = "evgraph_rules.release_files:ExactBuildToolVersionFoundRule"
+compiler_safety_option_found = "evgraph_rules.release_files:CompilerSafetyOptionFoundRule"
+checksum_file_on_release = "evgraph_rules.release_files:ChecksumFileOnReleaseRule"
+signature_file_on_release = "evgraph_rules.release_files:SignatureFileOnReleaseRule"
+sbom_file_on_release = "evgraph_rules.release_files:SbomFileOnReleaseRule"
+design_document_change_reviewed = "evgraph_rules.release_design:DesignDocumentChangeReviewedRule"
 
 [tool.setuptools.packages.find]
 where = ["src"]

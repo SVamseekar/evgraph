@@ -3,8 +3,8 @@
 The graph shape is the one the GitHub release adapter documents. A graph
 without a target Release node gives every rule nothing to say. With one, every
 rule answers, except those that rest on a lookup made only for some reports:
-code-analysis-ran-on-release and the rules about documents. A finding that
-rests on missing evidence gives its reason.
+code-analysis-ran-on-release and the rules about documents and files. A finding
+that rests on missing evidence gives its reason.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ REASONING_CLASS = EvidenceLevel.CONSISTENCY
 DECISIONS = frozenset({"APPROVED", "CHANGES_REQUESTED", "DISMISSED"})
 # How many things a statement names, so that it cannot grow without limit.
 MAX_LISTED = 3
+PARTIAL_LISTING = "GitHub sent only part of the list of files"
 
 
 def parse_time(value: str | None) -> datetime | None:
@@ -108,12 +109,12 @@ class ReleaseGraph:
         """Whether another repository than the release's own holds the file."""
         return file.source["repo"] != self.target.attributes["repo"]
 
-    def file_name(self, file: EvidenceNode) -> str:
+    def file_name(self, file: EvidenceNode, *, heading: bool = True) -> str:
         """The path, with the repository if it is another one, and the heading that was found."""
         name = file.attributes["path"]
         if self.is_held_elsewhere(file):
             name += f" in {file.source['repo']}"
-        if "heading" in file.attributes:
+        if heading and "heading" in file.attributes:
             name += f', heading "{file.attributes["heading"]}"'
         return name
 
@@ -184,6 +185,13 @@ def related_sentence(release: ReleaseGraph, files: list[EvidenceNode]) -> str:
     if len(files) == 1:
         return f". Related: {names} has such a name in another place"
     return f". Related: {names} have such names in other places"
+
+
+def not_opened(names: str, count: int) -> str:
+    """What to say about files that match by name only, because their content was not read."""
+    if count == 1:
+        return f"{names} has a matching name, but evgraph did not open it"
+    return f"{names} have matching names, but evgraph did not open them"
 
 
 def not_followed(places: list[str]) -> str:

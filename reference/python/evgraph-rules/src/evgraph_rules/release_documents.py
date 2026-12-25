@@ -39,8 +39,8 @@ def _without_content(release: ReleaseGraph, files: list[EvidenceNode], state: st
     names = _file_names(release, files)
     one = len(files) == 1
     headed = any("heading" in f.attributes for f in files)
-    if one and headed:
-        names += ","
+    if headed:
+        names += ","  # ends the last heading before the verb
     if state == "template":
         return f"{names} still {'holds' if one else 'hold'} {_TEMPLATE}"
     # Under a heading only the section is empty: the file may say much else.
@@ -55,6 +55,21 @@ def _found(release: ReleaseGraph, files: list[EvidenceNode]) -> str:
     if hosts:
         text += f". Links to {listed(hosts, limit=_MAX_HOSTS)} were not opened"
     return text
+
+
+def _bare(release: ReleaseGraph, files: list[EvidenceNode]) -> str:
+    """What to say about templates and empty files, one part for each."""
+    groups = {state: [f for f in files if f.attributes["state"] == state] for state in ("template", "empty")}
+    return "; ".join(_without_content(release, group, state) for state, group in groups.items() if group)
+
+
+def _by_state(release: ReleaseGraph, files: list[EvidenceNode]) -> dict[str, list[EvidenceNode]]:
+    """The files of each state. Unless a file was found, the repository's own files answer before the owner's."""
+    own = [f for f in files if not release.is_held_elsewhere(f)]
+    if any(f.attributes["state"] in ("not-opened", "template", "empty") for f in own):
+        files = own + [f for f in files if release.is_held_elsewhere(f) and f.attributes["state"] == "found"]
+    return {state: [f for f in files if f.attributes["state"] == state]
+            for state in ("found", "not-opened", "template", "empty", "elsewhere")}
 
 
 class DocumentRule:
@@ -82,8 +97,7 @@ class DocumentRule:
 
     def _judge(self, release: ReleaseGraph, listing: EvidenceNode) -> Finding:
         files = release.files(self.kind)
-        by_state = {state: [f for f in files if f.attributes["state"] == state]
-                    for state in ("found", "not-opened", "template", "empty", "elsewhere")}
+        by_state = _by_state(release, files)
         if by_state["found"]:
             statement = f"{self.label}: {_found(release, by_state['found'])}"
             return self._finding(Outcome.EXPECTATION_MET, statement, by_state["found"])
@@ -105,23 +119,28 @@ class DocumentRule:
             statement = f"{self.label}: could not tell, because {hidden}"
             return self._finding(Outcome.INCONCLUSIVE, statement, looked, Reason.DID_NOT_LOOK)
 
-        state = next((s for s in ("template", "empty") if by_state[s]), None)
-        bare = by_state.get(state, [])
+        bare = [*by_state["template"], *by_state["empty"]]
         owner = release.lookup("owner-security-policy") if self.kind == _POLICY else None
         if owner is not None and owner.attributes["result"] == "not-allowed":
             unknown = "GitHub did not show evgraph whether the owner has one for all repositories"
             if bare:
-                statement = f"{self.label}: {_without_content(release, bare, state)}, and {unknown}"
+                statement = f"{self.label}: {_bare(release, bare)}, and {unknown}"
                 cited = [*bare, owner]
             else:
+                # What is about the owner is of today, so it stands last.
                 related = by_state["elsewhere"]
-                statement = f"{self.label}: none found in the repository, and {unknown}"
-                statement += related_sentence(release, related)
+                if related:
+                    statement = (
+                        f"{self.label}: none found under the names evgraph knows in the repository"
+                        f"{related_sentence(release, related)}. {unknown}"
+                    )
+                else:
+                    statement = f"{self.label}: none found in the repository, and {unknown}"
                 cited = [*related, *looked, owner]
             return self._finding(Outcome.INCONCLUSIVE, statement, cited, Reason.NOT_ALLOWED_TO_LOOK)
 
         if bare:
-            statement, cited = f"{self.label}: {_without_content(release, bare, state)}", list(bare)
+            statement, cited = f"{self.label}: {_bare(release, bare)}", bare
         else:
             related = by_state["elsewhere"]
             statement = (

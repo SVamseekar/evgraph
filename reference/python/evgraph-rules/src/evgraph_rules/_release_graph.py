@@ -3,7 +3,8 @@
 The graph shape is the one the GitHub release adapter documents. A graph
 without a target Release node gives every rule nothing to say. With one, every
 rule answers, except those that rest on a lookup made only for some reports:
-code-analysis-ran-on-release and the rules about documents. A finding that rests on missing evidence gives its reason.
+code-analysis-ran-on-release and the rules about documents. A finding that
+rests on missing evidence gives its reason.
 """
 
 from __future__ import annotations

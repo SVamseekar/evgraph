@@ -81,7 +81,7 @@ def test_silent_without_a_listing():
     ([file(state="empty", heading="Threat Model")], {}, NOT_MET, NOT_THERE,
      'Threat model: SECURITY.md, heading "Threat Model", has no content of its own'),
     ([file(state="empty", heading="Threat Model"), file(path="docs/a.md", state="empty")], {}, NOT_MET, NOT_THERE,
-     'Threat model: SECURITY.md, heading "Threat Model"; docs/a.md have no content of their own'),
+     'Threat model: SECURITY.md, heading "Threat Model"; docs/a.md, have no content of their own'),
     ([], {}, NOT_MET, NOT_THERE, NO_THREAT_MODEL),
     ([file(path=".agents/threat-models.md", state="elsewhere")], {}, NOT_MET, NOT_THERE,
      NO_THREAT_MODEL + ". Related: .agents/threat-models.md has such a name in another place"),
@@ -98,8 +98,8 @@ def test_answers(files, listing, outcome, reason, statement):
     ([], "not-allowed", UNKNOWN, Reason.NOT_ALLOWED_TO_LOOK,
      "Security policy: none found in the repository, and " + NOT_SHOWN),
     ([policy("a/SECURITY-POLICY.md", "elsewhere")], "not-allowed", UNKNOWN, Reason.NOT_ALLOWED_TO_LOOK,
-     "Security policy: none found in the repository, and " + NOT_SHOWN
-     + ". Related: a/SECURITY-POLICY.md has such a name in another place"),
+     "Security policy: none found under the names evgraph knows in the repository. "
+     "Related: a/SECURITY-POLICY.md has such a name in another place. " + NOT_SHOWN),
     ([policy(state="template")], "not-allowed", UNKNOWN, Reason.NOT_ALLOWED_TO_LOOK,
      "Security policy: SECURITY.md still holds the unfilled text of GitHub's template, and " + NOT_SHOWN),
     ([policy(state="empty")], "not-allowed", UNKNOWN, Reason.NOT_ALLOWED_TO_LOOK,
@@ -125,6 +125,27 @@ def test_answers(files, listing, outcome, reason, statement):
 def test_policy_and_the_owner(files, owner, outcome, reason, statement):
     found = answer(SecurityPolicyFoundRule(), *files, owner=owner)
     assert (found.outcome, found.reason, found.statement) == (outcome, reason, statement)
+
+
+MIXED = ("Security policy: SECURITY.md still holds the unfilled text of GitHub's template; "
+         "docs/SECURITY.md exists, but has no content of its own")
+
+
+@pytest.mark.parametrize("files, owner, reason, statement, cited", [
+    # The repository's own files answer alone, whatever state the owner's file has.
+    ([policy(state="empty"), owners_policy("template")], "looked", NOT_THERE,
+     "Security policy: SECURITY.md exists, but has no content of its own", ("file_security-policy_1",)),
+    ([owners_policy("not-opened"), policy(state="template")], "looked", NOT_THERE,
+     "Security policy: SECURITY.md still holds the unfilled text of GitHub's template", ("file_security-policy_2",)),
+    ([policy("docs/SECURITY.md", "empty"), policy(state="template")], None, NOT_THERE, MIXED,
+     ("file_security-policy_2", "file_security-policy_1")),
+    ([policy("docs/SECURITY.md", "empty"), policy(state="template")], "not-allowed", Reason.NOT_ALLOWED_TO_LOOK,
+     MIXED + ", and " + NOT_SHOWN,
+     ("file_security-policy_2", "file_security-policy_1", "lookup_owner-security-policy")),
+])
+def test_the_repository_before_the_owner(files, owner, reason, statement, cited):
+    found = answer(SecurityPolicyFoundRule(), *files, owner=owner)
+    assert (found.reason, found.statement, found.cited_node_ids) == (reason, statement, cited)
 
 
 def test_policy_of_the_owner_cites_what_it_rests_on():

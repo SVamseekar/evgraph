@@ -166,6 +166,7 @@ HOSTILE = [
     "<!--", "[", "#", "`", "# ", "# [", "=\n", "a\n=\n", "# a\n", "[a](", "\n", "***\na\n", "---\n",
     "# threat model\n", "# security policy\nx\n", "## security\n# hardening\n",
     "# [![a](b)](c)\n", "# <a>x</a> http://\n", "a <!-- ", "` <!-- ", "` `` ``` <!-- ", "<pre>\n", "    <!--\n",
+    "https://a.org)", "https://a.org,", "<!-- a --> `<!--` ",
     "http://", "https://a.org ", "http://a@", "https://github.com/o/r ", "http://[", "https://" + "a" * 999,
 ]
 
@@ -246,7 +247,9 @@ def test_headings_after_a_pre_block_count():
     ("<b>Threat</b> model", ["threat-model"]),
     ("[![b](https://i)](https://x.org) Code review", ["code-review-rule"]),
     ("Secure coding standard", ["secure-coding-standard"]),
-    ("Secure coding style guide", ["secure-coding-standard"]),
+    ("Secure coding style guide", ["secure-coding-standard", "style-guide"]),
+    ("Secure coding and code style", ["secure-coding-standard", "style-guide"]),
+    ("Secure coding standards and style guide", ["secure-coding-standard", "style-guide"]),
     ("Coding standard", ["style-guide"]),
 ])
 def test_what_counts_in_a_heading(heading, expected):
@@ -274,3 +277,25 @@ def test_changelogs_with_a_suffix(path, expected):
 ])
 def test_a_cut_heading_ends_at_a_whole_word(heading, expected):
     assert [s.heading for s in sections(f"# {heading}\nx")] == [expected]
+
+
+@pytest.mark.parametrize("text", [
+    "<!-- a --> `<!--`\n# Threat model\nx\n\n<!-- b -->",
+    "<!-- a --> write `<!--` here\n# Threat model\nx\n-->",
+    "<!-- ` --> a <!-- b --> `<!--`\n# Threat model\nx\n-->",
+])
+def test_a_backtick_span_after_a_comment_is_read(text):
+    assert [s.heading for s in sections(text)] == ["Threat model"]
+
+
+@pytest.mark.parametrize("sign", "!$&'*+,;=~()")
+def test_a_sign_that_an_at_follows_gives_no_host(sign):
+    assert match_document("SECURITY.md", f"https://jo.smith{sign}/x@b.org", "o/r")[0].hosts == ()
+
+
+@pytest.mark.parametrize("text", [
+    "(https://a.org)", "https://a.org, and jo@b.org", "https://a.org;", "https://a.org!x", "https://a.org/?q=jo@b.org",
+    "https://a.org,https://a.org",
+])
+def test_a_sign_without_an_at_after_it_keeps_the_host(text):
+    assert match_document("SECURITY.md", text, "o/r")[0].hosts == ("a.org",)

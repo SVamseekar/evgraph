@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import posixpath
 import re
+from collections import deque
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from functools import cached_property
@@ -64,6 +65,7 @@ _AUTHORITY = re.compile(r"[^\s/?#<>\"`]*")
 # that no shorter match is ever taken: a part of "jo.smith%40corp.com" would be a part of a user name.
 _HOST = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[\w.-]+)(?::\d+)?")
 _PUNCTUATION = re.compile(r"[.,;:!?'*~|)\]}\\]*")
+_USER_SIGNS = tuple("!$&'*+,;=~()")  # they can stand in a user name, and also follow a link in prose
 
 
 @dataclass(frozen=True)
@@ -97,12 +99,11 @@ def _code_spans(line: str) -> Iterator[tuple[int, int]]:
     return zip((start for start, _ in runs), reversed(ends))
 
 
-def _comment_start(line: str, at: int, spans: Iterator[tuple[int, int]]) -> int:
+def _comment_start(line: str, at: int, spans: deque[tuple[int, int]]) -> int:
     """The next "<!--" from here on that is not inside backticks, or -1."""
     start = line.find("<!--", at)
-    for opening, end in spans:
-        if start < 0 or opening > start:
-            break
+    while spans and spans[0][0] <= start:  # a span after the comment stays for the next call
+        opening, end = spans.popleft()
         if opening >= at:
             at = max(at, end)
             if start < at:
@@ -114,7 +115,7 @@ def _uncomment(line: str, inside: bool, closes_later: bool) -> tuple[str, bool]:
     """The line without HTML comments, and whether a comment goes on after it."""
     kept: list[str] = []
     at = 0
-    spans = _code_spans(line)
+    spans = deque(_code_spans(line))
     last_end = line.rfind("-->")
     while True:
         if inside:
@@ -288,10 +289,9 @@ def _kinds(text: str) -> list[str]:
     """The kinds whose phrases a name or heading holds, both already made ready for comparing."""
     if not _ANY_PHRASE.search(text):
         return []
-    kinds = [kind for kind, pattern in _KIND_PATTERNS.items() if pattern.search(text)]
-    if "secure-coding-standard" in kinds and "style-guide" in kinds:  # "Secure coding standard" is no style guide
-        kinds.remove("style-guide")
-    return kinds
+    # The "coding standard" in "secure coding standard" makes no style guide.
+    without = {"style-guide": text.replace("secure coding standard", "")}
+    return [kind for kind, pattern in _KIND_PATTERNS.items() if pattern.search(without.get(kind, text))]
 
 
 def _split(path: str) -> tuple[list[str], str, str]:
@@ -324,14 +324,20 @@ def _name_kinds(path: str) -> list[str]:
     return kinds
 
 
-def _host(text: str, start: int, end: int) -> str | None:
-    """The host of the authority at text[start:end], or None when in doubt."""
+def _host(text: str, start: int, end: int, at_follows: bool) -> str | None:
+    """The host of the authority at text[start:end], or None when in doubt.
+
+    at_follows says whether an "@" comes after the authority, before the next space.
+    """
     authority = text[start:end].rpartition("@")[2]
     match = _HOST.match(authority)
     if match is None:
         return None
     rest = authority[match.end() :]
-    if not rest.startswith((")", "]")):  # a bracket closes the link; else only punctuation may follow
+    if rest.startswith(_USER_SIGNS):
+        if at_follows:
+            return None
+    elif not rest.startswith("]"):  # a bracket closes the link; else only punctuation may follow
         # "see https://a.org: now" ends at the colon. In "http://jo:#x@a.org" it follows a user name.
         if not _PUNCTUATION.fullmatch(rest) or (rest.endswith(":") and text[end : end + 1].strip()):
             return None
@@ -342,11 +348,15 @@ def _hosts(text: str, repo: str) -> tuple[str, ...]:
     """The hosts of the links in the text, without user names and ports. Links to the repository are left out."""
     own = re.compile(rf"/{re.escape(repo)}(?:\.git)?(?![\w-]|\.\w)", re.IGNORECASE)
     hosts: dict[str, None] = {}
-    for url in _URL.finditer(text):
-        authority = _AUTHORITY.match(text, url.end())
-        host = _host(text, url.end(), authority.end())
-        if host and not (host == "github.com" and own.match(text, authority.end())):
-            hosts[host] = None
+    # A link holds no space, so each lies in one word, and the word's last "@" is found once.
+    for word in re.finditer(r"\S+", text):
+        at = word[0].rfind("@")
+        last_at = word.start() + at if at >= 0 else -1
+        for url in _URL.finditer(text, word.start(), word.end()):
+            authority = _AUTHORITY.match(text, url.end())
+            host = _host(text, url.end(), authority.end(), last_at >= authority.end())
+            if host and not (host == "github.com" and own.match(text, authority.end())):
+                hosts[host] = None
     return tuple(hosts)
 
 

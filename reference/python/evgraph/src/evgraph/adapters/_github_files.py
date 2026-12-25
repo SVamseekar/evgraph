@@ -39,6 +39,8 @@ MAX_TEXT_BYTES = 512_000  # GitHub cuts a longer text
 TEXTS_PER_QUERY = 50
 BYTES_PER_QUERY = 1_000_000
 
+# Only in these is a heading looked for. Other files are known by their name alone.
+_HEADING_ENDINGS = (".md", ".markdown", ".rst")
 _SYMBOLIC_LINK = "120000"
 _SUBMODULE = "160000"
 _POLICY = "security-policy"
@@ -61,7 +63,7 @@ class FoundFile:
 class FilesRead:
     complete: bool  # False if GitHub sent only part of the listing
     has_c_files: bool
-    unread_documents: int  # too large, cut, beyond the limit, no text despite its ending, or behind a link
+    unread_documents: int  # files with headings that are too large, cut, too many, not text or behind a link
     unread_places: tuple[str, ...]  # submodules and links in searched places whose files evgraph did not see
     found: tuple[FoundFile, ...]
     release_file_count: int
@@ -95,8 +97,8 @@ def _text_batches(sizes: dict[str, int]) -> list[list[str]]:
     return batches
 
 
-def _read_texts(client: Any, repo: str, entries: Iterable[dict]) -> dict[str, str | None]:
-    """Path -> text, or None if the file is not text. Files that are too large or that GitHub cut are left out."""
+def _read_texts(client: Any, repo: str, entries: Iterable[dict]) -> dict[str, str]:
+    """Path -> text, without the files that are too large, not text, or that GitHub cut."""
     readable = [entry for entry in entries if _fits(entry)]
 
     def read(batch: list[str]) -> list[dict]:
@@ -104,19 +106,20 @@ def _read_texts(client: Any, repo: str, entries: Iterable[dict]) -> dict[str, st
         return _query(client, repo, selections, listed="file")
 
     batches = _text_batches({entry["sha"]: entry["size"] for entry in readable})
-    read_blobs: dict[str, dict] = {}
+    texts: dict[str, str] = {}
     pool = ThreadPoolExecutor(max_workers=PARALLEL_REQUESTS)
     try:
         for batch, answers in zip(batches, pool.map(read, batches)):
-            read_blobs.update(zip(batch, answers))
+            for blob, answer in zip(batch, answers):
+                if answer["isTruncated"] is False and answer["text"] is not None:
+                    texts[blob] = answer["text"]
     finally:
         pool.shutdown(cancel_futures=True)  # after an error, do not send the requests still waiting
-    answers_by_path = {entry["path"]: read_blobs[entry["sha"]] for entry in readable}
-    return {path: answer["text"] for path, answer in answers_by_path.items() if answer["isTruncated"] is False}
+    return {entry["path"]: texts[entry["sha"]] for entry in readable if entry["sha"] in texts}
 
 
-def _has_ending(path: str) -> bool:
-    return posixpath.splitext(path)[1] != ""
+def _has_headings(path: str) -> bool:
+    return is_searched(path) and path.lower().endswith(_HEADING_ENDINGS)
 
 
 def _is_place(folder: str) -> bool:
@@ -133,20 +136,22 @@ def _target(link: str, text: str | None) -> str | None:
 
 
 def _behind_links(
-    targets: dict[str, str | None], files: set[str], folders: set[str], seen: set[str]
+    targets: dict[str, str | None], files: set[str], folders: set[str], read: set[str]
 ) -> tuple[set[str], list[str]]:
     """The documents and the places that evgraph did not see because only a link leads to them.
 
-    `targets` holds the links in searched places, `seen` the documents that need no second look.
+    `targets` holds the links in searched places, `read` the documents whose headings were read.
     """
     documents, places = set(), []
     for link, target in targets.items():
-        if target in seen or (target in folders and _is_place(target)):
-            continue
-        if _is_place(link) and (target in folders or not _has_ending(link)):
-            places.append(link)
-        elif wants_text(link) and (_has_ending(link) or target is None or target in files):
-            documents.add(target or link)
+        if target in folders:
+            if _is_place(link) and not _is_place(target):
+                places.append(link)
+        elif _has_headings(link):
+            if target not in read:
+                documents.add(target or link)
+        elif target not in files and _is_place(link) and not posixpath.splitext(link)[1]:
+            places.append(link)  # it may lead to a folder
     return documents, places
 
 
@@ -271,10 +276,9 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
     # The text of a link is the path it leads to, never the text of a document.
     targets = {link["path"]: _target(link["path"], texts.pop(link["path"], None)) for link in links}
 
-    names = {entry["path"] for entry in documents}
-    # A file without an ending that is not text is a program, not a document.
-    seen = {path for path in names & texts.keys() if texts[path] is not None or not _has_ending(path)}
-    behind_links, linked_places = _behind_links(targets, paths, folders, seen)
+    with_headings = {entry["path"] for entry in documents if _has_headings(entry["path"])}
+    read = with_headings & texts.keys()
+    behind_links, linked_places = _behind_links(targets, paths, folders, read)
     submodules = [entry["path"] for entry in listed if entry["mode"] == _SUBMODULE and _is_place(entry["path"])]
 
     found: list[FoundFile] = []
@@ -298,7 +302,7 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
     return FilesRead(
         complete=complete,
         has_c_files=any(path.lower().endswith(C_ENDINGS) for path in paths),
-        unread_documents=len((names - seen) | behind_links),
+        unread_documents=len((with_headings - read) | behind_links),
         unread_places=tuple(sorted([*linked_places, *submodules])),
         found=tuple(found),
         release_file_count=release_file_count,

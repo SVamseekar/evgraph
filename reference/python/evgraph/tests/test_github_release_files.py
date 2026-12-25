@@ -194,12 +194,15 @@ REAL = dict.fromkeys(["README.md", "docs/a.md", "docs/en/b.md", "src/model.md", 
     ("docs/away", "../../away", (0, ["docs/away"])),
     ("docs/top", "..", (0, ["docs/top"])),
     ("adr", "src/deep", (0, ["adr"])),
-    # Other names in the top folder.
-    ("COPYING", "LICENSE", (0, [])),
-    ("COPYING", "src/model.md", (1, [])),
-    ("COPYING", "gone", (0, [])),
-    ("COPYING", "/etc/x", (1, [])),
+    # A link to a listed file hides no folder, and only files with headings can hide a document.
+    ("docs/Makefile", "../src/deep/c.md", (0, [])),
+    ("docs/a.txt", "../gone.txt", (0, [])),
+    ("COPYING", "src/model.md", (0, [])),
+    ("COPYING", "/etc/x", (0, [])),
     ("source", "src", (0, [])),
+    ("source.md", "src", (0, [])),
+    # LICENSE was read, but not for headings.
+    ("docs/license.rst", "../LICENSE", (1, [])),
     # Not documents, or not in a searched place.
     ("docs/logo.png", "../src/logo.png", (0, [])),
     ("lib/model.md", "../src/model.md", (0, [])),
@@ -222,15 +225,20 @@ def test_a_document_that_was_not_read_counts_once():
     assert unread(scanned(links={"BIG.md": "docs/big.md"}, extra=[large])[0]) == (1, [])
 
 
-def test_a_binary_without_an_ending_is_no_document():
-    def change(routes):
-        for path in ("docs/tool", "docs/threat-model", "docs/b.md"):
-            routes[f"object:{blob_id(path)}"] = {"text": None, "isTruncated": False}
-
-    graph, _ = scanned({"docs/tool": "", "docs/threat-model": "", "docs/b.md": ""}, change=change)
-    assert unread(graph) == (1, [])
-    assert files_of(graph) == {("threat-model", "docs/threat-model", "not-opened")}
-    assert unread(scanned(extra=[tree_entry("docs/tool", size=512_001)])[0]) == (1, [])
+@pytest.mark.parametrize("ending, count", [
+    (".md", 1), (".markdown", 1), (".RST", 1), (".txt", 0), (".adoc", 0), ("", 0)])
+def test_only_files_with_headings_count_as_unread(ending, count):
+    """The others are known by their name alone, so their text could not reveal a document."""
+    paths = [f"docs/other{ending}", f"docs/threat-model{ending}"]
+    matched = {("threat-model", paths[1], "not-opened")}
+    graph, _ = scanned(extra=[tree_entry(path, size=512_001) for path in paths])
+    assert (unread(graph), files_of(graph)) == ((2 * count, []), matched)
+    for answer in ({"text": None, "isTruncated": False}, {"text": "x", "isTruncated": True}):
+        graph, _ = scanned(
+            dict.fromkeys(paths, "x"),
+            change=lambda routes: routes.update({f"object:{blob_id(path)}": answer for path in paths}),
+        )
+        assert (unread(graph), files_of(graph)) == ((2 * count, []), matched)
 
 
 def test_a_folder_is_no_link():

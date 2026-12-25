@@ -147,6 +147,7 @@ def range_routes(new, old=(), *, status="ahead", tag="v1.1.0", previous="v1.0.0"
     """Two releases of o/r with `new` commits between them, and `old` ones only in the previous."""
     routes = {
         "/repos/o/r": {"full_name": "o/r"},
+        "/repos/o/r/actions/runs": {"total_count": 0},
         "/repos/o/r/releases/latest": release(tag),
         "/repos/o/r/releases": [release(tag), release(previous, "2026-01-01T00:00:00Z")],
         f"/repos/o/r/releases/tags/{tag}": release(tag),

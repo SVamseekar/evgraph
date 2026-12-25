@@ -316,3 +316,68 @@ def test_agreed_words():
     )
     for permission in ("contents: read", "pull-requests: read", "checks: read", "statuses: read"):
         assert f"`{permission}`" in WORKFLOW_MESSAGE
+
+
+RUNS = "/repos/o/r/actions/runs"
+
+
+def scan_runs(answer, extended=True):
+    client = FakeClient({**range_routes([commit("a")]), RUNS: answer})
+    return client, lambda: GitHubReleaseAdapter().scan(client, GitHubReleaseSource("o/r", extended=extended))
+
+
+def code_analysis(graph):
+    return next(n.attributes for n in graph.nodes if n.id == "lookup_code-analysis")
+
+
+def test_missing_actions_permission_is_recorded():
+    assert code_analysis(scan_runs(refused(BY_INTEGRATION))[1]()) == {
+        "place": "code-analysis", "result": "not-allowed", "missing_permission": "actions: read"}
+
+
+@pytest.mark.parametrize("answer", [refused("Upgrade to GitHub Pro"), not_found()])
+def test_other_refusals_name_no_permission(answer):
+    assert code_analysis(scan_runs(answer)[1]()) == {"place": "code-analysis", "result": "not-allowed"}
+
+
+def test_allowed_read_is_not_called_a_look():
+    assert code_analysis(scan_runs({"total_count": 3})[1]())["result"] == "did-not-look"
+
+
+@pytest.mark.parametrize("answer", [
+    GitHubError("could not reach GitHub"), GitHubError("slow down", status=403), GitHubError("slow down", status=429),
+    GitHubError("refused the token", status=401), GitHubError("answered 502", status=502), {"odd": 1}, [],
+])
+def test_other_errors_of_an_optional_read_stop_the_report(answer):
+    with pytest.raises(AdapterError):
+        scan_runs(answer)[1]()
+
+
+def test_workflow_runs_are_asked_last_for_the_released_commit_under_the_real_name():
+    asked = []
+
+    class Client(FakeClient):
+        def get(self, path, params=None):
+            asked.append((path, params))
+            return super().get(path, params)
+
+    routes = {**range_routes([commit("a")]), RUNS: {"total_count": 0}}
+    routes["/repos/O/R"] = {"full_name": "o/r"}
+    client = Client(routes)
+    GitHubReleaseAdapter().scan(client, GitHubReleaseSource("O/R", extended=True))
+    assert asked[-1] == (RUNS, {"head_sha": sha("new"), "per_page": 1})
+    assert client.requests[-1] == RUNS
+
+
+def test_plain_report_reads_nothing_extra():
+    client, scan = scan_runs(AssertionError("must not be asked"), extended=False)
+    assert "lookup_code-analysis" not in {n.id for n in scan().nodes}
+    assert RUNS not in client.requests
+
+
+def test_required_refusal_comes_first(monkeypatch):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    client, scan = scan_runs(refused(BY_INTEGRATION))
+    client.routes[f"/repos/o/r/commits/{sha('new')}/check-suites"] = refused(BY_INTEGRATION)
+    with pytest.raises(AdapterError, match="The workflow's token"):
+        scan()

@@ -77,8 +77,10 @@ def test_code_owners(files, listing, outcome, reason, statement):
 
 
 @pytest.mark.parametrize("files, listing, outcome, reason, statement", [
-    ([lockfile()], {"result": "incomplete"}, MET, None, "uv.lock records versions of dependencies"),
-    ([lockfile(), lockfile("go.sum")], {}, MET, None, "uv.lock and go.sum record versions of dependencies"),
+    ([lockfile()], {"result": "incomplete"}, MET, None, "Lockfile in the top folder: uv.lock"),
+    ([lockfile(), lockfile("go.sum")], {}, MET, None, "Lockfiles in the top folder: uv.lock and go.sum"),
+    ([lockfile(n) for n in ("uv.lock", "go.sum", "yarn.lock")], {}, MET, None,
+     "Lockfiles in the top folder: uv.lock, go.sum and yarn.lock"),
     ([lockfile(state="not-opened")], {}, UNKNOWN, DID_NOT,
      "Lockfile: uv.lock has a matching name, but evgraph did not open it"),
     ([lockfile(state="not-opened"), lockfile("go.sum", "not-opened")], {}, UNKNOWN, DID_NOT,
@@ -128,6 +130,16 @@ def test_exact_version(files, listing, outcome, reason, statement):
 ])
 def test_safety_options(files, listing, outcome, reason, statement):
     check(answer(CompilerSafetyOptionFoundRule(), *files, **listing), outcome, reason, statement)
+
+
+@pytest.mark.parametrize("count, rest", [(4, "; and 1 more file"), (5, "; and 2 more files")])
+def test_files_that_are_not_named_are_not_read_as_versions_or_options(count, rest):
+    names = "abcde"[:count]
+    found = answer(ExactBuildToolVersionFoundRule(), *(version(n, "Go go1.27.5") for n in names))
+    assert found.statement == "; ".join(f"{n} names an exact version: Go go1.27.5" for n in "abc") + rest
+    found = answer(CompilerSafetyOptionFoundRule(), *(build(n, "-fhardened") for n in names))
+    assert found.statement == "; ".join(f"{n} names a safety option of the compiler: -fhardened" for n in "abc") + rest
+    assert len(found.cited_node_ids) == count
 
 
 def release_file(kind, path, state="found"):

@@ -41,7 +41,7 @@ def _without_content(release: ReleaseGraph, files: list[EvidenceNode], state: st
     names = _file_names(release, files)
     one = len(files) == 1
     headed = any("heading" in f.attributes for f in files)
-    if headed:
+    if "heading" in files[-1].attributes and len(files) <= MAX_LISTED:
         names += ","  # ends the last heading before the verb
     if state == "template":
         return f"{names} still {'holds' if one else 'hold'} {_TEMPLATE}"

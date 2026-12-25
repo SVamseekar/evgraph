@@ -81,7 +81,13 @@ def test_silent_without_a_listing():
     ([file(state="empty", heading="Threat Model")], {}, NOT_MET, NOT_THERE,
      'Threat model: SECURITY.md, heading "Threat Model", has no content of its own'),
     ([file(state="empty", heading="Threat Model"), file(path="docs/a.md", state="empty")], {}, NOT_MET, NOT_THERE,
-     'Threat model: SECURITY.md, heading "Threat Model"; docs/a.md, have no content of their own'),
+     'Threat model: SECURITY.md, heading "Threat Model"; docs/a.md have no content of their own'),
+    ([file(path="docs/a.md", state="empty"), file(state="empty", heading="Threat Model")], {}, NOT_MET, NOT_THERE,
+     'Threat model: docs/a.md; SECURITY.md, heading "Threat Model", have no content of their own'),
+    # The heading is not the last thing before the verb when names are cut off.
+    ([file(path=f"docs/{n}.md", state="empty", heading="Threat Model") for n in "abcd"], {}, NOT_MET, NOT_THERE,
+     "Threat model: " + "; ".join(f'docs/{n}.md, heading "Threat Model"' for n in "abc")
+     + " and 1 more have no content of their own"),
     ([], {}, NOT_MET, NOT_THERE, NO_THREAT_MODEL),
     ([file(path=".agents/threat-models.md", state="elsewhere")], {}, NOT_MET, NOT_THERE,
      NO_THREAT_MODEL + ". Related: .agents/threat-models.md has such a name in another place"),

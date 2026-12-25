@@ -3,11 +3,14 @@
 Maps one published release to the commits it brought, the pull requests those
 commits were merged through, and the reviews and checks GitHub recorded for
 them. It reads GitHub only, never writes, and raises AdapterError instead of
-returning a graph built from an incomplete read.
+returning a graph built from an incomplete read. If GitHub refuses an optional
+read, the graph is built without it and says so.
 
 The target release is linked by LOOKED_AT to one Lookup node per place, whose
-result is "looked" or "did-not-look", so that missing evidence can name where
-it was searched for.
+result is "looked", "did-not-look" or "not-allowed", so that missing evidence
+can name where it was searched for. "not-allowed" means that GitHub did not show
+it to this token; "missing_permission" is added only when GitHub says that the
+token lacks a permission.
 
 Usernames are recorded; email addresses never are. The graph of a private
 repository contains private information.
@@ -129,7 +132,7 @@ class GitHubReleaseAdapter:
     def scan(self, client: Any, source: GitHubReleaseSource) -> EvidenceGraph:
         """`client` offers get, get_all and graphql, as GitHubClient does."""
         try:
-            snapshot = fetch_release(client, source.repo, source.tag, source.since)
+            snapshot = fetch_release(client, source.repo, source.tag, source.since, source.extended)
         except GitHubError as exc:
             raise AdapterError(self.name, self.version, str(exc)) from exc
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
@@ -241,13 +244,22 @@ class _Builder:
         return self._node(f"commit_{sha}", "Commit", f"commit/{sha}", {"sha": sha, "subject": clean_text(subject)})
 
     def _lookups(self, release_id: str, sha: str) -> None:
-        results = {place: "looked" for place in ("changes", "reviews", "checks")}
+        lookups = [{"place": place, "result": "looked"} for place in ("changes", "reviews", "checks")]
         if self.extended:
-            results["code-analysis"] = "did-not-look"
-        for place, result in results.items():
-            attributes = {"place": place, "result": result}
+            lookups.append(self._code_analysis())
+        for attributes in lookups:
+            place = attributes["place"]
             node = self._node(f"lookup_{place}", "Lookup", f"commits/{sha}", attributes)
             self._edge(release_id, "LOOKED_AT", node)
+
+    def _code_analysis(self) -> dict:
+        runs = self.snapshot.workflow_runs
+        if runs.allowed:  # evgraph does not look for a code analysis tool yet
+            return {"place": "code-analysis", "result": "did-not-look"}
+        attributes = {"place": "code-analysis", "result": "not-allowed"}
+        if runs.missing_permission is not None:
+            attributes["missing_permission"] = runs.missing_permission
+        return attributes
 
     def _checks(self, owner_id: str, checks: tuple[CheckInfo, ...], sha: str) -> None:
         for check in checks:

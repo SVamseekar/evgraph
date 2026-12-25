@@ -167,9 +167,15 @@ Checks
 This reports what GitHub recorded. It is not a compliance verdict.
 ```
 
-It needs a GitHub token with read access: `GH_TOKEN`, `GITHUB_TOKEN`, or a
-login with `gh auth login`. The token is sent only to `api.github.com`, and
-evgraph writes nothing to GitHub.
+It needs a GitHub token: `GH_TOKEN`, `GITHUB_TOKEN`, or a login with `gh auth login`.
+The token is sent only to `api.github.com`, and evgraph writes nothing to GitHub.
+
+**Public repository:** any GitHub token works.
+
+**Private repository:** in GitHub Actions, give the job the read permissions shown in
+[the guide](#permissions-in-github-actions). On your computer, use `gh auth login`; note that this
+login can also write, although evgraph only reads. Fine-grained tokens do not work, because GitHub
+does not let them read checks.
 
 - `--since TAG` chooses what to compare with. Without it, evgraph takes the
   release before.
@@ -272,6 +278,25 @@ When the gate fails, evgraph prints up to five reasons to stderr.
 does not look for code analysis tools yet, so `code-analysis-ran-on-release`
 always answers "could not tell". To leave that rule out, add
 `--ignore code-analysis-ran-on-release` or use `--framework none`.
+
+#### Permissions in GitHub Actions
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+  statuses: read
+  actions: read   # optional, asked for only in a report by framework
+env:
+  GH_TOKEN: ${{ github.token }}
+```
+
+These keys belong to the job. On a private repository evgraph stops without the first four. On a
+private repository without `actions: read`, the report by framework is still made, and its first
+lines name the missing permission. Evgraph does not look for code analysis tools yet, so adding this permission does not
+bring more evidence today. If your job needs other permissions, list them too: GitHub sets every
+permission that is not listed to `none`.
 
 ### CI Promotion Gate
 

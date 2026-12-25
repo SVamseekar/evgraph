@@ -24,8 +24,11 @@ and the library can never drift in behavior. A missing approval timestamp stays 
   adapter over a CSV file and prints a `Report`.
 - **`evgraph release [TAG]`** — *not yet released.* Reports what GitHub recorded
   about one release: changes, reviews and checks. It reads GitHub only and needs a
-  token with read access (`GH_TOKEN`, `GITHUB_TOKEN` or `gh auth login`). Its
-  default format is `text`.
+  GitHub token: `GH_TOKEN`, `GITHUB_TOKEN` or `gh auth login`. Any GitHub token
+  works for a public repository. For a private one, run evgraph in GitHub Actions
+  with read permissions, or use `gh auth login`, which can also write.
+  Fine-grained tokens do not work there, because GitHub does not let them read
+  checks. Its default format is `text`.
 - **`--framework NAME`** (`release` only) — reports by the tasks of an installed
   framework pack, such as `evgraph-ssdf`. `NAME@VERSION` chooses a version, and
   `none` gives the plain report. Without the option, the installed framework is

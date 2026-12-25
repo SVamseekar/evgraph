@@ -15,8 +15,17 @@ form `vX.Y.Z`.
 
 - **`evgraph release`** reports what GitHub recorded about one release: what
   changed, how each change came in, who approved it, and whether the checks had
-  passed in time. It needs a token with read access and no configuration. Text
+  passed in time. It needs a GitHub token and no configuration. Any GitHub token
+  works for a public repository. For a private one, run it in GitHub Actions with
+  read permissions, or use `gh auth login`, which can also write. Fine-grained
+  tokens do not work there, because GitHub does not let them read checks. Text
   is its default output; JSON, Markdown, SARIF and OSCAL also work.
+- **Messages about a token that may not read.** `evgraph release` stops when
+  GitHub refuses a read that the report needs. When a fine-grained token can see
+  a private repository but may not make such a read, evgraph says that this kind
+  of token does not work there and what to use instead. In GitHub Actions, when
+  the workflow's token lacks a permission, it names the four read permissions to
+  add to the job.
 - `scan_release()` for the same in Python, `Report.to_text()`, and the GitHub
   release adapter behind them.
 - Seven rules: `release-history-continuous`, `change-has-pull-request`,
@@ -24,7 +33,8 @@ form `vX.Y.Z`.
   `checks-passed-before-merge`, `release-checks-passed` and
   `code-analysis-ran-on-release`. They say nothing about other kinds of
   evidence, so existing scans give the same findings. The last one is a
-  placeholder: it says that evgraph did not look for a code analysis tool, and
+  placeholder: it says that evgraph did not look for a code analysis tool, or
+  that GitHub did not show evgraph the workflow runs of the released commit, and
   only in a report by framework.
 - **The first six rules always answer for a release**, so silence never hides
   missing evidence. Two effects on the gate:
@@ -41,6 +51,10 @@ form `vX.Y.Z`.
   in a repository. For PW.7.2 the report also shows approvals that do not cover
   the last commit of a pull request, as a related line that does not change the
   status. NIST did not make or endorse the pack.
+- **A report by framework goes on without `actions: read`.** With a framework,
+  evgraph also asks GitHub for the workflow runs of the released commit. If
+  GitHub refuses, the report is still made. When GitHub says that the token
+  lacks the permission, the first lines of the report name it.
 - **`--framework NAME`**, `NAME@VERSION` or `none` for `evgraph release`, and
   `framework=` for `scan_release()`. Without it, evgraph uses the installed
   framework, if there is one. A report by framework is text only. `--gate` counts

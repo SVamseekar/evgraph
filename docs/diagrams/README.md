@@ -463,6 +463,11 @@ classDiagram
   class GitHubError {
     status : NoneType
   }
+  class GitHubRefused {
+    fine_grained : bool
+    lacks_permission : bool
+    said : str
+  }
   class GitHubReleaseAdapter {
     assumptions : list
     evidence_level : STRUCTURAL
@@ -507,6 +512,11 @@ classDiagram
   }
   class NoRulesDiscoveredError {
   }
+  class OptionalRead {
+    allowed : bool
+    answer : Optional[Any]
+    missing_permission : str | None
+  }
   class Pack {
     framework : str
     name : str
@@ -546,6 +556,7 @@ classDiagram
     range
     release_checks : tuple[CheckInfo, ...]
     repo : str
+    workflow_runs : OptionalRead | None
   }
   class Report {
     findings : tuple[Finding, ...]
@@ -630,6 +641,7 @@ classDiagram
   }
   class _Problem {
   }
+  GitHubRefused --|> GitHubError
   ReleaseSnapshot --> CommitRange : range
   CommitRange --> ReleaseInfo : release
   FrameworkResult --> Pack : pack

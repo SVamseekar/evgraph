@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from evgraph.adapters._github_client import GitHubError
+from evgraph.adapters._github_client import FINE_GRAINED_MESSAGE, WORKFLOW_MESSAGE, GitHubError, GitHubRefused
 from evgraph.adapters.github_release import GitHubReleaseAdapter, GitHubReleaseSource, clean_text
 from evgraph_core import AdapterError, EvidenceLevel, graph_to_dict
 from github_fakes import FakeClient, add_checks, add_pull, check_run, commit, not_found, range_routes, release, review, sha
@@ -252,3 +252,141 @@ def test_a_very_long_first_line_is_cleaned_quickly():
     for part in ("a@[", "a@[x", "a@[1.", '"', '"@', "a@b."):
         clean_text(part * 50_000)
     assert time.perf_counter() - started < 2
+
+
+BY_INTEGRATION = "Resource not accessible by integration"
+BY_PERSONAL = "Resource not accessible by personal access token"
+
+
+def refused(said, fine_grained=False):
+    return GitHubRefused("the usual message", status=403, said=said, fine_grained=fine_grained)
+
+
+def stopped(error, *, private=True, route=f"/repos/o/r/commits/{sha('new')}/check-suites"):
+    """What the user reads when GitHub refuses one required read."""
+    routes = range_routes([commit("a")])
+    routes["/repos/o/r"] = {"full_name": "o/r", "private": private}
+    routes[route] = error
+    with pytest.raises(AdapterError) as raised:
+        GitHubReleaseAdapter().scan(FakeClient(routes), GitHubReleaseSource("o/r"))
+    return str(raised.value)
+
+
+REQUIRED = [
+    "/repos/o/r/releases/latest",
+    f"object:{sha('a')}",
+    f"/repos/o/r/commits/{sha('new')}/check-suites",
+    f"/repos/o/r/commits/{sha('new')}/statuses",
+]
+
+
+@pytest.mark.parametrize("route", REQUIRED)
+@pytest.mark.parametrize("in_actions", [True, False])
+def test_fine_grained_token_on_a_private_repository(route, in_actions, monkeypatch):
+    if in_actions:
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    text = stopped(refused(BY_PERSONAL, fine_grained=True), route=route)
+    assert text.endswith(f"{FINE_GRAINED_MESSAGE} GitHub said: {BY_PERSONAL}")
+
+
+def test_refused_required_read_keeps_its_status():
+    with pytest.raises(AdapterError) as raised:
+        scan({**range_routes([commit("a")]), REQUIRED[-1]: refused(BY_INTEGRATION)})
+    assert raised.value.__cause__.status == 403
+
+
+@pytest.mark.parametrize("route", REQUIRED)
+def test_missing_permission_in_a_workflow(route, monkeypatch):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert stopped(refused(BY_INTEGRATION), route=route).endswith(f"{WORKFLOW_MESSAGE} GitHub said: {BY_INTEGRATION}")
+
+
+def test_workflow_advice_only_for_the_workflows_token(monkeypatch):
+    assert stopped(refused(BY_INTEGRATION)).endswith("the usual message")  # not in Actions
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert stopped(refused("Resource protected by organization SAML enforcement.")).endswith("the usual message")
+    assert stopped(refused(BY_PERSONAL)).endswith("the usual message")  # the user's own token in a workflow
+
+
+def test_no_claim_about_a_private_repository():
+    assert stopped(refused(BY_PERSONAL, fine_grained=True), private=False).endswith("the usual message")
+    assert stopped(refused("The organization forbids this token.", fine_grained=True)).endswith("the usual message")
+    # Before the repository was read, evgraph does not know that it is private.
+    assert stopped(refused(BY_PERSONAL, fine_grained=True), route="/repos/o/r").endswith("the usual message")
+
+
+def test_agreed_words():
+    assert FINE_GRAINED_MESSAGE == (
+        "GitHub does not let fine-grained tokens read checks on a private repository, and offers no permission "
+        "for it. Run evgraph in GitHub Actions, or use `gh auth login`."
+    )
+    assert WORKFLOW_MESSAGE == (
+        "The workflow's token may not read everything evgraph needs. Add this to the job: `permissions:` with "
+        "`contents: read`, `pull-requests: read`, `checks: read`, `statuses: read`."
+    )
+
+
+RUNS = "/repos/o/r/actions/runs"
+
+
+def scan_runs(answer, extended=True):
+    client = FakeClient({**range_routes([commit("a")]), RUNS: answer})
+    return client, lambda: GitHubReleaseAdapter().scan(client, GitHubReleaseSource("o/r", extended=extended))
+
+
+def code_analysis(graph):
+    return next(n.attributes for n in graph.nodes if n.id == "lookup_code-analysis")
+
+
+def test_missing_actions_permission_is_recorded():
+    assert code_analysis(scan_runs(refused(BY_INTEGRATION))[1]()) == {
+        "place": "code-analysis", "result": "not-allowed", "missing_permission": "actions: read"}
+
+
+@pytest.mark.parametrize("answer", [refused("Upgrade to GitHub Pro"), not_found()])
+def test_other_refusals_name_no_permission(answer):
+    assert code_analysis(scan_runs(answer)[1]()) == {"place": "code-analysis", "result": "not-allowed"}
+
+
+def test_allowed_read_is_not_called_a_look():
+    assert code_analysis(scan_runs({"total_count": 3})[1]())["result"] == "did-not-look"
+
+
+@pytest.mark.parametrize("answer", [
+    GitHubError("could not reach GitHub"), GitHubError("slow down", status=403), GitHubError("slow down", status=429),
+    GitHubError("refused the token", status=401), GitHubError("answered 502", status=502), {"odd": 1}, [],
+])
+def test_other_errors_of_an_optional_read_stop_the_report(answer):
+    with pytest.raises(AdapterError):
+        scan_runs(answer)[1]()
+
+
+def test_workflow_runs_are_asked_last_for_the_released_commit_under_the_real_name():
+    asked = []
+
+    class Client(FakeClient):
+        def get(self, path, params=None):
+            asked.append((path, params))
+            return super().get(path, params)
+
+    routes = {**range_routes([commit("a")]), RUNS: {"total_count": 0}}
+    routes["/repos/O/R"] = {"full_name": "o/r"}
+    client = Client(routes)
+    GitHubReleaseAdapter().scan(client, GitHubReleaseSource("O/R", extended=True))
+    assert asked[-1] == (RUNS, {"head_sha": sha("new"), "per_page": 1})
+    assert client.requests[-1] == RUNS
+
+
+def test_plain_report_reads_nothing_extra():
+    client, scan = scan_runs(AssertionError("must not be asked"), extended=False)
+    assert "lookup_code-analysis" not in {n.id for n in scan().nodes}
+    assert RUNS not in client.requests
+
+
+def test_required_refusal_comes_first(monkeypatch):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    client, scan = scan_runs(refused(BY_INTEGRATION))
+    client.routes[f"/repos/o/r/commits/{sha('new')}/check-suites"] = refused(BY_INTEGRATION)
+    with pytest.raises(AdapterError, match="The workflow's token"):
+        scan()
+    assert RUNS not in client.requests

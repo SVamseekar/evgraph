@@ -20,6 +20,13 @@ def test_did_not_look():
     assert found.cited_node_ids == ("release_v1.1.0", "lookup_code-analysis")
 
 
+def test_not_allowed_to_look():
+    found = only(CodeAnalysisRanOnReleaseRule(), release_graph([pull()], lookups={"code-analysis": "not-allowed"}))
+    assert (found.outcome, found.reason) == (Outcome.INCONCLUSIVE, Reason.NOT_ALLOWED_TO_LOOK)
+    assert found.statement == "Code analysis: GitHub did not show evgraph the workflow runs of the released commit"
+    assert found.cited_node_ids == ("release_v1.1.0", "lookup_code-analysis")
+
+
 def test_states_what_it_is():
     rule = CodeAnalysisRanOnReleaseRule()
     assert (rule.id, rule.name) == ("code-analysis-ran-on-release", "Code analysis ran on the released commit")

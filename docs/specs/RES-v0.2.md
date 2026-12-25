@@ -98,7 +98,7 @@ A conforming `Rule` implementation MUST satisfy:
 
 **An answer for its subject.** A rule SHOULD return at least one `Finding` whenever the graph holds its subject, which is the kind of evidence the rule is about. When the subject is there and the evidence is not, the finding says so with an outcome and, where it applies, a reason (§4.2). Silence leaves a reader unable to tell "nothing found" from "nothing checked". A rule that stays silent remains valid. A report by framework then says that the check gave no answer.
 
-Six built-in rules are about a release: `release-history-continuous`, `change-has-pull-request`, `change-reviewed-by-second-person`, `approval-covers-merged-code`, `checks-passed-before-merge` and `release-checks-passed`. They always answer for a release, also for one without any changes, and stay silent about a graph without one, such as that of a model card. The subject of `code-analysis-ran-on-release` is the adapter's record that it did not look for code analysis. Without that record the rule is silent.
+Six built-in rules are about a release: `release-history-continuous`, `change-has-pull-request`, `change-reviewed-by-second-person`, `approval-covers-merged-code`, `checks-passed-before-merge` and `release-checks-passed`. They always answer for a release, also for one without any changes, and stay silent about a graph without one, such as that of a model card. The subject of `code-analysis-ran-on-release` is the adapter's record that it did not look for code analysis, or that GitHub did not show it the workflow runs of the released commit. Without such a record the rule is silent.
 
 ---
 

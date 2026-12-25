@@ -1,6 +1,7 @@
 """Reads what GitHub recorded about one release into plain dataclasses.
 
-A read that is incomplete raises GitHubError; nothing here returns part of the data.
+A read that is incomplete raises GitHubError, so nothing here returns part of the data.
+An optional read that GitHub refuses is no error: its OptionalRead result says so.
 """
 
 from __future__ import annotations
@@ -10,10 +11,10 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import quote
 
-from evgraph.adapters._github_client import GitHubError
+from evgraph.adapters._github_client import GitHubError, GitHubRefused, required_read_message
 
 MAX_COMMITS = 1000
 
@@ -291,12 +292,34 @@ class PullInfo:
 
 
 @dataclass(frozen=True)
+class OptionalRead:
+    """A read that a report can do without: GitHub's answer, or that this token was not shown it."""
+
+    allowed: bool
+    answer: Any = None
+    missing_permission: str | None = None  # named only when GitHub says that the token lacks it
+
+
+def read_optional(read: Callable[[], Any], permission: str) -> OptionalRead:
+    """A refusal or a 404 is a result. Any other error goes on, because it says nothing about access."""
+    try:
+        return OptionalRead(True, read())
+    except GitHubRefused as exc:
+        return OptionalRead(False, missing_permission=permission if exc.lacks_permission else None)
+    except GitHubError as exc:
+        if exc.status != 404:
+            raise
+        return OptionalRead(False)
+
+
+@dataclass(frozen=True)
 class ReleaseSnapshot:
     repo: str
     range: CommitRange
     pulls: tuple[PullInfo, ...]
     pull_for_commit: dict[str, int]
     release_checks: tuple[CheckInfo, ...]
+    workflow_runs: OptionalRead | None = None  # None means that evgraph did not ask
 
 
 def _on_commit(sha: str, fields: str) -> str:
@@ -501,10 +524,34 @@ def _read_checks(client: Any, repo: str, shas: set[str]) -> dict[str, tuple[Chec
         pool.shutdown(cancel_futures=True)  # after an error, do not send the requests still waiting
 
 
-def fetch_release(client: Any, repo: str, tag: str | None, since: str | None) -> ReleaseSnapshot:
-    """Everything the rules need about one release."""
-    # GitHub answers to an old or differently cased name; its records carry the real one.
-    repo = client.get(f"/repos/{repo}")["full_name"]
+def fetch_release(
+    client: Any, repo: str, tag: str | None, since: str | None, extended: bool = False
+) -> ReleaseSnapshot:
+    """Everything the rules need about one release. `extended` adds the reads a framework report asks about."""
+    private = False  # not known until the repository is read
+    try:
+        record = client.get(f"/repos/{repo}")
+        private = record.get("private") is True
+        # GitHub answers to an old or differently cased name; its records carry the real one.
+        snapshot = _read_snapshot(client, record["full_name"], tag, since)
+    except GitHubRefused as exc:
+        raise GitHubError(required_read_message(exc, private=private), status=exc.status) from exc
+    if not extended:
+        return snapshot
+    # After every required read, so that a missing required permission is reported first.
+    return replace(snapshot, workflow_runs=_read_workflow_runs(client, snapshot))
+
+
+def _read_workflow_runs(client: Any, snapshot: ReleaseSnapshot) -> OptionalRead:
+    """Whether this token is shown the workflow runs of the released commit."""
+    path = f"/repos/{snapshot.repo}/actions/runs"
+    params = {"head_sha": snapshot.range.release.commit_sha, "per_page": 1}
+    # The count is taken inside the read, so that an answer of the wrong form stops the report.
+    return read_optional(lambda: client.get(path, params)["total_count"], "actions: read")
+
+
+def _read_snapshot(client: Any, repo: str, tag: str | None, since: str | None) -> ReleaseSnapshot:
+    """The reads that a report cannot do without."""
     found = fetch_range(client, repo, tag, since)
     released = found.release.commit_sha
 

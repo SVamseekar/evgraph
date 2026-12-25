@@ -137,7 +137,8 @@ def scan_release(
 
     `tag` defaults to the latest release, `repo` ("OWNER/NAME") to the GitHub `origin` remote of the
     current folder, and `since` to the release before `tag`. The token is the first one found of
-    `token`, GH_TOKEN, GITHUB_TOKEN and `gh auth token`; read access is enough.
+    `token`, GH_TOKEN, GITHUB_TOKEN and `gh auth token`. Any of them works for a public repository.
+    A fine-grained token does not work for a private one.
 
     `framework` ("NAME", "NAME@VERSION" or a Pack) groups the report by the tasks of that framework. It
     defaults to the installed one; "none", or no installed framework, gives the plain report.

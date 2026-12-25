@@ -9,7 +9,7 @@ from http.client import IncompleteRead
 import pytest
 
 from evgraph.adapters import _github_client
-from evgraph.adapters._github_client import GitHubClient, GitHubError, find_token
+from evgraph.adapters._github_client import GitHubClient, GitHubError, GitHubRefused, find_token
 
 TOKEN = "ghp_secret123"
 
@@ -90,8 +90,9 @@ def test_token_order(no_tokens, monkeypatch):
 def test_no_token_says_how_to_get_one(no_tokens):
     with pytest.raises(GitHubError) as error:
         find_token()
-    assert "GH_TOKEN" in str(error.value)
-    assert "gh auth login" in str(error.value)
+    assert str(error.value) == (
+        "no GitHub token found. Set GH_TOKEN, or run `gh auth login`. Any GitHub token works for a public repository. "
+        "For a private one, run evgraph in GitHub Actions or use `gh auth login`; fine-grained tokens do not work there.")
 
 
 def test_unusable_token_is_refused_without_repeating_it():
@@ -300,3 +301,115 @@ def test_graphql_errors_say_what_to_do_next():
     github, _ = client(Response({"errors": [{"message": "Something went wrong"}]}))
     with pytest.raises(GitHubError, match="Check the token's access"):
         github.graphql("query", {})
+
+
+REFUSED = "Resource not accessible by integration"
+SAML = "Resource protected by organization SAML enforcement."
+
+
+def test_403_is_a_refusal():
+    github, _ = client(http_error(403, {"message": REFUSED}, {"x-accepted-github-permissions": "checks=read"}))
+    with pytest.raises(GitHubRefused) as error:
+        github.get("/x")
+    assert (error.value.status, error.value.said) == (403, REFUSED)
+    assert error.value.lacks_permission and not error.value.fine_grained
+    assert "It needs the permission: checks=read" in str(error.value)
+
+
+def test_403_for_another_reason_names_no_lack():
+    github, _ = client(http_error(403, {"message": "Upgrade to GitHub Pro"}))
+    with pytest.raises(GitHubRefused) as error:
+        github.get("/x")
+    assert not error.value.lacks_permission
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        http_error(403, {"message": "You have exceeded a secondary rate limit."}),
+        http_error(403, {"message": "slow down"}, {"retry-after": "60"}),
+        http_error(403, {}, {"x-ratelimit-remaining": "0"}),
+        http_error(429, {}),
+        http_error(401, {}),
+        http_error(404, {}),
+        http_error(500, {}),
+        urllib.error.URLError("no route"),
+    ],
+    ids=["rate-limit-words", "retry-after", "limit-used-up", "429", "401", "404", "500", "url-error"],
+)
+def test_other_errors_are_no_refusal(answer):
+    github, _ = client(answer)
+    with pytest.raises(GitHubError) as error:
+        github.get("/x")
+    assert not isinstance(error.value, GitHubRefused)
+
+
+def test_secondary_rate_limit_without_a_header():
+    github, _ = client(http_error(403, {"message": "You have exceeded a secondary Rate Limit."}))
+    with pytest.raises(GitHubError, match="slow down.*in a few minutes"):
+        github.get("/x")
+
+
+def graphql_error(*errors):
+    github, _ = client(Response({"data": None, "errors": list(errors)}))
+    with pytest.raises(GitHubError) as error:
+        github.graphql("query", {})
+    return error.value
+
+
+def test_graphql_refusal():
+    forbidden = {"type": "FORBIDDEN", "message": REFUSED}
+    found = graphql_error(forbidden, forbidden)
+    assert isinstance(found, GitHubRefused) and found.said == REFUSED
+    assert found.status is None and found.lacks_permission
+    assert str(found) == (
+        f"GitHub could not answer the query: {REFUSED}; {REFUSED}. "
+        "Check the token's access, or run the command again later."
+    )
+    assert not isinstance(graphql_error(forbidden, {"message": "timeout"}), GitHubRefused)
+
+
+@pytest.mark.parametrize("messages", [(REFUSED, SAML), (SAML, REFUSED), (REFUSED, REFUSED, REFUSED, SAML)])
+def test_graphql_refusal_for_mixed_reasons_names_no_lack(messages):
+    found = graphql_error(*({"type": "FORBIDDEN", "message": message} for message in messages))
+    assert isinstance(found, GitHubRefused)
+    assert found.said == "; ".join(dict.fromkeys(messages))
+    assert not found.lacks_permission
+
+
+def test_graphql_refusal_with_two_lacks():
+    other = "Resource not accessible by personal access token"
+    found = graphql_error({"type": "FORBIDDEN", "message": REFUSED}, {"type": "FORBIDDEN", "message": other})
+    assert found.said == f"{REFUSED}; {other}" and found.lacks_permission
+
+
+def test_refusal_of_a_fine_grained_token_never_holds_it():
+    token = "github_pat_secret123"
+    for answer in (
+        http_error(403, {"message": f"echo {token}"}),
+        Response({"errors": [{"type": "FORBIDDEN", "message": f"echo {token}"}]}),
+    ):
+        github = GitHubClient(token, opener=FakeOpener(answer))
+        with pytest.raises(GitHubRefused) as error:
+            github.graphql("query", {})
+        assert error.value.fine_grained and error.value.said == "echo [token]"
+        assert token not in f"{error.value} {error.value!r} {error.value.said} {vars(error.value)}"
+
+
+@pytest.mark.parametrize("message", ["API rate limit exceeded", "You have exceeded a secondary Rate Limit."])
+def test_graphql_rate_limit_marked_forbidden_is_no_refusal(message):
+    found = graphql_error({"type": "FORBIDDEN", "message": REFUSED}, {"type": "FORBIDDEN", "message": message})
+    assert not isinstance(found, GitHubRefused)
+    assert str(found) == (
+        f"GitHub could not answer the query: {REFUSED}; {message}. "
+        "Check the token's access, or run the command again later."
+    )
+
+
+@pytest.mark.parametrize("body", [b"", b"<html>"], ids=["empty", "not-json"])
+def test_403_without_a_readable_reason(body):
+    url = "https://api.github.com/x"
+    github, _ = client(urllib.error.HTTPError(url, 403, "reason", Message(), io.BytesIO(body)))
+    with pytest.raises(GitHubRefused) as error:
+        github.get("/x")
+    assert error.value.said == "" and not error.value.lacks_permission

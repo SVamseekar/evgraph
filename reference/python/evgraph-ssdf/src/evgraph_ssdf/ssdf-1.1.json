@@ -3,7 +3,7 @@
   "uuid": "0b6f8c1e-6f0c-4c39-9a53-3f5b1c7d2e10",
   "metadata": {
    "title": "NIST SSDF 1.1, evgraph pack",
-   "last-modified": "2026-12-25T12:52:00Z",
+   "last-modified": "2026-12-26T13:02:00Z",
    "version": "0.1.0",
    "oscal-version": "1.2.3",
    "props": [
@@ -569,6 +569,42 @@
           "id": "PO.3.2_smt",
           "name": "statement",
           "prose": "Follow recommended security practices to deploy, operate, and maintain tools and toolchains."
+         },
+         {
+          "id": "PO.3.2_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "build-tool-update-merged"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PO.3.2.5",
+            "text": "Based on NIST example PO.3.2.5"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PO.3.2_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A merged pull request by Dependabot or Renovate that changes a workflow or an action"
+           }
+          ]
          },
          {
           "id": "PO.3.2_limit",
@@ -1951,6 +1987,39 @@
            {
             "name": "rule-id",
             "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "dependency-update-merged"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "a merged update shows that components are maintained"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.4.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A merged pull request by Dependabot or Renovate that changes a file that names components"
+           }
+          ]
+         },
+         {
+          "id": "PW.4.1_ev2",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
             "value": "lockfile-found"
            },
            {
@@ -1966,7 +2035,7 @@
           ],
           "parts": [
            {
-            "id": "PW.4.1_ev1_obj",
+            "id": "PW.4.1_ev2_obj",
             "name": "assessment-objects",
             "prose": "A lockfile in the top folder"
            }
@@ -2078,6 +2147,42 @@
           "id": "PW.4.4_smt",
           "name": "statement",
           "prose": "Verify that acquired commercial, open-source, and all other third-party software components comply with the requirements, as defined by the organization, throughout their life cycles."
+         },
+         {
+          "id": "PW.4.4_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "dependabot-alerts-handled"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PW.4.4.1",
+            "text": "Based on NIST example PW.4.4.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.4.4_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A Dependabot alert that GitHub records as fixed or dismissed"
+           }
+          ]
          },
          {
           "id": "PW.4.4_limit",
@@ -3067,6 +3172,42 @@
            {
             "name": "rule-id",
             "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "dependabot-alerts-handled"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "RV.1.1.1",
+            "text": "Based on NIST example RV.1.1.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "RV.1.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A Dependabot alert that GitHub records as fixed or dismissed"
+           }
+          ]
+         },
+         {
+          "id": "RV.1.1_ev2",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
             "value": "private-reporting-enabled"
            },
            {
@@ -3082,7 +3223,7 @@
           ],
           "parts": [
            {
-            "id": "RV.1.1_ev1_obj",
+            "id": "RV.1.1_ev2_obj",
             "name": "assessment-objects",
             "prose": "Private vulnerability reporting that is switched on"
            }
@@ -3285,6 +3426,72 @@
           "prose": "Analyze each vulnerability to gather sufficient information about risk to plan its remediation or other risk response."
          },
          {
+          "id": "RV.2.1_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "advisory-agrees-with-database"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "two records that agree on severity show that the vulnerability was studied"
+           }
+          ],
+          "parts": [
+           {
+            "id": "RV.2.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A published advisory that agrees with GitHub's reviewed database"
+           }
+          ]
+         },
+         {
+          "id": "RV.2.1_ev2",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "advisory-published"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "a published severity shows that the risk was looked at"
+           }
+          ],
+          "parts": [
+           {
+            "id": "RV.2.1_ev2_obj",
+            "name": "assessment-objects",
+            "prose": "A published security advisory with a severity"
+           }
+          ]
+         },
+         {
           "id": "RV.2.1_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
@@ -3334,6 +3541,75 @@
           "id": "RV.2.2_smt",
           "name": "statement",
           "prose": "Plan and implement risk responses for vulnerabilities."
+         },
+         {
+          "id": "RV.2.2_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "fixed-version-released"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "RV.2.2.4",
+            "text": "Based on NIST example RV.2.2.4"
+           }
+          ],
+          "parts": [
+           {
+            "id": "RV.2.2_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A release with the number of a fixed version that a published advisory names"
+           }
+          ]
+         },
+         {
+          "id": "RV.2.2_ev2",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "dependabot-alerts-fixed"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "an alert recorded as fixed shows a response"
+           }
+          ],
+          "parts": [
+           {
+            "id": "RV.2.2_ev2_obj",
+            "name": "assessment-objects",
+            "prose": "A Dependabot alert that GitHub records as fixed"
+           }
+          ]
          },
          {
           "id": "RV.2.2_limit",

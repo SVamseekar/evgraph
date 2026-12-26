@@ -161,7 +161,10 @@ def land(routes, number, *names, onto="base") -> None:
     routes[f"/repos/o/r/compare/{sha(names[-1])}...{sha('new')}"] = {"status": "ahead"}
 
 
-def pull(number, *, author="alice", kind="User", merged=MERGED, merged_by="alice", head=None, reviews=None, commits=None):
+def pull(
+    number, *, author="alice", kind="User", merged=MERGED, merged_by="alice", head=None, reviews=None, commits=None,
+    files=(),
+):
     head = head or f"head{number}"
     return {
         "number": number,
@@ -174,6 +177,7 @@ def pull(number, *, author="alice", kind="User", merged=MERGED, merged_by="alice
         "reviews": reviews if isinstance(reviews, dict) else page(reviews or []),
         "commits": commits if isinstance(commits, dict) else page(commits or [pull_commit(head)]),
         "mergeCommit": merge_commit("merge", "base", head),
+        "files": {"pageInfo": {"hasNextPage": False}, "nodes": [{"path": path} for path in files]},
     }
 
 
@@ -338,6 +342,9 @@ def range_routes(new, old=(), *, status="ahead", tag="v1.1.0", previous="v1.0.0"
         "/repos/o/r/rulesets": [],
         "/repos/o/r/environments": {"total_count": 0, "environments": []},
         "/repos/o/r/private-vulnerability-reporting": {"enabled": False},
+        "/repos/o/r/security-advisories": [],
+        "/repos/o/r/dependabot/alerts": [],
+        "/advisories": [],
         f"ref:refs/tags/{tag}": {"rules": page([])},
         "/repos/o/r/releases/latest": release(tag),
         "/repos/o/r/releases": [release(tag), release(previous, "2026-01-01T00:00:00Z")],

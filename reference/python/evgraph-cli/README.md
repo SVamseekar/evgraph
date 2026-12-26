@@ -24,8 +24,10 @@ and the library can never drift in behavior. A missing approval timestamp stays 
   adapter over a CSV file and prints a `Report`.
 - **`evgraph release [TAG]`** — *not yet released.* Reports what GitHub recorded
   about one release: changes, reviews and checks. With a framework it also looks
-  for documents and files, and for [settings and
-  signatures](https://github.com/SVamseekar/evgraph#settings-and-signatures). It
+  for documents and files, for [settings and
+  signatures](https://github.com/SVamseekar/evgraph#settings-and-signatures), and for
+  [advisories, handled alerts and dependency
+  updates](https://github.com/SVamseekar/evgraph#vulnerabilities-and-updates). It
   reads GitHub only and needs a GitHub token: `GH_TOKEN`, `GITHUB_TOKEN` or
   `gh auth login`. Any GitHub token works for a public repository. For a private one,
   run evgraph in GitHub Actions with read permissions, or use `gh auth login`,
@@ -44,8 +46,8 @@ and the library can never drift in behavior. A missing approval timestamp stays 
   findings at all (nothing was checked, so nothing can pass).
 - **`--gate --strict`** — also return exit code `1` when gate evaluation finds
   inconclusive evidence. For `evgraph release` with a framework, plain `--gate` now
-  also fails when a document or file was not found, or when a rule about settings and
-  signatures is not met; see below.
+  also fails when a document or file was not found, or when a rule about settings,
+  signatures, advisories or alerts is not met; see below.
 - **`--ignore RULE_ID`** (`release` only, with `--gate`) — leaves a rule out of
   the gate decision. Repeat it for more rules.
 
@@ -60,9 +62,9 @@ answers "could not tell". To leave that rule out, add
 says nothing.
 
 Plain `--gate` now also fails when a document or file was not found, or when a
-rule about settings and signatures is not met, which is so for nearly every
-release. Leave rules out with `--ignore RULE`, or use `--framework none`. The ids
-are in the [list of
+rule about settings, signatures, advisories or alerts is not met, which is so for
+nearly every release. Leave rules out with `--ignore RULE`, or use
+`--framework none`. The ids are in the [list of
 rules](https://github.com/SVamseekar/evgraph/blob/main/reference/python/evgraph-rules/README.md).
 
 A release without changes fails `--gate`, and a first release fails

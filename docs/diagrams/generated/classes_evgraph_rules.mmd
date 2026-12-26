@@ -1,4 +1,16 @@
 classDiagram
+  class AdvisoryAgreesWithDatabaseRule {
+    evidence_strength : CROSS_CHECKED
+    id : str
+    name : str
+    none : str
+  }
+  class AdvisoryPublishedRule {
+    evidence_strength : FOUND_ONLY
+    id : str
+    name : str
+    none : str
+  }
   class ApprovalCoversMergedCodeRule {
     evidence_strength : RECORDED_BY_PLATFORM
     id : str
@@ -25,6 +37,13 @@ classDiagram
     id : str
     name : str
     place : str
+  }
+  class BuildToolUpdateMergedRule {
+    id : str
+    kind : str
+    known_by : str
+    name : str
+    words : str
   }
   class ChangeHasPullRequestRule {
     evidence_strength : RECORDED_BY_PLATFORM
@@ -98,6 +117,25 @@ classDiagram
     reasoning_class : STRUCTURAL
     evaluate(graph: EvidenceGraph) list[Finding]
   }
+  class DependabotAlertsFixedRule {
+    id : str
+    last : str
+    name : str
+    states : tuple
+  }
+  class DependabotAlertsHandledRule {
+    id : str
+    last : str
+    name : str
+    states : tuple
+  }
+  class DependencyUpdateMergedRule {
+    id : str
+    kind : str
+    known_by : str
+    name : str
+    words : str
+  }
   class DesignDocumentChangeReviewedRule {
     evidence_strength : RECORDED_BY_PLATFORM
     id : str
@@ -124,6 +162,11 @@ classDiagram
     id : str
     kind : str
     label : str
+    name : str
+  }
+  class FixedVersionReleasedRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
     name : str
   }
   class LockfileFoundRule {
@@ -274,6 +317,17 @@ classDiagram
     label : str
     name : str
   }
+  class _AdvisoryRule {
+    id : str
+    none : str
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class _AlertRule {
+    last : str
+    place : str
+    states : tuple[str, ...]
+  }
   class _AttestationRule {
     place : str
   }
@@ -296,6 +350,15 @@ classDiagram
     absent : str
     label : str
     place : str
+  }
+  class _UpdateRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    kind : str
+    known_by : str
+    reasoning_class : CONSISTENCY
+    words : str
+    evaluate(graph: EvidenceGraph) list[Finding]
   }
   CodeReviewRuleFoundRule --|> DocumentRule
   SecureCodingStandardFoundRule --|> DocumentRule
@@ -327,3 +390,11 @@ classDiagram
   EnvironmentHasProtectionRulesRule --|> LookupRule
   PrivateReportingEnabledRule --|> LookupRule
   TagRuleLimitsChangesRule --|> LookupRule
+  BuildToolUpdateMergedRule --|> _UpdateRule
+  DependencyUpdateMergedRule --|> _UpdateRule
+  AdvisoryAgreesWithDatabaseRule --|> _AdvisoryRule
+  AdvisoryPublishedRule --|> _AdvisoryRule
+  DependabotAlertsFixedRule --|> _AlertRule
+  DependabotAlertsHandledRule --|> _AlertRule
+  FixedVersionReleasedRule --|> _AdvisoryRule
+  _AlertRule --|> LookupRule

@@ -1,4 +1,20 @@
 classDiagram
+  class AdvisoryInfo {
+    database : str
+    fixed_versions : tuple[str, ...]
+    ghsa_id : str
+    published_at : datetime
+    released : tuple[str, ...]
+    severity : str | None
+  }
+  class AlertsRead {
+    allowed : bool
+    dismissed : int
+    fixed : int
+    last : datetime | None
+    last_fixed : datetime | None
+    missing_permission : str | None
+  }
   class AttestationsRead {
     asked : int
     files : int
@@ -34,6 +50,7 @@ classDiagram
     commits : tuple[CommitInfo, ...]
     previous : ReleaseInfo | None
     release
+    release_tags : tuple[str, ...] | None
     same_content : dict[str, str]
     status : str
   }
@@ -196,6 +213,7 @@ classDiagram
     release_checks : tuple[CheckInfo, ...]
     repo : str
     settings : SettingsRead | None
+    vulnerabilities : VulnerabilitiesRead | None
     workflow_runs : OptionalRead | None
   }
   class Report {
@@ -285,6 +303,17 @@ classDiagram
     looked_at : int | None
     path : str
   }
+  class UpdateInfo {
+    bot : str
+    incomplete : bool
+    kinds : tuple[str, ...]
+    number : int
+  }
+  class VulnerabilitiesRead {
+    advisories : tuple[AdvisoryInfo, ...] | None
+    alerts
+    updates : tuple[UpdateInfo, ...]
+  }
   class _Builder {
     edges : list[EvidenceEdge]
     extended : bool
@@ -304,6 +333,7 @@ classDiagram
   class _Problem {
   }
   GitHubRefused --|> GitHubError
+  VulnerabilitiesRead --> AlertsRead : alerts
   SettingsRead --> AttestationsRead : attestations
   ReleaseSnapshot --> CommitRange : range
   SettingsRead --> OptionalRead : environments

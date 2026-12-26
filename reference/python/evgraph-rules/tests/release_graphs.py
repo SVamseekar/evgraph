@@ -64,10 +64,11 @@ def release_graph(
     lookups: dict[str, str | dict] | None = None,
     files=(),
     release: dict | None = None,
+    advisories=(),
 ) -> EvidenceGraph:
     """`pulls` come from pull(); `commits` and `rewritten` are (sha, subject) pairs; `lookups` maps place to a result, or to the
     lookup's attributes. `files` are File attributes; a "repo" among them is the repository that holds the file.
-    `release` are more attributes of the target release."""
+    `release` are more attributes of the target release. `advisories` are Advisory attributes."""
     target = "release_v1.1.0"
     nodes = [
         node(
@@ -152,4 +153,6 @@ def release_graph(
         node_id = f"file_{attributes['kind']}_{numbers[attributes['kind']]}"
         nodes.append(node(node_id, "File", attributes, repo))
         link(target, "HAS_FILE", node_id)
+    for attributes in advisories:
+        add(target, "HAS_ADVISORY", f"advisory_{attributes['ghsa_id']}", "Advisory", attributes)
     return EvidenceGraph(graph_id="g", created_at=NOW, nodes=tuple(nodes), edges=tuple(edges))

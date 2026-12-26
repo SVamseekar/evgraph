@@ -4,8 +4,8 @@ The graph shape is the one the GitHub release adapter documents. A graph
 without a target Release node gives every rule nothing to say. With one, every
 rule answers, except those that rest on what is read only for some reports:
 code-analysis-ran-on-release and the rules about documents, files, settings,
-signatures, attestations and immutable releases. A finding that rests on missing
-evidence gives its reason.
+signatures, attestations, immutable releases, advisories, handled alerts and
+updates by a bot. A finding that rests on missing evidence gives its reason.
 """
 
 from __future__ import annotations
@@ -55,6 +55,11 @@ def did_not_look(statement: str) -> Answer:
 def left_open(statement: str) -> Answer:
     """No reason: evgraph saw the record, and it does not settle the question."""
     return Outcome.INCONCLUSIVE, statement, None
+
+
+def speaks_against(statement: str) -> Answer:
+    """No reason: evgraph saw the record, and it is not what the rule expects."""
+    return Outcome.EXPECTATION_NOT_MET, statement, None
 
 
 def parse_time(value: str | None) -> datetime | None:

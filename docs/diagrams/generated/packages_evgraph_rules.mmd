@@ -29,6 +29,10 @@ classDiagram
   }
   class release_settings {
   }
+  class release_updates {
+  }
+  class release_vulnerabilities {
+  }
   evgraph_rules --> approval_precedes_deployment
   evgraph_rules --> dataset_manifest_complete
   evgraph_rules --> model_version_has_training_provenance
@@ -42,6 +46,8 @@ classDiagram
   evgraph_rules --> release_integrity
   evgraph_rules --> release_reviews
   evgraph_rules --> release_settings
+  evgraph_rules --> release_updates
+  evgraph_rules --> release_vulnerabilities
   release_changes --> _release_graph
   release_checks --> _release_graph
   release_code_analysis --> _release_graph
@@ -54,3 +60,5 @@ classDiagram
   release_integrity --> _release_graph
   release_reviews --> _release_graph
   release_settings --> _release_graph
+  release_updates --> _release_graph
+  release_vulnerabilities --> _release_graph

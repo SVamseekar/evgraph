@@ -255,7 +255,7 @@ class GitHubClient:
             message = _rate_limit_message(headers)
         elif code == 429 or (code == 403 and (headers.get("retry-after") or "rate limit" in detail.lower())):
             wait = headers.get("retry-after")
-            when = f"in {wait} seconds" if wait else "in a few minutes"
+            when = f"in {wait} seconds" if wait and wait.isdecimal() else "in a few minutes"
             message = f"GitHub asked to slow down. Run the command again {when}."
         elif code == 401:
             message = "GitHub refused the token. It may be expired or mistyped. Set a valid GH_TOKEN, or run `gh auth login`."

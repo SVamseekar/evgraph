@@ -104,6 +104,8 @@ The subject of the rules about documents and files is the adapter's record that 
 
 The rules about settings, signatures, attestations and immutable releases answer when the graph holds the adapter's record of that setting, of the signatures or of the attestations, or, for `release-immutable`, the release's `immutable` attribute. The adapter makes these only for a report by framework, and without them these rules are silent.
 
+The same holds for the rules about advisories, Dependabot alerts and dependency updates. Each of them answers when the graph holds the adapter's record that it asked for the advisories, for the handled alerts, or for updates by a bot. The adapter makes these records only for a report by framework. It never asks for open alerts, and the findings do not say whether there are any.
+
 ---
 
 ## 4. Finding Model
@@ -163,7 +165,7 @@ A reason explains a missing piece of evidence. It does not replace the outcome:
 - `NOT_THERE` MUST be used only where absence is certain. A platform that refuses access, or that may have deleted the record, does not show absence.
 - The last row is for evidence that exists but is unclear. Two examples from the release rules: `approval-covers-merged-code` when the only approval is by an account that no longer exists, and `release-history-continuous` when GitHub answers a comparison with a result the rule does not know. When there is no earlier release to compare with, `release-history-continuous` has the reason `DID_NOT_LOOK`.
 - A rule that gives no reason stays valid. A consumer MUST NOT guess one from the `statement`.
-- Built-in rules use `NOT_ALLOWED_TO_LOOK` in these cases: `code-analysis-ran-on-release` when GitHub did not show the workflow runs, `security-policy-found` when it did not show whether the owner has a policy for all repositories, and the rules about settings, attestations and immutable releases when it did not show what they rest on.
+- Built-in rules use `NOT_ALLOWED_TO_LOOK` in these cases: `code-analysis-ran-on-release` when GitHub did not show the workflow runs, `security-policy-found` when it did not show whether the owner has a policy for all repositories, and the rules about settings, attestations, immutable releases, advisories and Dependabot alerts when it did not show what they rest on. The rules about dependency updates use `DID_NOT_LOOK` when no update was recognized, because evgraph does not know every way to make one.
 
 ### 4.3 Confidence-Inheritance Invariant (Finding.level)
 

@@ -39,7 +39,10 @@ findings for whoever is reading the output.
   at the release tag, and for checksum, signature and SBOM files on the release.
   It also reads the rules of the branch and the tag, signatures, attestations,
   whether the release is immutable, deployment environments and private
-  vulnerability reporting. The [release
+  vulnerability reporting. It counts handled Dependabot alerts, compares published
+  advisories with GitHub's reviewed database and with the releases, and recognizes
+  dependency updates by Dependabot and Renovate. It never asks for open alerts. The
+  [release
   rules](https://github.com/SVamseekar/evgraph/blob/main/reference/python/evgraph-rules/README.md)
   about history, changes and checks always answer; the others answer only with a
   framework. A finding that lacks evidence carries a `reason`. `report.to_text()`
@@ -60,8 +63,8 @@ findings for whoever is reading the output.
   fails for now unless `ignore` holds `code-analysis-ran-on-release`, because
   evgraph does not look for code analysis tools yet. With
   `fail_on_inconclusive=False` the gate now also fails when a document or file was
-  not found, or when a rule about settings and signatures is not met, which is so
-  for nearly every release. Leave rules out with `ignore`, or use
+  not found, or when a rule about settings, signatures, advisories or alerts is not
+  met, which is so for nearly every release. Leave rules out with `ignore`, or use
   `framework="none"`.
 - **Adapters** — `Model Card` (JSON: model card + approval + deployment,
   linked into one graph), `dataset manifest` (CSV: one `Dataset` node per

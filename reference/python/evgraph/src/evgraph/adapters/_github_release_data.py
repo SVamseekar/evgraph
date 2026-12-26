@@ -20,7 +20,7 @@ from evgraph.adapters._records import tag_signature_kind
 
 if TYPE_CHECKING:
     from evgraph.adapters._github_files import FilesRead, TextChange
-    from evgraph.adapters._github_records import SettingsRead
+    from evgraph.adapters._github_records import SettingsRead, VulnerabilitiesRead
 
 MAX_COMMITS = 1000
 
@@ -56,10 +56,14 @@ class CommitRange:
     status: str  # GitHub's compare status, or "first" with no previous release
     commits: tuple[CommitInfo, ...]
     same_content: dict[str, str]  # new sha -> the old sha it matches
+    release_tags: tuple[str, ...] | None = None  # of every published release; None: not read
 
 
 def parse_github_time(value: str) -> datetime:
-    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
+    moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if moment.tzinfo is None:  # it would be read in the time zone of this machine
+        raise ValueError("expected a time with its zone")
+    return moment.astimezone(timezone.utc)
 
 
 def _version_key(tag: str) -> tuple[str, tuple] | None:
@@ -153,13 +157,22 @@ def _resolve_tag(client: Any, repo: str, tag: str) -> tuple[str, str | None]:
     return target["sha"], signature
 
 
-def _find_previous(client: Any, repo: str, target: ReleaseInfo, since: str | None) -> ReleaseInfo | None:
+def published_releases(client: Any, repo: str) -> list[ReleaseInfo]:
+    return [
+        _release_info(data)
+        for data in client.get_all(f"/repos/{repo}/releases")
+        if not data["draft"] and data["published_at"] is not None
+    ]
+
+
+def _find_previous(
+    client: Any, repo: str, target: ReleaseInfo, since: str | None
+) -> tuple[ReleaseInfo | None, tuple[str, ...] | None]:
+    """The release to compare with, and the tags of all published releases if they had to be read."""
+    tags = None
     if since is None:
-        published = [
-            _release_info(data)
-            for data in client.get_all(f"/repos/{repo}/releases")
-            if not data["draft"] and data["published_at"] is not None
-        ]
+        published = published_releases(client, repo)
+        tags = tuple(each.tag for each in published)
         previous = choose_previous(target, published)
     elif since == target.tag:
         raise GitHubError(f"--since names the same release, {since}. Choose an earlier tag.")
@@ -171,8 +184,8 @@ def _find_previous(client: Any, repo: str, target: ReleaseInfo, since: str | Non
                 raise
             previous = ReleaseInfo(tag=since, commit_sha="", published_at=None, prerelease=False)
     if previous is None:
-        return None
-    return replace(previous, commit_sha=_resolve_tag(client, repo, previous.tag)[0])
+        return None, tags
+    return replace(previous, commit_sha=_resolve_tag(client, repo, previous.tag)[0]), tags
 
 
 def _commit_info(data: dict) -> CommitInfo:
@@ -244,14 +257,14 @@ def fetch_range(client: Any, repo: str, tag: str | None, since: str | None) -> C
     release = _read_release(client, repo, tag)
     commit_sha, signature = _resolve_tag(client, repo, release.tag)
     release = replace(release, commit_sha=commit_sha, tag_signature=signature)
-    previous = _find_previous(client, repo, release, since)
+    previous, tags = _find_previous(client, repo, release, since)
     if previous is None:
-        return CommitRange(release, None, "first", _whole_history(client, repo, release), {})
+        return CommitRange(release, None, "first", _whole_history(client, repo, release), {}, tags)
     status, commits = _compare(client, repo, previous, release)
     same_content = {}
     if status == "diverged":
         same_content = _match_content(commits, _compare(client, repo, release, previous)[1])
-    return CommitRange(release, previous, status, commits, same_content)
+    return CommitRange(release, previous, status, commits, same_content, tags)
 
 
 # --- Pull requests, reviews and checks ---
@@ -350,6 +363,7 @@ class ReleaseSnapshot:
     workflow_runs: OptionalRead | None = None  # None means that evgraph did not ask
     files: FilesRead | None = None  # the same
     settings: SettingsRead | None = None  # the same
+    vulnerabilities: VulnerabilitiesRead | None = None  # the same
     design_changes: tuple[TextChange, ...] = ()  # the last change to each threat model that was looked at
     # What is known of those commits only because they changed a threat model. The release did not bring it.
     design_pulls: tuple[PullInfo, ...] = ()
@@ -593,12 +607,13 @@ def fetch_release(
         if extended:
             # these modules import this one
             from evgraph.adapters._github_files import read_files
-            from evgraph.adapters._github_records import read_settings
+            from evgraph.adapters._github_records import read_settings, read_vulnerabilities
 
             snapshot = replace(snapshot, files=read_files(client, snapshot.repo, snapshot.range.release))
             snapshot = _with_design_changes(client, snapshot)
-            # The last of these, because only its signatures are required.
+            # The last of these, because GitHub may refuse most of what they read.
             snapshot = replace(snapshot, settings=read_settings(client, snapshot, record["default_branch"]))
+            snapshot = replace(snapshot, vulnerabilities=read_vulnerabilities(client, snapshot))
     except GitHubRefused as exc:
         raise GitHubError(required_read_message(exc, private=private), status=exc.status) from exc
     if not extended:

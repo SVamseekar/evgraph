@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from evgraph.adapters._github_client import GitHubError
-from evgraph.adapters._github_release_data import ReleaseInfo, choose_previous, fetch_range
+from evgraph.adapters._github_release_data import ReleaseInfo, choose_previous, fetch_range, parse_github_time
 from github_fakes import FakeClient, commit, not_found, range_routes, release, sha
 
 DAY = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -18,6 +18,17 @@ def info(tag, day=0, prerelease=False):
 def previous_tag(target, *others):
     chosen = choose_previous(target, [target, *others])
     return chosen and chosen.tag
+
+
+def test_times_are_read_in_utc():
+    assert parse_github_time("2026-01-01T00:00:00Z") == DAY == parse_github_time("2026-01-01T02:00:00+02:00")
+
+
+@pytest.mark.parametrize("value", ["2026-01-10T00:00:00", "2026-01-10", "2026-01-10 00:00", "yesterday", "", "Z"])
+def test_a_time_without_a_zone_is_refused(value):
+    """It would be read in the time zone of the machine."""
+    with pytest.raises(ValueError):
+        parse_github_time(value)
 
 
 def test_previous_is_next_lower_version():

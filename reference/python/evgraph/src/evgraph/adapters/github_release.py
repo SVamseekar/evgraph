@@ -52,6 +52,24 @@ A framework report also looks at these places:
   GitHub, "listed" with an attestation, and the number of files for each type. "did-not-look" means that GitHub gives a
   digest for none of the files. At most 100 files are asked about.
 
+- "advisories": the "count" of published security advisories of the repository.
+- "alerts": how many Dependabot alerts are "fixed" and "dismissed", when the "last" of them was handled
+  and when the "last_fixed" was. A date is null if there is none or GitHub left one out. Open alerts are
+  neither asked for nor recorded, also not that there are any: if GitHub sends one, the scan stops
+  with an error that holds nothing from it. Of a handled alert nothing else is recorded. If the token
+  lacks the permission, "optional_permission" names it, and not "missing_permission".
+- "updates": the merged pull requests of the release by Dependabot or Renovate. The PullRequest node of
+  each has "update_by", and "update_kinds" with "components", "workflows", both or neither, by the names
+  of its files. "update_files_incomplete" is true if evgraph did not see all of them, as it reads the
+  first 100. A person's account with the name of such a bot does not count.
+
+The release is linked by HAS_ADVISORY to one Advisory node per published advisory: "ghsa_id", "severity"
+(null if none is published), "published_at", "fixed_versions" as the advisory names them, "released" with
+the tags of the published releases that have the number of one of these, and "database". That compares it
+with the record of the same id in GitHub's reviewed database: "agrees" on severity and, where one is
+named, on a fixed version, "differs", "absent", "nothing" if there is no package, severity or version to
+compare, or "not-allowed" if GitHub did not show the database. All of this is as of the scan.
+
 The target release then also says whether it is immutable, or null if GitHub did not.
 
 Usernames are recorded; email addresses never are. Code owners are counted, not named.
@@ -71,7 +89,7 @@ from urllib.parse import quote
 
 from evgraph.adapters._github_client import GitHubError
 from evgraph.adapters._github_files import MAX_CHANGES, FilesRead, FoundFile
-from evgraph.adapters._github_records import SettingsRead
+from evgraph.adapters._github_records import SettingsRead, VulnerabilitiesRead
 from evgraph.adapters._github_release_data import CheckInfo, ReleaseInfo, ReleaseSnapshot, fetch_release
 from evgraph_core import (
     AdapterError,
@@ -174,6 +192,11 @@ def clean_text(value: str) -> str:
     return _WORD.sub(lambda word: "[email removed]" if _ADDRESS.search(word[0]) else word[0], line)
 
 
+def _shown_tag(tag: str) -> str:
+    # A tag with invisible characters is shown percent-encoded, so it cannot pass for another tag.
+    return tag if _visible(tag) == tag else quote(tag)
+
+
 def _iso(moment: datetime | None) -> str | None:
     return None if moment is None else moment.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -246,7 +269,15 @@ class _Builder:
         for sha, number in self.snapshot.design_pull_for_commit.items():
             self._edge(f"commit_{sha}", "MERGED_THROUGH", pull_ids[number])
 
+        vulnerabilities = self.snapshot.vulnerabilities
+        updates = {} if vulnerabilities is None else {update.number: update for update in vulnerabilities.updates}
         for pull in pulls:
+            update = updates.get(pull.number)
+            updated: dict = {}
+            if update is not None:
+                updated = {"update_by": update.bot, "update_kinds": list(update.kinds)}
+                if update.incomplete:
+                    updated["update_files_incomplete"] = True
             node = self._node(
                 pull_ids[pull.number],
                 "PullRequest",
@@ -261,6 +292,7 @@ class _Builder:
                     "commit_authors": list(pull.commit_authors),
                     "merge_authors": list(pull.merge_authors),
                     "has_unknown_author": pull.has_unknown_author,
+                    **updated,
                 },
             )
             for review in pull.reviews:
@@ -281,6 +313,8 @@ class _Builder:
             self._files(target, self.snapshot.files)
         if self.snapshot.settings is not None:
             self._settings(target, self.snapshot.settings)
+        if vulnerabilities is not None:
+            self._vulnerabilities(target, vulnerabilities)
 
         return EvidenceGraph(
             graph_id=f"scan_{self.observed_at.isoformat()}_{uuid.uuid4().hex[:6]}",
@@ -313,8 +347,7 @@ class _Builder:
         )
 
     def _release(self, release: ReleaseInfo, *, is_target: bool) -> str:
-        # A tag with invisible characters is shown percent-encoded, so it cannot pass for another tag.
-        tag = release.tag if _visible(release.tag) == release.tag else quote(release.tag)
+        tag = _shown_tag(release.tag)
         attributes = {
             "repo": self.snapshot.repo,
             "tag": tag,
@@ -468,6 +501,44 @@ class _Builder:
             **({} if permission is None else {"missing_permission": permission}),
             "as_of": "scan",  # also for an immutable release, whose files can still get attestations
         })
+
+    def _vulnerabilities(self, release_id: str, found: VulnerabilitiesRead) -> None:
+        release, advisories, alerts = self.snapshot.range.release, found.advisories, found.alerts
+
+        def looked_at(place: str, page: str, allowed: bool, attributes: dict) -> None:
+            result = "looked" if allowed else "not-allowed"
+            self._looked_at(release_id, page, {"place": place, "result": result, **attributes})
+
+        looked_at("advisories", "security/advisories", advisories is not None, {
+            **({} if advisories is None else {"count": len(advisories)}), "as_of": "scan"})
+        for advisory in advisories or ():
+            ghsa_id = clean_text(advisory.ghsa_id)
+            node = self._node(f"advisory_{ghsa_id}", "Advisory", f"security/advisories/{quote(ghsa_id)}", {
+                "ghsa_id": ghsa_id,
+                "severity": None if advisory.severity is None else clean_text(advisory.severity),
+                "published_at": _iso(advisory.published_at),
+                "fixed_versions": [clean_text(version) for version in advisory.fixed_versions],
+                # The tag of this release is written as in its node, so that the two can be compared.
+                "released": [
+                    _shown_tag(tag) if tag == release.tag else clean_text(tag) for tag in advisory.released
+                ],
+                "database": advisory.database,
+                "as_of": "scan",
+            })
+            self._edge(release_id, "HAS_ADVISORY", node)
+
+        handled: dict = {}
+        if alerts.allowed:
+            handled = {
+                "fixed": alerts.fixed,
+                "dismissed": alerts.dismissed,
+                "last": _iso(alerts.last),
+                "last_fixed": _iso(alerts.last_fixed),
+            }
+        elif alerts.missing_permission is not None:
+            handled = {"optional_permission": alerts.missing_permission}
+        looked_at("alerts", "security/dependabot", alerts.allowed, {**handled, "as_of": "scan"})
+        looked_at("updates", f"commits/{release.commit_sha}", True, {})
 
     def _checks(self, owner_id: str, checks: tuple[CheckInfo, ...], sha: str) -> None:
         for check in checks:

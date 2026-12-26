@@ -1,7 +1,11 @@
-"""Reads the settings of a repository, and the signatures and attestations of a release, from GitHub.
+"""Reads the settings of a repository, the signatures and attestations of a release, and the records about
+vulnerabilities and dependency updates, from GitHub.
 
-GitHub may refuse any of these reads but the signatures, which belong to the commits. A refusal is a
-result here. Every other failure raises GitHubError, as in the other reads.
+GitHub may refuse any of these reads but the signatures, the files of a pull request and the list of
+releases. A refusal is a result here. Every other failure raises GitHubError, as in the other reads.
+
+Open Dependabot alerts are not asked for. Of the handled ones only numbers and dates leave this module, and
+no error that leaves it holds anything from an alert.
 """
 
 from __future__ import annotations
@@ -10,14 +14,16 @@ import json
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from urllib.parse import quote
 
-from evgraph.adapters._github_client import GitHubError
+from evgraph.adapters._github_client import GitHubError, GitHubRefused
 from evgraph.adapters._github_release_data import (
     _PAGE_INFO,
     COMMITS_PER_QUERY,
     PARALLEL_REQUESTS,
+    PULLS_PER_QUERY,
     OptionalRead,
     ReleaseSnapshot,
     _all_nodes,
@@ -26,12 +32,28 @@ from evgraph.adapters._github_release_data import (
     _on_commit,
     _on_pull,
     _query,
+    parse_github_time,
+    published_releases,
     read_optional,
 )
-from evgraph.adapters._records import BranchRules, attestation_type, branch_rules, busiest_branch, signature_kind
+from evgraph.adapters._records import (
+    BranchRules,
+    attestation_type,
+    branch_rules,
+    busiest_branch,
+    database_says,
+    fixed_versions,
+    handled,
+    package_names,
+    signature_kind,
+    tag_versions,
+    update_kinds,
+    updater,
+)
 
 MAX_ATTESTED_FILES = 100
 _BRANCHES_PER_QUERY = 50  # pull requests of which only the branch is asked for
+_PACKAGES_PER_READ = 50
 
 _UPDATE_RULE = "requiredApprovingReviewCount requiresCodeOwnerReviews allowsForcePushes allowsDeletions"
 _SIGNATURE = "signature { isValid state wasSignedByGitHub signer { login } }"  # never its email
@@ -230,3 +252,154 @@ def _attested_types(client: Any, path: str) -> frozenset[str] | None:
     if unknown > 0:
         types.add("other")
     return frozenset(types)
+
+
+# --- Vulnerabilities and dependency updates ---
+
+
+@dataclass(frozen=True)
+class AdvisoryInfo:
+    ghsa_id: str
+    severity: str | None
+    published_at: datetime
+    fixed_versions: tuple[str, ...]
+    released: tuple[str, ...]  # tags of the releases whose version is one of these
+    database: str  # see database_says, or "not-allowed"
+
+
+@dataclass(frozen=True)
+class AlertsRead:
+    """How many Dependabot alerts were handled, and when. Nothing else of an alert is kept."""
+
+    allowed: bool
+    fixed: int = 0
+    dismissed: int = 0
+    last: datetime | None = None  # when the last one was fixed or dismissed; None also if GitHub left out a date
+    last_fixed: datetime | None = None  # the same for the fixed ones
+    missing_permission: str | None = None
+
+
+@dataclass(frozen=True)
+class UpdateInfo:
+    """A pull request of the release by an update bot."""
+
+    number: int
+    bot: str
+    kinds: tuple[str, ...]  # see update_kinds
+    incomplete: bool  # not all of its files were seen
+
+
+@dataclass(frozen=True)
+class VulnerabilitiesRead:
+    advisories: tuple[AdvisoryInfo, ...] | None  # None: refused
+    alerts: AlertsRead
+    updates: tuple[UpdateInfo, ...]
+
+
+def read_vulnerabilities(client: Any, snapshot: ReleaseSnapshot) -> VulnerabilitiesRead:
+    repo = snapshot.repo
+    bots = {pull.number: updater(pull.author, pull.author_is_bot) for pull in snapshot.pulls}
+    updates = [(number, bot) for number, bot in bots.items() if bot is not None]
+    pool = ThreadPoolExecutor(max_workers=PARALLEL_REQUESTS)
+    try:
+        files = [pool.submit(_updates, client, repo, batch) for batch in _batches(updates, PULLS_PER_QUERY)]
+        published = pool.submit(read_optional, lambda: _published_advisories(client, repo), None)
+        alerts = pool.submit(
+            read_optional, lambda: _handled_alerts(client, repo), "vulnerability-alerts: read"
+        )
+        updated = tuple(each for batch in files for each in batch.result())  # first, because it is required
+        advisories, alerts_read = published.result().answer, alerts.result()
+    finally:
+        pool.shutdown(cancel_futures=True)  # after an error, do not send the requests still waiting
+    return VulnerabilitiesRead(
+        advisories=None if advisories is None else _compared(client, snapshot, advisories),
+        alerts=alerts_read.answer or AlertsRead(False, missing_permission=alerts_read.missing_permission),
+        updates=updated,
+    )
+
+
+def _updates(client: Any, repo: str, pulls: list[tuple[int, str]]) -> list[UpdateInfo]:
+    """One update can change thousands of files, so only the first 100 are read."""
+    fields = "files(first: 100) { pageInfo { hasNextPage } nodes { path } }"
+    answers = _query(client, repo, [_on_pull(number, fields) for number, _ in pulls])
+    found = []
+    for (number, bot), answer in zip(pulls, answers):
+        files = answer["files"]
+        paths = [] if files is None else [_checked(node["path"], str) for node in files["nodes"]]
+        incomplete = files is None or _checked(files["pageInfo"]["hasNextPage"], bool)
+        found.append(UpdateInfo(number, bot, tuple(sorted(update_kinds(paths))), incomplete))
+    return found
+
+
+def _published_advisories(client: Any, repo: str) -> list[dict]:
+    advisories = client.get_all(f"/repos/{repo}/security-advisories", {"state": "published"})
+    if any(advisory["state"] != "published" for advisory in advisories):
+        raise ValueError("GitHub sent advisories that were not asked for")
+    return advisories
+
+
+def _compared(client: Any, snapshot: ReleaseSnapshot, advisories: list[dict]) -> tuple[AdvisoryInfo, ...]:
+    """The advisories beside the published releases and GitHub's reviewed database."""
+    if not advisories:
+        return ()
+    target, tags = snapshot.range.release.tag, snapshot.range.release_tags
+    if tags is None:
+        tags = tuple(release.tag for release in published_releases(client, snapshot.repo))
+    released = tag_versions((target, *tags))  # the scanned release wins where several have one version
+    names = sorted(set().union(*(package_names(advisory) for advisory in advisories)))
+    entries = read_optional(lambda: _database_entries(client, names), None).answer
+
+    def compared(advisory: dict) -> AdvisoryInfo:
+        ghsa_id, severity = _checked(advisory["ghsa_id"], str), advisory["severity"]
+        says = database_says(advisory, None if entries is None else entries.get(ghsa_id))
+        if entries is None and package_names(advisory):
+            says = "not-allowed"
+        fixed = fixed_versions(advisory)
+        return AdvisoryInfo(
+            ghsa_id=ghsa_id,
+            severity=None if severity is None else _checked(severity, str),
+            published_at=parse_github_time(advisory["published_at"]),
+            fixed_versions=fixed,
+            released=tuple(released[version] for version in fixed if version in released),
+            database=says,
+        )
+
+    return tuple(compared(advisory) for advisory in advisories)
+
+
+def _database_entries(client: Any, names: list[str]) -> dict[str, dict]:
+    """The records of GitHub's reviewed database for these packages, by id. Without names nothing is asked."""
+    return {
+        entry["ghsa_id"]: entry
+        for batch in _batches(names, _PACKAGES_PER_READ)
+        for entry in client.get_all("/advisories", {"affects": ",".join(batch)})
+    }
+
+
+def _handled_alerts(client: Any, repo: str) -> AlertsRead:
+    """The handled alerts as numbers and dates. No error holds an alert, nor does its cause or context."""
+    try:
+        return _count_alerts(client, repo)
+    except GitHubRefused:
+        raise  # GitHub sent no alert
+    except GitHubError as exc:
+        # Its cause can hold what GitHub sent, for example a text that is no JSON.
+        failure: Exception = GitHubError(str(exc), status=exc.status)
+    except Exception:  # whatever it is, it can hold a value from an alert
+        failure = ValueError("GitHub sent alerts that were not asked for, or not in the documented form")
+    raise failure  # here and not above, where Python would add the first error as its context
+
+
+def _count_alerts(client: Any, repo: str) -> AlertsRead:
+    alerts = client.get_all(f"/repos/{repo}/dependabot/alerts", {"state": "fixed,dismissed"})
+    counts = handled(alerts)  # before anything else is read from them
+
+    def dates(state: str) -> list[datetime | None]:
+        found = [alert[f"{state}_at"] for alert in alerts if alert["state"] == state]
+        return [None if date is None else parse_github_time(date) for date in found]
+
+    def latest(found: list[datetime | None]) -> datetime | None:
+        return None if None in found else max(found, default=None)
+
+    fixed, dismissed = dates("fixed"), dates("dismissed")
+    return AlertsRead(True, **counts, last=latest(fixed + dismissed), last_fixed=latest(fixed))

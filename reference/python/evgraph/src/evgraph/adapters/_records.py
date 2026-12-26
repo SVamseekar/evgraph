@@ -195,12 +195,13 @@ def tag_versions(tags: Iterable[str]) -> dict[str, str]:
     return known
 
 
-def _names_a_package(advisory: dict) -> bool:
+def package_names(advisory: dict) -> set[str]:
+    """The packages that a security advisory of a repository names."""
     packages = [item["package"] for item in advisory["vulnerabilities"] or ()]
     names = [package["name"] for package in packages if package is not None]
     if not all(name is None or isinstance(name, str) for name in names):
         raise TypeError("expected the name of a package")
-    return any(name and name.strip() for name in names)
+    return {name.strip() for name in names if name and name.strip()}
 
 
 def database_says(advisory: dict, entry: dict | None) -> str:
@@ -214,7 +215,7 @@ def database_says(advisory: dict, entry: dict | None) -> str:
     ours = set(fixed_versions(advisory))
     texts = [item["patched_versions"] or "" for item in advisory["vulnerabilities"] or ()]
     unclear = any(text.strip() and not versions(text) for text in texts)
-    if not _names_a_package(advisory) or (unclear and not ours):
+    if not package_names(advisory) or (unclear and not ours):
         return "nothing"
     if entry is None or entry["withdrawn_at"] is not None:
         return "absent"

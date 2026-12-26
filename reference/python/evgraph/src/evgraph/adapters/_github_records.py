@@ -4,8 +4,8 @@ vulnerabilities and dependency updates, from GitHub.
 GitHub may refuse any of these reads but the signatures, the files of a pull request and the list of
 releases. A refusal is a result here. Every other failure raises GitHubError, as in the other reads.
 
-Open Dependabot alerts are not asked for. Of the handled ones only numbers and dates leave this module, and
-no error that leaves it holds anything from an alert.
+Open Dependabot alerts are not asked for. Of the handled ones only numbers and dates leave this module. An
+error of that read holds nothing that GitHub wrote and no address that it sent; see _alerts_error.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
+from http.client import HTTPException
 from typing import Any
 from urllib.parse import quote
 
@@ -378,21 +379,39 @@ def _database_entries(client: Any, names: list[str]) -> dict[str, dict]:
 
 
 def _handled_alerts(client: Any, repo: str) -> AlertsRead:
-    """The handled alerts as numbers and dates. No error holds an alert, nor does its cause or context."""
+    """The handled alerts as numbers and dates. Every error but a refusal is a new one, without cause or context."""
+    path = f"/repos/{repo}/dependabot/alerts"
     try:
-        return _count_alerts(client, repo)
+        return _count_alerts(client, path)
     except GitHubRefused:
-        raise  # GitHub sent no alert
+        raise  # it holds GitHub's words, but read_optional keeps nothing of it
     except GitHubError as exc:
-        # Its cause can hold what GitHub sent, for example a text that is no JSON.
-        failure: Exception = GitHubError(str(exc), status=exc.status)
+        failure: Exception = _alerts_error(exc, path)
     except Exception:  # whatever it is, it can hold a value from an alert
         failure = ValueError("GitHub sent alerts that were not asked for, or not in the documented form")
     raise failure  # here and not above, where Python would add the first error as its context
 
 
-def _count_alerts(client: Any, repo: str) -> AlertsRead:
-    alerts = client.get_all(f"/repos/{repo}/dependabot/alerts", {"state": "fixed,dismissed"})
+def _alerts_error(exc: GitHubError, path: str) -> GitHubError:
+    """The same failure without GitHub's words, and with the path that evgraph asked for.
+
+    GitHub's message, or the address of a page or redirect, could name an alert. The messages kept as they are
+    hold only fixed words, numbers and what this computer said about the network.
+    """
+    status, cause = exc.status, exc.__cause__
+    if status in (401, 403, 429) or (status is None and isinstance(cause, OSError)):
+        message = str(exc)
+    elif status is not None:
+        message = f"GitHub answered {status} for {path}. Run the command again later."
+    elif isinstance(cause, HTTPException):  # its text can be a line of the answer, or an address
+        message = "could not reach GitHub. Check the network and run the command again."
+    else:
+        message = f"GitHub sent an unexpected answer for {path}. Run the command again later."
+    return GitHubError(message, status=status)
+
+
+def _count_alerts(client: Any, path: str) -> AlertsRead:
+    alerts = client.get_all(path, {"state": "fixed,dismissed"})
     counts = handled(alerts)  # before anything else is read from them
 
     def dates(state: str) -> list[datetime | None]:

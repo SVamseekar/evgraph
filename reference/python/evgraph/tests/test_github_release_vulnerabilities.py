@@ -1,5 +1,7 @@
 import json
 import traceback
+import urllib.error
+from http.client import BadStatusLine, InvalidURL
 
 import pytest
 
@@ -19,7 +21,7 @@ from github_fakes import (
     refused,
     release,
 )
-from test_github_client import Response
+from test_github_client import Response, http_error
 from test_github_client import client as real_client
 
 BASE = "/repos/o/r"
@@ -124,38 +126,88 @@ def test_an_alert_of_the_wrong_form_stops_the_report_and_is_not_named(alert):
     assert not any(word in everything_said(error.value) for word in (*SECRET_WORDS, "0001"))
 
 
-@pytest.mark.parametrize("status", [None, 502])
-def test_a_failure_keeps_its_message_but_not_the_answer_behind_it(status):
-    """A text that is no JSON is held by the error of the JSON reader."""
-
-    class Client(FakeClient):
-        def get_all(self, path, params=None, key=None):
-            if path != ALERTS:
-                return super().get_all(path, params, key)
-            text = json.dumps([SECRET])[:-1]
-            try:
-                json.loads(text)
-            except ValueError as exc:
-                raise GitHubError("GitHub sent a broken answer", status=status) from exc
-
-    with pytest.raises(AdapterError, match="GitHub sent a broken answer") as error:
-        scanned(client=Client)
-    assert not any(word in everything_said(error.value) for word in SECRET_WORDS)
-
-
-def test_an_open_alert_on_the_second_page_stops_the_report_and_is_not_named():
-    following = f"https://api.github.com{ALERTS}?state=fixed%2Cdismissed&after=x"
-    github, opener = real_client(Response([FIXED], {"Link": f'<{following}>; rel="next"'}), Response([SECRET]))
+def alerts_through_the_real_client(*answers):
+    """A scan in which GitHubClient reads the alerts, and gets these answers for them."""
+    github, opener = real_client(*answers)
 
     class Client(FakeClient):
         def get_all(self, path, params=None, key=None):
             return (github if path == ALERTS else super()).get_all(path, params, key)
 
+    return lambda: scanned(client=Client)[0], opener
+
+
+def next_page(path):
+    return {"Link": f'<https://api.github.com{path}>; rel="next"'}
+
+
+SAID = {"message": "alert 4711 leaky-package open hole"}
+ONE_ALERT = f"{ALERTS}/4711"
+BROKEN = json.dumps([SECRET]).encode()[:-1]
+ODD = f"GitHub sent an unexpected answer for {ALERTS}. Run the command again later."
+OUTSIDE = {"Location": "https://example.org/leaky/4711"}
+
+
+def test_an_open_alert_on_the_second_page_stops_the_report_and_is_not_named():
+    following = f"{ALERTS}?state=fixed%2Cdismissed&after=x"
+    scan, opener = alerts_through_the_real_client(Response([FIXED], next_page(following)), Response([SECRET]))
     with pytest.raises(AdapterError, match="unexpected answer") as error:
-        scanned(client=Client)
+        scan()
     assert [request.full_url for request in opener.requests] == [
-        f"https://api.github.com{ALERTS}?per_page=100&state=fixed%2Cdismissed", following]
+        f"https://api.github.com{ALERTS}?per_page=100&state=fixed%2Cdismissed", f"https://api.github.com{following}"]
     assert not any(word in everything_said(error.value) for word in SECRET_WORDS)
+
+
+@pytest.mark.parametrize("answers, message", [
+    ([http_error(500, SAID)], f"GitHub answered 500 for {ALERTS}. Run the command again later."),
+    ([http_error(422, SAID)], f"GitHub answered 422 for {ALERTS}. Run the command again later."),
+    ([http_error(302, None, {"Location": ONE_ALERT}), http_error(502, SAID)],
+     f"GitHub answered 502 for {ALERTS}. Run the command again later."),
+    ([http_error(302, None, {"Location": ONE_ALERT}), Response(BROKEN)], ODD),
+    ([http_error(302, None, {"Location": ONE_ALERT}), Response(SECRET)], ODD),
+    ([Response([FIXED], next_page(ONE_ALERT)), Response(BROKEN)], ODD),
+    ([Response([FIXED], next_page(ONE_ALERT)), Response(SECRET)], ODD),
+    ([Response([FIXED], next_page(ONE_ALERT)), http_error(500, SAID)],
+     f"GitHub answered 500 for {ALERTS}. Run the command again later."),
+    ([Response(BROKEN)], ODD),
+    ([http_error(302, None, OUTSIDE)], ODD),
+    ([http_error(302, None, {"Location": ONE_ALERT})] * 6, ODD),
+    # The text of these errors can be a line of the answer or an address.
+    ([BadStatusLine("alert 4711 leaky")], "could not reach GitHub. Check the network and run the command again."),
+    ([InvalidURL("/dependabot/alerts/4711 leaky")],
+     "could not reach GitHub. Check the network and run the command again."),
+    # These keep their words, which GitHub did not write.
+    ([urllib.error.URLError("no route")],
+     "could not reach GitHub (no route). Check the network and run the command again."),
+    ([TimeoutError("timed out")], "could not reach GitHub (timed out). Check the network and run the command again."),
+    ([http_error(403, SAID, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": "0"})],
+     "GitHub's rate limit is used up. It resets at 1970-01-01 00:00:00 UTC. Run the command again then."),
+    ([http_error(429, SAID, {"retry-after": "60"})], "GitHub asked to slow down. Run the command again in 60 seconds."),
+    ([http_error(429, SAID, {"retry-after": "4711 leaky"})],
+     "GitHub asked to slow down. Run the command again in a few minutes."),
+    ([http_error(401, SAID)],
+     "GitHub refused the token. It may be expired or mistyped. Set a valid GH_TOKEN, or run `gh auth login`."),
+])
+def test_an_error_of_the_alerts_holds_no_word_and_no_address_that_github_sent(answers, message):
+    scan, opener = alerts_through_the_real_client(*answers)
+    with pytest.raises(AdapterError) as error:
+        scan()
+    assert str(error.value).endswith(message)
+    assert not opener.answers
+    assert not any(word in everything_said(error.value) for word in SECRET_WORDS)
+
+
+@pytest.mark.parametrize("answers", [
+    [http_error(403, SAID)],
+    [http_error(404, SAID)],
+    [http_error(302, None, {"Location": ONE_ALERT}), http_error(403, SAID)],
+    [Response([FIXED], next_page(ONE_ALERT)), http_error(403, SAID)],
+    [Response([FIXED], next_page(ONE_ALERT)), http_error(404, SAID)],
+])
+def test_nothing_that_github_said_with_a_refusal_is_kept(answers):
+    graph = alerts_through_the_real_client(*answers)[0]()
+    assert place(graph, "alerts") == {"place": "alerts", "result": "not-allowed", "as_of": "scan"}
+    assert not any(word in json.dumps(graph_to_dict(graph)) for word in ("4711", "leaky", "open hole"))
 
 
 def test_handled_alerts_are_only_counted():
@@ -456,7 +508,7 @@ def test_a_pull_request_from_before_the_release_is_no_update_of_it():
 # --- Failures ---
 
 
-@pytest.mark.parametrize("route", [ALERTS, ADVISORIES, DATABASE])
+@pytest.mark.parametrize("route", [ADVISORIES, DATABASE])  # for the alerts, see above
 @pytest.mark.parametrize("failure", [
     GitHubError("could not reach GitHub"),
     GitHubError("the rate limit is used up", status=403),

@@ -172,6 +172,12 @@ def test_secondary_rate_limit_names_the_wait():
             github.get("/x")
 
 
+def test_a_wait_that_is_no_number_is_not_repeated():
+    github, _ = client(http_error(429, {}, {"retry-after": "Wed, 21 Oct 2026 07:28:00 GMT"}))
+    with pytest.raises(GitHubError, match="slow down.*in a few minutes"):
+        github.get("/x")
+
+
 def test_403_names_missing_permission():
     github, _ = client(
         http_error(403, {"message": "Resource not accessible"}, {"x-accepted-github-permissions": "checks=read"})

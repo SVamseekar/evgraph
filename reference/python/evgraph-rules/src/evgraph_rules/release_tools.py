@@ -517,7 +517,7 @@ def _requirement(
 
 
 def _what_the_jobs_did(checks: list[tuple[str, list[EvidenceNode]]], only_names: bool) -> str:
-    """Which tools the jobs of these names ran, or only name if not each of these steps finished."""
+    """Which tools jobs of these names ran, or are only set up to run if not each of these steps finished."""
     groups: dict[tuple[bool, tuple[str, ...]], list[str]] = {}
     jobs: dict[tuple[bool, tuple[str, ...]], set[int]] = {}
     for name, nodes in checks:
@@ -532,10 +532,12 @@ def _what_the_jobs_did(checks: list[tuple[str, list[EvidenceNode]]], only_names:
             which = f"named {listed(names)}"
         else:
             which = "of that name" if len(names) == 1 else "of these names"
-        verb = "ran" if ran else "names" if is_one else "name"
-        parts.append(f"the {'job' if is_one else 'jobs'} {which} {verb} {listed(list(tools))}")
+        verb = "ran" if ran else f"{'is' if is_one else 'are'} set up to run"
+        # Not "the job": another one of that name can have another tool, or a result that identifies nothing.
+        parts.append(f"{'a job' if is_one else 'jobs'} {which} {verb} {listed(list(tools))}")
     if more := sum(len(names) for names in list(groups.values())[MAX_LISTED:]):
-        parts.append(f"the jobs of {_count(more, 'more check')} name known tools")
+        have = "has a job that names a known tool" if more == 1 else "have jobs that name known tools"
+        parts.append(f"{_count(more, 'more check')} {have}")
     return parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])}, and {parts[-1]}"
 
 

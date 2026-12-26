@@ -426,7 +426,7 @@ NOT_ALL = "Branch main: GitHub did not show evgraph all rules, so it could not t
 WHICH_TOOL = "evgraph could not tell which tool it runs"
 TODAY = "Today, a rule on the branch main requires"
 TODAY_BRANCH = "Today, the branch main requires"
-THERE = "; on the released commit, the job of that name"
+THERE = "; on the released commit, a job of that name"
 TODAY_CODEQL = f"{TODAY} results of CodeQL. "
 UNREADABLE = f"{RULE} checks, workflows or results of code scanning, but evgraph could not tell which"
 MORE = ". Something else is required today too, and evgraph could not tell whether it is a security check"
@@ -471,34 +471,44 @@ REQUIRED = [
     (SECURITY, required("lint", "Analyze", runs=[job("Analyze")]), MET, None,
      f"{TODAY} the check Analyze{THERE} ran CodeQL"),
     (SECURITY, required("a (go)", "a (js)", runs=[job("a (go)"), job("a (js)", number=2)]), MET, None,
-     f"{TODAY_BRANCH} the checks a (go) and a (js); on the released commit, the jobs of these names ran CodeQL"),
+     f"{TODAY_BRANCH} the checks a (go) and a (js); on the released commit, jobs of these names ran CodeQL"),
     (SECURITY, required("scan", runs=[job("scan"), job("scan", "gosec")]), MET, None,
      f"{TODAY} the check scan{THERE} ran CodeQL and gosec"),
     (SECURITY, required("scan", runs=[job("scan"), job("scan", "gosec", number=2)]), MET, None,
-     f"{TODAY} the check scan; on the released commit, the jobs of that name ran CodeQL and gosec"),
+     f"{TODAY} the check scan; on the released commit, jobs of that name ran CodeQL and gosec"),
     (SECURITY, required("a", "b", runs=jobs_of({"a": "CodeQL", "b": "gosec"})), MET, None,
-     f"{TODAY_BRANCH} the checks a and b; on the released commit, the job named a ran CodeQL, "
-     "and the job named b ran gosec"),
+     f"{TODAY_BRANCH} the checks a and b; on the released commit, a job named a ran CodeQL, "
+     "and a job named b ran gosec"),
     (SECURITY, required("a", "b", "c", runs=jobs_of({"a": "CodeQL", "b": "gosec", "c": "gosec"})), MET, None,
-     f"{TODAY_BRANCH} the checks a, b and c; on the released commit, the job named a ran CodeQL, "
-     "and the jobs named b and c ran gosec"),
+     f"{TODAY_BRANCH} the checks a, b and c; on the released commit, a job named a ran CodeQL, "
+     "and jobs named b and c ran gosec"),
     (SECURITY, required(*"abcdef", runs=jobs_of(
         {"a": "CodeQL", "b": "Semgrep", "c": "gosec", "d": "Bandit", "e": "Bandit", "f": "Bandit"})), MET, None,
-     f"{TODAY_BRANCH} the checks a, b, c and 3 more; on the released commit, the job named a ran CodeQL, the job "
-     "named b ran Semgrep, the job named c ran gosec, and the jobs of 3 more checks name known tools"),
+     f"{TODAY_BRANCH} the checks a, b, c and 3 more; on the released commit, a job named a ran CodeQL, a job "
+     "named b ran Semgrep, a job named c ran gosec, and 3 more checks have jobs that name known tools"),
     (SECURITY, required(*"abcd", runs=jobs_of({"a": "CodeQL", "b": "Semgrep", "c": "gosec", "d": "Bandit"})), MET, None,
-     f"{TODAY_BRANCH} the checks a, b, c and 1 more; on the released commit, the job named a ran CodeQL, the job "
-     "named b ran Semgrep, the job named c ran gosec, and the jobs of 1 more check name known tools"),
+     f"{TODAY_BRANCH} the checks a, b, c and 1 more; on the released commit, a job named a ran CodeQL, a job "
+     "named b ran Semgrep, a job named c ran gosec, and 1 more check has a job that names a known tool"),
     # no finished run shows that it ran the tool, only that the job names it
     *((SECURITY, required("scan", runs=[job("scan", "gosec", result)]), MET, None,
-       f"{TODAY} the check scan{THERE} names gosec") for result in ("failed", "running", "not-run")),
+       f"{TODAY} the check scan{THERE} is set up to run gosec") for result in ("failed", "running", "not-run")),
     (SECURITY, required("scan", runs=[job("scan", "gosec", "failed"), job("scan", number=2)]), MET, None,
-     f"{TODAY} the check scan; on the released commit, the jobs of that name name gosec and CodeQL"),
+     f"{TODAY} the check scan; on the released commit, jobs of that name are set up to run gosec and CodeQL"),
     (SECURITY, required("a", "b", runs=[job("a", "gosec", "failed"), job("b", "gosec", number=2)]), MET, None,
-     f"{TODAY_BRANCH} the checks a and b; on the released commit, the job named a names gosec, "
-     "and the job named b ran gosec"),
+     f"{TODAY_BRANCH} the checks a and b; on the released commit, a job named a is set up to run gosec, "
+     "and a job named b ran gosec"),
     (SECURITY, required("scan", runs=[job("scan", "gosec", "failed"), job("scan", "gosec", number=2)]), MET, None,
-     f"{TODAY} the check scan; on the released commit, the jobs of that name name gosec"),
+     f"{TODAY} the check scan; on the released commit, jobs of that name are set up to run gosec"),
+    # another job of the same name, with a tool of another kind or without an identified one
+    *((rule, required("scan", runs=[job("scan"), job("scan", "govulncheck", number=2)]), outcome, reason, statement)
+      for rule, outcome, reason, statement in (
+          (SECURITY, MET, None,
+           f"{TODAY} the check scan; on the released commit, jobs of that name ran CodeQL and govulncheck"),
+          (ANALYSIS, MET, None, f"{TODAY} the check scan{THERE} ran CodeQL"),
+          (TEST, NOT_MET, NOT_THERE, f"{TODAY} the check scan; on the released commit, jobs of that name ran CodeQL "
+           "and govulncheck, but no known fuzzing or dynamic testing tool"))),
+    *((SECURITY, required("scan", runs=[job("scan"), job("scan", "gosec", result, number=2)]), MET, None,
+       f"{TODAY} the check scan{THERE} ran CodeQL") for result in ("other-code", "steps-deleted")),
     # results of code scanning
     (SECURITY, required(scanning=["CodeQL"]), MET, None, f"{RULE} results of CodeQL"),
     (SECURITY, required("lint", scanning=["CodeQL", "Trivy"], result="not-allowed"), MET, None,
@@ -508,7 +518,7 @@ REQUIRED = [
      f"{TODAY_BRANCH} the check a and results of CodeQL{THERE} ran gosec"),
     (SECURITY, required("a", "b", runs=jobs_of({"a": "gosec", "b": "gosec"}), scanning=["CodeQL"]), MET, None,
      f"{TODAY_BRANCH} the checks a and b, and results of CodeQL; on the released commit, "
-     "the jobs of these names ran gosec"),
+     "jobs of these names ran gosec"),
     # GitHub or the adapter names something twice
     (SECURITY, required("a", "a", runs=[job("a")]), MET, None, f"{TODAY} the check a{THERE} ran CodeQL"),
     (SECURITY, required("a", "a"), UNKNOWN, None, f"{RULE} a check named a; {WHICH_TOOL}"),
@@ -547,8 +557,8 @@ REQUIRED = [
     (ANALYSIS, required("scan", runs=[job("scan", "govulncheck")]), NOT_MET, NOT_THERE,
      f"{TODAY} the check scan{THERE} ran govulncheck, but no known code analysis tool"),
     (ANALYSIS, required("a", "b", runs=[job("a", "govulncheck"), job("b", "OSV-Scanner", "failed", number=2)]),
-     NOT_MET, NOT_THERE, f"{TODAY_BRANCH} the checks a and b; on the released commit, the job named a ran govulncheck, "
-     "and the job named b names OSV-Scanner, but no known code analysis tool"),
+     NOT_MET, NOT_THERE, f"{TODAY_BRANCH} the checks a and b; on the released commit, a job named a ran govulncheck, "
+     "and a job named b is set up to run OSV-Scanner, but no known code analysis tool"),
     (TEST, required("a", runs=[job("a", "gosec")], scanning=["CodeQL"]), NOT_MET, NOT_THERE,
      f"{TODAY_BRANCH} the check a and results of CodeQL{THERE} ran gosec, "
      "but no known fuzzing or dynamic testing tool"),
@@ -568,26 +578,28 @@ REQUIRED = [
     (ANALYSIS, required(), NOT_MET, NOT_THERE, NOTHING),
     # a required check on the released commit
     (REQUIRED_RAN, required("Analyze", runs=[job("Analyze")]), MET, None,
-     f"{TODAY} the check Analyze{THERE} names CodeQL. CodeQL ran and finished on the released commit"),
+     f"{TODAY} the check Analyze{THERE} is set up to run CodeQL. CodeQL ran and finished on the released commit"),
     (REQUIRED_RAN, required("scan", runs=[job("scan"), job("scan", "gosec")]), MET, None,
-     f"{TODAY} the check scan{THERE} names CodeQL and gosec. CodeQL and gosec ran and finished on the released commit"),
+     f"{TODAY} the check scan{THERE} is set up to run CodeQL and gosec. "
+     "CodeQL and gosec ran and finished on the released commit"),
     (REQUIRED_RAN, required("a", "b", runs=[job("a", at=AFTER), job("b", "gosec", "failed", number=2)]), MET, None,
-     f"{TODAY_BRANCH} the checks a and b; on the released commit, the job named a names CodeQL, and the job named b "
-     "names gosec. CodeQL ran and finished on the released commit, after the release was published; "
+     f"{TODAY_BRANCH} the checks a and b; on the released commit, a job named a is set up to run CodeQL, "
+     "and a job named b is set up to run gosec. "
+     "CodeQL ran and finished on the released commit, after the release was published; "
      "a step that names gosec failed in a workflow for this commit"),
     (REQUIRED_RAN, required(runs=[job("any")], scanning=["CodeQL"]), MET, None,
      TODAY_CODEQL + "CodeQL ran and finished on the released commit"),
     (REQUIRED_RAN, required("Analyze", runs=[job("Analyze")], result="not-allowed"), MET, None,
-     f"{TODAY} the check Analyze{THERE} names CodeQL. CodeQL ran and finished on the released commit"),
+     f"{TODAY} the check Analyze{THERE} is set up to run CodeQL. CodeQL ran and finished on the released commit"),
     # another run of the same tool, and another tool, do not count
     (REQUIRED_RAN, required("a", runs=[job("a", result="failed"), job("b", number=2)]), UNKNOWN, None,
-     f"{TODAY} the check a{THERE} names CodeQL. "
+     f"{TODAY} the check a{THERE} is set up to run CodeQL. "
      f"A step that names CodeQL failed in a workflow for the released commit{CANNOT_TELL}"),
     (REQUIRED_RAN, required("a", runs=[job("a", "gosec", "not-run"), job("b", number=2)]), UNKNOWN, None,
-     f"{TODAY} the check a{THERE} names gosec. "
+     f"{TODAY} the check a{THERE} is set up to run gosec. "
      "The step or job of gosec was skipped or cancelled in a workflow for the released commit"),
     (REQUIRED_RAN, required("a", runs=[job("a", "gosec", "running")]), UNKNOWN, None,
-     f"{TODAY} the check a{THERE} names gosec. "
+     f"{TODAY} the check a{THERE} is set up to run gosec. "
      "The step or job of gosec had not finished in a workflow for the released commit"),
     # results of CodeQL, without a run of it
     (REQUIRED_RAN, required(runs=[job("a", "gosec")], scanning=["CodeQL"]), NOT_MET, NOT_THERE,

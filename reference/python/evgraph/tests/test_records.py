@@ -331,6 +331,11 @@ def entry(severity="high", fixed="1.2.3", withdrawn=None):
         (advisory(package={"name": " "}), None, "nothing"),
         ({"severity": "high", "vulnerabilities": None}, None, "nothing"),
         (advisory(package={"name": "one, two"}), None, "nothing"),
+        # It can hold a record all the same, found by a package of another advisory.
+        (advisory(package={"name": ""}), entry(), "agrees"),
+        (advisory("low", package=None), entry(), "differs"),
+        (advisory(package=None), entry(withdrawn="2026-01-01T00:00:00Z"), "absent"),
+        (advisory(None, package=None), entry(), "nothing"),
     ],
 )
 def test_what_the_database_says(ours, theirs, expected):

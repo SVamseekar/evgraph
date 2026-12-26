@@ -212,14 +212,16 @@ def database_says(advisory: dict, entry: dict | None) -> str:
     """How GitHub's reviewed database compares with a security advisory of a repository.
 
     `entry` is the record of the database, or None if it holds none. The answer is `agrees` (the same severity,
-    and a fixed version in common or none named by either), `differs`, `absent`, or `nothing`: the advisory names
-    no package that can be asked about, or gives no severity or no version to compare. A text such as "5.x"
+    and a fixed version in common or none named by either), `differs`, `absent`, or `nothing`: the advisory gives
+    no severity or no version to compare, or there is no record and it names no package that can be asked about.
+    A record can be there without such a package, found by a package of another advisory. A text such as "5.x"
     names a fix, but none that can be compared.
     """
     ours = set(fixed_versions(advisory))
     texts = [item["patched_versions"] or "" for item in advisory["vulnerabilities"] or ()]
     unclear = any(text.strip() and not versions(text) for text in texts)
-    if not package_names(advisory) or (unclear and not ours):
+    named = package_names(advisory)
+    if (entry is None and not named) or (unclear and not ours):
         return "nothing"
     if entry is None or entry["withdrawn_at"] is not None:
         return "absent"

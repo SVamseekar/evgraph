@@ -248,6 +248,14 @@ def test_what_the_database_holds_for_each_advisory():
     assert client.params[DATABASE] == {"affects": "gadget,widget"}
 
 
+def test_a_record_found_by_the_package_of_another_advisory_is_compared():
+    graph, client = scanned(
+        advisories=[advisory("GHSA-1"), advisory("GHSA-2", package="")], database=[entry("GHSA-1"), entry("GHSA-2")]
+    )
+    assert client.params[DATABASE] == {"affects": "widget"}
+    assert [graph.node(f"advisory_GHSA-{i}").attributes["database"] for i in (1, 2)] == ["agrees", "agrees"]
+
+
 def test_the_database_is_asked_for_50_packages_at_a_time():
     asked = []
 

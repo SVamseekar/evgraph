@@ -131,7 +131,7 @@ def test_a_difference_without_an_agreement_cites_all_advisories():
     assert found.cited_node_ids == ("release_v1.1.0", "advisory_GHSA-1", "advisory_GHSA-2")
 
 
-FOUND = "Evgraph found a release on GitHub with the number of a fixed version for {}"
+FOUND = "For {}, evgraph found a release on GitHub with the number of a fixed version"
 NONE = "Evgraph found no release on GitHub with the number of a fixed version for {}"
 READS = "Evgraph compares only numbers of two or more parts, such as 1.2"
 

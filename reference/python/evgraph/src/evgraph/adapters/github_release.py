@@ -69,8 +69,8 @@ the tags of the published releases that have the number of one of these, and "da
 with the record of the same id in GitHub's reviewed database: "agrees" on severity and, where one is
 named, on a fixed version, "differs", "absent" if no current record was found under the packages that the
 advisory names (a withdrawn one does not count, and the database is asked by package), "nothing" if there
-is no severity or version to compare or no package that can be asked about, or "not-allowed" if GitHub
-did not show the database. All of this is as of the scan.
+is no severity or version to compare, or neither a record nor a package that can be asked about, or
+"not-allowed" if GitHub did not show the database. All of this is as of the scan.
 
 The target release then also says whether it is immutable, or null if GitHub did not.
 

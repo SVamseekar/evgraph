@@ -24,7 +24,7 @@ from evgraph_rules._release_graph import (
     speaks_against,
 )
 
-_FIXED_NUMBER = "release on GitHub with the number of a fixed version for"
+_FIXED_NUMBER = "release on GitHub with the number of a fixed version"
 # A fixed version "5" with the tag v5 is not recognized.
 _NUMBERS_COMPARED = "Evgraph compares only numbers of two or more parts, such as 1.2"
 # The same for no open alert as for many, so that it tells nobody whether there is one.
@@ -182,8 +182,8 @@ class FixedVersionReleasedRule(_AdvisoryRule):
             # An advisory without a number that evgraph could read may name one all the same.
             all_read = all(advisory.attributes["fixed_versions"] for advisory in advisories)
             answer = not_there if all_read else left_open
-            return [(answer(f"Evgraph found no {_FIXED_NUMBER} {_any_of(total)}. {_NUMBERS_COMPARED}"), advisories)]
-        statement = f"Evgraph found a {_FIXED_NUMBER} {len(released)} of {_published(total)}"
+            return [(answer(f"Evgraph found no {_FIXED_NUMBER} for {_any_of(total)}. {_NUMBERS_COMPARED}"), advisories)]
+        statement = f"For {len(released)} of {_published(total)}, evgraph found a {_FIXED_NUMBER}"
         by_target = [advisory for advisory in released if tag in advisory.attributes["released"]]
         if by_target:
             statement += f". {tag} has that number for {_ids(by_target)}"

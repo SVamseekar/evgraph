@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import re
 import shlex
-from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
 LIST_VERSION = "2026-12-26"
@@ -24,6 +23,19 @@ EXPRESSION = re.compile(r"\$\{\{(?:(?!\$\{\{|\}\}).)*\}\}", re.DOTALL)
 _WORDS = re.compile(
     r"codeql|semgrep|bandit|gosec|snyk|govulncheck|osv-scanner|audit|trivy|grype|anchore|fuzz|zaproxy", re.IGNORECASE
 )
+
+# In an expression, a quoted text that can end the command, or that can keep a tool from scanning:
+# ${{ matrix.soft && '|| true' || '' }}. What an expression takes from elsewhere, as ${{ inputs.arguments }}
+# does, is not known. It is taken for an ordinary argument.
+_QUOTED = re.compile(r"'[^']*'")
+_CHANGES_A_COMMAND = re.compile(
+    r"[|;&<>()`\n\r]|\b(?:exit|fix|signatures|cyclonedx|spdx)\b"
+    r"|(?<![\w-])--?(?:h|help|v|version|d|dry-run|c|n|list|mode|test|validate|scanners|show-supported-languages"
+    r"|download-(?:java-)?db-only|generate-default-config)\b",
+    re.IGNORECASE,
+)
+_PLAIN = "EXPRESSION"
+_UNKNOWN = "UNKNOWN-EXPRESSION"
 
 # A longer line of a script is not read: the time to split it grows with the square of the length of a word.
 _LINE_LENGTH = 20_000
@@ -61,6 +73,16 @@ def is_on(value: object) -> bool:
 def may_name_tool(text: str) -> bool:
     """False if the text of a file names no tool of the list."""
     return _WORDS.search(text) is not None
+
+
+def without_expressions(text: str) -> str:
+    """The text with one word in place of each expression: _UNKNOWN for one that can change a command."""
+
+    def word(expression: re.Match) -> str:
+        texts = _QUOTED.findall(expression[0])
+        return _UNKNOWN if any(_CHANGES_A_COMMAND.search(text) for text in texts) else _PLAIN
+
+    return EXPRESSION.sub(word, text)
 
 
 # --- commands ---
@@ -132,7 +154,7 @@ def _command(words: list[str]) -> Use | None:
         return None
     match words[at].rsplit("/", 1)[-1]:
         case "semgrep":  # https://github.com/semgrep/semgrep
-            if first in ("ci", "scan") and not _has(options, "--validate", "--test"):
+            if first in ("ci", "scan") and not _has(options, "--validate", "--test", "--show-supported-languages"):
                 # By default, "semgrep ci" ends without a failure after an error of its own.
                 return Use("Semgrep", CODE, first == "scan" or "--no-suppress-errors" in options)
         case "bandit":  # https://github.com/PyCQA/bandit/blob/main/doc/source/start.rst
@@ -155,9 +177,9 @@ def _command(words: list[str]) -> Use | None:
                 if _govulncheck_scans(options):
                     return Use("govulncheck", DEPENDENCIES, True)
             # https://github.com/golang/go/blob/master/src/cmd/go/internal/test/test.go
-            # With -c or -list it runs no test.
+            # With -c, -list or -n it runs no test.
             fuzzes = any(_values(options, "-fuzz", "--fuzz"))
-            if first == "test" and fuzzes and not _has(options, "-c", "--c", "-list", "--list"):
+            if first == "test" and fuzzes and not _has(options, "-c", "--c", "-list", "--list", "-n", "--n"):
                 return Use("Go fuzzing", TESTING, True)
         case "osv-scanner":  # https://github.com/google/osv-scanner
             if first == "scan":
@@ -194,12 +216,54 @@ def _govulncheck_scans(options: list[str]) -> bool:
 # After one of these, a line need not run, or a failure need not stop the script.
 _CONTROL = frozenset(
     {
-        ".", "case", "do", "elif", "else", "eval", "exec", "exit", "for", "function", "if", "return", "select",
-        "source", "then", "trap", "until", "while",
+        ".", "alias", "case", "do", "elif", "else", "eval", "exec", "exit", "for", "function", "goto", "if", "kill",
+        "return", "select", "shopt", "source", "then", "trap", "until", "while",
     }
 )  # fmt: skip
+_BEFORE_CONTROL = frozenset({"command", "builtin", "!"})
 _SIGNS = frozenset("();<>|&")
 _REDIRECTION = re.compile(r">&|<&|&>|>\|")
+# A line up to its comment. Only a "#" at the start of a word starts one. It stops early at an open quote.
+_CODE = re.compile(
+    r"""(?:[^\\'"#]+|\\.|'[^']*'|"(?:[^"\\]|\\.)*"|(?<=[^\s;&|()<>])#|\\$)*"""
+)
+
+
+def _without_comment(line: str, inside_word: bool) -> str:
+    """`inside_word`: the line before ends in a word that goes on here."""
+    start = "x" if inside_word else ""
+    end = _CODE.match(start + line).end() - len(start)
+    return line[:end] if line[end : end + 1] == "#" else line
+
+
+def script_lines(text: str) -> list[str]:
+    """The lines of a script without comments. One that goes on in the next line is joined with it."""
+    lines = []
+    parts: list[str] = []
+    ends_in_word = False  # a backslash at the end of the line before, without a space
+    ends_in_sign = False  # && or | at the end of the line before
+    for line in text.split("\n"):
+        code = _without_comment(line.rstrip("\r"), ends_in_word)
+        ends_in_word = False
+        if "<#" in line:  # the start of a comment of PowerShell, which can hold many lines
+            parts.append(f"{_UNKNOWN} ")
+        if (len(code) - len(code.rstrip("\\"))) % 2 == 1:
+            code = code[:-1]
+            parts.append(code)
+            ends_in_word = bool(code) and not code[-1].isspace()
+            ends_in_sign = False
+            continue
+        if ends_in_sign and not code.strip():
+            continue  # an empty line or a comment in between
+        parts.append(code)
+        ends_in_sign = code.rstrip().endswith(("&&", "|"))
+        if ends_in_sign:
+            parts.append(" ")
+            continue
+        lines.append("".join(parts).strip())
+        parts = []
+    lines.append("".join(parts).strip())
+    return [line for line in lines if line]
 
 
 @dataclass
@@ -211,16 +275,25 @@ class _Line:
     hides: bool  # this line and the lines after it may not run, or may fail without stopping the script
 
 
+def _is_control(part: list[str]) -> bool:
+    for i, word in enumerate(part):
+        word = word.lstrip("@").lower()  # Windows ignores the case, and "@" only hides the command from the log
+        if word in _BEFORE_CONTROL or _ASSIGNMENT.match(word):
+            continue
+        return word in _CONTROL or (word == "set" and any(option.startswith("+") for option in part[i:]))
+    return False
+
+
 def _split(line: str) -> _Line | None:
     """None if the line cannot be split, for example in the middle of a text over several lines."""
     if len(line) > _LINE_LENGTH:
         return None
-    # Only a "#" at the start of a word starts a comment.
-    lexer = shlex.shlex(re.sub(r"(?<=[^\s;&|()<>])#", "_", line), posix=True, punctuation_chars=True)
+    lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+    lexer.commenters = ""
     lexer.whitespace_split = True
     parts: list[list[str]] = [[]]
     signs = set()
-    hides = line.count("`") % 2 == 1
+    hides = _UNKNOWN in line
     opened = 0
     try:
         for word in lexer:
@@ -228,9 +301,14 @@ def _split(line: str) -> _Line | None:
                 parts[-1].append(word)
                 hides = hides or word == "{"
                 continue
-            hides = hides or "<<" in word
-            opened += word.count("(") - word.count(")")
-            between = re.findall(r"[;&|]+", _REDIRECTION.sub("", word))
+            # A name before "(" starts a function, but not $( and not a list, as in names=(a b).
+            function = word[0] == "(" and parts[-1] and not parts[-1][-1].endswith(("$", "="))
+            hides = hides or "<<" in word or bool(function)
+            word = _REDIRECTION.sub("", word)
+            for sign in word:
+                opened += (sign == "(") - (sign == ")")
+                hides = hides or opened < 0 or (opened > 0 and sign in ";&|")
+            between = re.findall(r"[;&|]+", word)
             if between:
                 signs.update(between)
                 parts.append([])
@@ -239,21 +317,13 @@ def _split(line: str) -> _Line | None:
     except ValueError:  # an open quote
         return None
     goes_on = not parts[-1] and not signs <= {";", "&"}
-    control = any(
-        part[0] in _CONTROL or (part[0] == "set" and any(word.startswith("+") for word in part))
-        for part in parts
-        if part
-    )
-    return _Line(parts, signs, hides or opened != 0 or goes_on or control)
+    in_backticks = "`" in line and (bool(signs) or line.count("`") % 2 == 1)
+    return _Line(parts, signs, hides or opened != 0 or goes_on or in_backticks or any(map(_is_control, parts)))
 
 
 def tools_in_script(text: str, strict: bool) -> list[Use]:
     """The tools that the commands of a script clearly start. `strict`: the shell stops at the first failure."""
-    text = EXPRESSION.sub("EXPRESSION", text)
-    text = re.sub(r"\\\r?\n", " ", text)
-    text = re.sub(r"(&&|\|)[ \t]*\r?\n", r"\1 ", text)  # the command goes on in the next line
-    lines = [line.strip() for line in text.split("\n")]
-    lines = [line for line in lines if line and not line.startswith("#")]
+    lines = script_lines(without_expressions(text))
     found = []
     hidden = False
     for number, line in enumerate(lines, 1):
@@ -308,16 +378,23 @@ def osv_scans(arguments: str) -> bool:
     return words[:1] not in (["fix"], ["update"], ["mcp"], ["help"]) and _INFORMATION.isdisjoint(words)
 
 
+def _command_of_action(tool: str, *arguments: object) -> Use | None:
+    """The tool that an action starts with these inputs as its arguments."""
+    text = without_expressions(" ".join(map(text_of, arguments)))
+    use = _command([tool, *text.split()])
+    return use and replace(use, clear=use.clear and _UNKNOWN not in text)
+
+
 def _action(name: str, inputs: dict[str, object]) -> Use | None:
     if name in _ACTIONS:
         return _ACTIONS[name]
     if name == _CODEQL:  # https://github.com/github/codeql-action
         return Use("CodeQL", CODE, not is_on(inputs.get("skip-queries")))
     if name == "securego/gosec":  # https://github.com/securego/gosec; without arguments it prints its help
-        return _command(["gosec", *text_of(inputs.get("args")).split()])
+        return _command_of_action("gosec", inputs.get("args"))
     if name == _PIP_AUDIT:  # https://github.com/pypa/gh-action-pip-audit
-        use = _command(["pip-audit", *text_of(inputs.get("internal-be-careful-extra-flags")).split()])
-        return use and replace(use, clear=not is_on(inputs.get("internal-be-careful-allow-failure")))
+        use = _command_of_action("pip-audit", inputs.get("internal-be-careful-extra-flags"))
+        return use and replace(use, clear=use.clear and not is_on(inputs.get("internal-be-careful-allow-failure")))
     if name == _OSV_SCANNER:  # https://github.com/google/osv-scanner-action
         scans = osv_scans(text_of(inputs.get("scan-args")))
         return Use("OSV-Scanner", DEPENDENCIES, True) if scans else None
@@ -331,8 +408,7 @@ def _action(name: str, inputs: dict[str, object]) -> Use | None:
         return _trivy_action(*(text_of(inputs.get(key)).strip() for key in ("scan-type", "scanners", "format")))
     if name.startswith("snyk/actions/") and name not in ("snyk/actions/setup", "snyk/actions/iac"):
         # https://github.com/snyk/actions
-        command = text_of(inputs.get("command")) or "test"
-        return _command(["snyk", *command.split(), *text_of(inputs.get("args")).split()])
+        return _command_of_action("snyk", inputs.get("command") or "test", inputs.get("args"))
     return None
 
 

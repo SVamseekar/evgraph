@@ -61,6 +61,8 @@ def test_words_stay_words():
     "jobs: {}\nx: \x00\n",
     "%YAML 9" + "9" * 5000 + ".1\n---\njobs: {}\n",
     "jobs: {}\nx: &a !!str {!!value x: *a}\n",
+    "jobs: {}\nx: " + "[" * 21 + "]" * 21,  # deeper than any workflow, and slow to read
+    "jobs: {}\nx:\n  " + "- " * 21 + "a\n",
     *("jobs: {}\nx: " + piece * 20_000 for piece in ("[", "{a: ", "- ", "? ", "!!str ", "&a ")),
 ])
 def test_a_text_that_is_no_workflow(text):
@@ -116,6 +118,10 @@ def test_the_most_steps():
     assert load_workflow(text(MAX_STEPS + 1)) is None
 
 
+def test_a_file_as_deep_as_a_workflow_can_be():
+    assert load_workflow("jobs: {}\nx: " + "[" * 15 + "]" * 15) is not None
+
+
 def test_the_longest_file():
     text = "jobs: {}\n#"
     assert load_workflow(text + "x" * (MAX_LENGTH - len(text))) is not None
@@ -152,6 +158,8 @@ def test_a_nested_alias_is_never_written_out():
     lambda size: "x: " + "1:" * (size // 2) + "1\njobs: {}\n",
     lambda size: "jobs:\n" + "".join(f" {i}: {{}}\n" for i in range(size // 9)),
     lambda size: "[" * size,
+    lambda size: "x: [" + ("[" * 300 + "x," * 300 + "]" * 300 + ",") * (size // 1201) + "]\njobs: {}\n",
+    lambda size: "x: [" + ("[" * 17 + "x," * 300 + "]" * 17 + ",") * (size // 635) + "]\njobs: {}\n",
 ])
 def test_hostile_files_are_read_fast(make):
     read_fast(lambda size: load_workflow(make(size)), size=128_000)
@@ -185,6 +193,17 @@ def test_a_schedule(on, expected):
     ([SCRIPT], {"runs-on": "macos-latest"}, [(0, "Bandit", True)]),
     ([{**SCRIPT, "shell": "bash"}], {"runs-on": "windows-latest"}, [(0, "Bandit", True)]),
     ([{**SCRIPT, "shell": "bash {0}"}], {}, [(0, "Bandit", False)]),
+    ([{**SCRIPT, "shell": "bash -l {0}"}], {}, [(0, "Bandit", False)]),
+    ([{**SCRIPT, "shell": "bash -leo pipefail {0}"}], {}, [(0, "Bandit", True)]),
+    ([{**SCRIPT, "shell": "bash --noprofile --norc -eo pipefail {0}"}], {}, [(0, "Bandit", True)]),
+    ([{"run": "bandit -r a", "shell": "bash -l {0}"}], {}, [(0, "Bandit", True)]),
+    ([{"run": "bandit -r a", "shell": "pwsh"}], {}, [(0, "Bandit", True)]),
+    ([{"run": "bandit -r a", "shell": "bash -n {0}"}], {}, [(0, "Bandit", False)]),  # only checks the script
+    ([{"run": "bandit -r a", "shell": "bash -en {0}"}], {}, [(0, "Bandit", False)]),
+    ([{"run": "bandit -r a", "shell": "cat {0}"}], {}, [(0, "Bandit", False)]),
+    ([{"run": "bandit -r a", "shell": "bash -c true {0}"}], {}, [(0, "Bandit", False)]),
+    ([{"run": "bandit -r a", "shell": ["bash"]}], {}, [(0, "Bandit", False)]),
+    ([{"run": "bandit -r a"}], {"defaults": {"run": {"shell": "cat {0}"}}}, [(0, "Bandit", False)]),
     ([SCRIPT], {"defaults": {"run": {"shell": "pwsh"}}}, [(0, "Bandit", False)]),
     ([{"run": "bandit -r a\nbandit -r a"}], {}, [(0, "Bandit", True)]),
     ([None, "x", {"run": ["x"]}, {"uses": ["a"]}, {"with": "x"}], {}, []),
@@ -202,7 +221,7 @@ def test_the_shell_of_the_workflow():
     (checkout(ref=""), False),
     (checkout(ref="${{ github.sha }}"), False),
     (checkout(repository="${{ github.repository }}"), False),
-    (checkout(repository="a/b", path="b"), False),  # beside the main folder
+    (checkout(repository="a/b", path="b"), True),  # and this repository is not checked out
     (checkout(ref="main"), True),
     (checkout(ref=["main"]), True),
     (checkout(ref="${{ github.ref }}"), True),  # the newest commit of the branch, not the one of the run
@@ -213,7 +232,19 @@ def test_the_shell_of_the_workflow():
     ({"run": "git switch main"}, True),
     ({"run": "git pull"}, True),
     ({"run": "gh pr checkout 3"}, True),
+    ({"run": "git -C . checkout main"}, True),
+    ({"run": "git -c a.b=c checkout main"}, True),
+    ({"run": "git --no-pager checkout main"}, True),
+    ({"run": "git \\\ncheckout main"}, True),
+    ({"run": "git reset --hard origin/main"}, True),
+    ({"run": "git merge origin/main"}, True),
+    ({"run": "git rebase origin/main"}, True),
+    ({"run": "git cherry-pick abc"}, True),
+    ({"run": "git clone https://x/y ."}, True),
+    ({"run": "gh repo clone x/y"}, True),
     ({"run": "git status"}, False),
+    ({"run": "git fetch origin main"}, False),
+    ({"run": "git log --merge"}, False),
     (checkout(ref="main", path="b"), True),
     ({"run": "git checkout HEAD^2", "if": "${{ github.event_name == 'pull_request' }}"}, False),
     ({**checkout(ref="main"), "if": "github.event_name == 'pull_request'"}, False),
@@ -224,10 +255,64 @@ def test_a_job_that_checks_out_other_code(step, other):
     assert found([step, CODEQL]) == [(1, "CodeQL", "other code" if other else True)]
 
 
+BESIDE = [
+    checkout(repository="a/b", path="b"),
+    checkout(repository="a/b", path="./b/"),
+    {"run": "git clone --depth 1 -b v1 https://x/b"},
+    {"run": "git clone https://x/b.git"},
+    {"run": "git clone -q 'https://x/y' b"},
+    {"run": "gh repo clone x/b"},
+    {"run": "git clone https://x/y b\ngit -C b checkout v1"},
+]
+
+
+@pytest.mark.parametrize("step", BESIDE)
+@pytest.mark.parametrize("tool, other", [
+    (CODEQL, False),
+    ({"run": "bandit -r src"}, False),
+    ({"run": "bandit -r b"}, True),
+    ({"run": "cd ./b && bandit -r src"}, True),
+    ({"run": "bandit -r src", "working-directory": "b/c"}, True),
+    ({"uses": "aquasecurity/trivy-action@v1", "with": {"scan-type": "fs", "scan-ref": "b"}}, True),
+])
+def test_another_repository_beside_this_one(step, tool, other):
+    """It counts if a tool is pointed at it, or if this repository is not there at all."""
+    assert found([checkout(), step, tool])[0][2] == ("other code" if other else True)
+    assert found([step, tool])[0][2] == "other code"
+
+
+def test_the_working_directory_of_the_job():
+    steps = [checkout(), BESIDE[0], CODEQL]
+    assert found(steps, defaults={"run": {"working-directory": "b"}}) == [(2, "CodeQL", "other code")]
+
+
+@pytest.mark.parametrize("path", [".", "./", "b/..", "/home/runner/work/r/r", "..", "${{ inputs.x }}", "$X", ["b"]])
+def test_a_path_that_is_or_may_be_the_main_folder(path):
+    assert found([checkout(), checkout(repository="a/b", path=path), CODEQL]) == [(2, "CodeQL", "other code")]
+    clone = {"run": f"git clone https://x/y {path}"}
+    assert found([checkout(), clone, CODEQL]) == [(2, "CodeQL", "other code")]
+
+
 def test_only_the_job_that_checks_out_other_code_counts():
     workflow = flow([CODEQL])
     workflow["jobs"]["other"] = {"steps": [checkout(ref="main")]}
     assert tools_in_workflow(workflow)["scan"][0][1].other_code is False
+
+
+@pytest.mark.parametrize("make", [
+    lambda size: ("bandit x", {"runs-on": "u" * size}),
+    lambda size: ("bandit x", {"continue-on-error": "u" * size}),
+    lambda size: ("bandit x", {"defaults": {"run": {"shell": "u" * size, "working-directory": "u" * size}}}),
+    lambda size: ("bandit x\n" * (size // 5000), {}),
+    lambda size: ("git " * (size // 4000), {}),
+])
+def test_long_texts_of_a_job_with_many_steps_are_read_fast(make):
+    def read(size):
+        run, job = make(size)
+        # 1,250 steps, so that only the length of the texts grows
+        assert found([checkout(), checkout(repository="a/b", path="b"), *[{"run": run}] * 1250], **job) is not None
+
+    read_fast(read)
 
 
 # --- GitHub's record ---
@@ -257,6 +342,11 @@ def test_names(written, record, expected):
 ])
 def test_names_of_jobs(job, record, expected):
     assert job_fits("scan", job, record) is expected
+
+
+def test_a_job_of_the_wrong_form():
+    assert job_fits("a", None, "b") is False
+    assert job_fits("a", None, "a") is True
 
 
 def recorded(*names):
@@ -319,6 +409,14 @@ def test_hostile_files_are_matched_fast(name, per_job):
         assert recorded_steps({"jobs": jobs}, "o/r", "scan", record) is None
 
     read_fast(match, size=MAX_STEPS)
+
+
+def test_very_many_comparisons_are_no_answer():
+    """Such a file is asked about again for every recorded job, so one answer must cost little."""
+    record = recorded("Set up job", *[f"Test {i}" for i in range(900)])
+    steps = [{"name": "Test ${{ x }}" + "${{ x }}" * i} for i in range(900)]
+    assert recorded_steps(flow(steps), "o/r", "scan", record) is None
+    assert recorded_steps(flow(steps[:30]), "o/r", "scan", record[:31]) == ("scan", record[1:31])
 
 
 # --- OSV-Scanner's reusable workflow ---

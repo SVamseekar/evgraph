@@ -60,6 +60,13 @@ def test_commands_that_start_a_tool(text, tool, kind):
     ("npm audit --audit-level high", "npm audit"),
     ("pip-audit --fix --dry-run", "pip-audit"),  # audits, and does not fix
     ("semgrep ci --no-suppress-errors", "Semgrep"),
+    ("# more \\\nbandit -r src", "Bandit"),  # a comment does not go on in the next line
+    ("# this || that ||\nbandit -r src", "Bandit"),
+    ("npm ci &&\n\n  # and then\n  npm audit", "npm audit"),
+    ("echo a \\\\\nbandit -r src\necho b", "Bandit"),  # two backslashes are one sign, and the line ends
+    ("echo 'it # is' && bandit -r src", "Bandit"),
+    ("bandit -r ${{ inputs.path || 'src' }}", "Bandit"),
+    ("bandit -r ${{ matrix.path == 'a' && 'src' || 'lib' }}", "Bandit"),
 ])
 def test_ways_to_write_a_command(text, tool):
     assert uses(text) == [(tool, True)]
@@ -121,6 +128,8 @@ def test_other_commands(text):
     "snyk test --help",
     "go test -c -fuzz=FuzzX ./x",
     "go test -fuzz=FuzzX -list . ./x",
+    "go test -n -fuzz=FuzzX ./x",
+    "semgrep scan --show-supported-languages",
 ])
 def test_options_with_which_a_tool_does_not_scan(text):
     assert uses(text) == []
@@ -148,10 +157,37 @@ def test_options_with_which_a_tool_does_not_scan(text):
     ("echo $(\nbandit -r src\n)", "Bandit"),
     ("echo `\nbandit -r src\n`", "Bandit"),
     ('echo "a\nbandit -r src\n"', "Bandit"),  # inside a text
+    ("npm audit ${{ matrix.soft && '|| true' || '' }}", "npm audit"),
+    ("npm audit ${{ matrix.soft && '; true' || '' }}", "npm audit"),
+    ("npm audit ${{ matrix.soft && '\n true' || '' }}", "npm audit"),
+    ("bandit -r src ${{ inputs.x && '--help' || '' }}", "Bandit"),
+    ("trivy fs . ${{ inputs.x && '--download-db-only' }}", "Trivy"),
+    ("${{ inputs.x && 'exit 0;' }}\nbandit -r src", "Bandit"),
+    ("echo $(true && bandit -r src)", "Bandit"),
+    ("echo `true && bandit -r src`", "Bandit"),
+    ("(cd x && bandit -r src)", "Bandit"),
+    ("bandit -r src \\\n  || true", "Bandit"),
+    ("bandit -r src\\\n#x || true", "Bandit"),  # the sign belongs to the word src#x
+    ("bandit -r src  \\\\ || true", "Bandit"),
+    ("X=1 exit 0\nbandit -r src", "Bandit"),
+    ("command exit 0\nbandit -r src", "Bandit"),
+    ("builtin set +e\nbandit -r src\necho x", "Bandit"),
+    ("shopt -u x\nbandit -r src", "Bandit"),
+    ("alias bandit=true\nbandit -r src", "Bandit"),
+    ("kill $$\nbandit -r src", "Bandit"),
+    ("goto end\nbandit -r src", "Bandit"),
+    ("@GOTO end\nbandit -r src", "Bandit"),
+    ("EXIT /b 0\nbandit -r src", "Bandit"),
+    ("<#\nbandit -r src\n#>", "Bandit"),
     ("semgrep ci", "Semgrep"),  # ends well after an error of its own
 ])
 def test_a_start_or_a_result_that_may_be_hidden(text, tool):
     assert uses(text) == [(tool, False)]
+
+
+@pytest.mark.parametrize("function", ["bandit() ( true )", "bandit ( ) ( true )", "bandit() { true; }"])
+def test_a_function_with_the_name_of_a_tool(function):
+    assert not any(clear for _, clear in uses(f"{function}\nbandit -r src"))
 
 
 def test_only_the_last_line_counts_without_a_strict_shell():
@@ -241,6 +277,8 @@ def test_a_dry_run_of_the_fuzzers_hides_errors(name, tool):
     ("aquasecurity/trivy-action", {"format": "cyclonedx", "scanners": "vuln"}, [("Trivy", True)]),
     ("aquasecurity/trivy-action", {"format": "${{ matrix.x }}"}, [("Trivy", False)]),
     ("aquasecurity/setup-trivy", {}, []),
+    ("securego/gosec", {"args": "./... ${{ inputs.x && '--help' }}"}, [("gosec", False)]),
+    ("snyk/actions/node", {"args": "${{ inputs.x && '--help' }}"}, [("Snyk", False)]),
     ("snyk/actions/setup", {}, []),
     ("snyk/actions/iac", {}, []),
     ("snyk/actions/node", {"command": "monitor"}, []),
@@ -272,6 +310,7 @@ def test_a_file_without_the_name_of_a_tool():
 @pytest.mark.parametrize("piece", [
     "${{", "a ", "a", "a;", ")", "(", "&", "| ", "bandit\\\n", "bandit x\n", "sudo ", "A=1 ", "uv run ", "'", '"" ',
     "x && ", "set +a ", "npm audit;", "trivy fs --scanners a;", "\n", "#", "$(", "`",
+    "\\", " \\\n", "&&\n", "#\\\n", "'a' ", "${{ '", "${{ '|' }}", "@", "command ",
 ])
 @pytest.mark.parametrize("start", ["", "grype "])
 def test_hostile_scripts_are_read_fast(start, piece):

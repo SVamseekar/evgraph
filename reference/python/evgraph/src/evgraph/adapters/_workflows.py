@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import posixpath
 import re
+from collections.abc import Iterator
 from dataclasses import replace
+from functools import lru_cache
 
 import yaml
 
@@ -14,25 +17,40 @@ from evgraph.adapters._security_tools import (
     inputs_of,
     is_on,
     osv_scans,
+    script_lines,
     table_of,
     text_of,
     tools_in_action,
     tools_in_script,
+    without_expressions,
 )
 
-# What a file may cost. PyYAML needs up to 7 seconds for 1,000,000 characters, and 2 for an ordinary workflow.
-MAX_LENGTH = 400_000
+# What a file may cost. The time of PyYAML grows with the length, and also with the depth of open lists.
+MAX_LENGTH = 350_000
+MAX_DEPTH = 20
 # Aliases let a short file hold very many steps, and use one long text very often. So these two count every use.
 MAX_STEPS = 5_000
-MAX_TEXT = 1_000_000
+MAX_TEXT = 500_000
 
 
 class _Loader(yaml.SafeLoader):
     """Reads only texts, empty values, lists and mappings. Numbers, dates and "on" stay the text they are.
 
     A tag that asks for another type is an error, and so is a merge key, which GitHub refuses too: merged
-    mappings can grow without end. A key that is there twice is an error, as on GitHub.
+    mappings can grow without end. A key that is there twice is an error, as on GitHub, and so is a list or
+    mapping deeper than MAX_DEPTH.
     """
+
+    depth = 0
+
+    def compose_node(self, parent: yaml.Node | None, index: object) -> yaml.Node:
+        # The text is read piece by piece, so what follows the place that is too deep costs nothing.
+        if self.depth > MAX_DEPTH:
+            raise yaml.composer.ComposerError(None, None, "nested too deep", self.peek_event().start_mark)
+        self.depth += 1
+        node = super().compose_node(parent, index)
+        self.depth -= 1
+        return node
 
     def flatten_mapping(self, node: yaml.MappingNode) -> None:
         if any(key.tag == "tag:yaml.org,2002:merge" for key, _ in node.value):
@@ -101,71 +119,182 @@ def is_scheduled(workflow: dict) -> bool:
 
 _THIS_COMMIT = re.compile(r"\$\{\{\s*github\.sha\s*\}\}", re.IGNORECASE)
 _THIS_REPOSITORY = re.compile(r"\$\{\{\s*github\.repository\s*\}\}", re.IGNORECASE)
-_CHECKOUT_COMMAND = re.compile(r"\bgit\s+(?:checkout|switch|pull)\b|\bgh\s+pr\s+checkout\b")
 _ONLY_PULL_REQUESTS = re.compile(r"(?:\$\{\{)?\s*github\.event_name\s*==\s*'pull_request'\s*(?:\}\})?")
 _NOT_WINDOWS = re.compile(r"ubuntu|linux|macos", re.IGNORECASE)
 
 
-def _is_strict(step: dict, job: dict, workflow: dict) -> bool:
-    """Whether the shell of a step stops at the first command that fails."""
-    defaults = (table_of(table_of(level.get("defaults")).get("run")) for level in (job, workflow))
-    for level in (step, *defaults):
-        if level.get("shell") is not None:
-            return level["shell"] in ("bash", "sh")
-    # The default shell of Windows does not stop. The name of an own runner need not tell its system.
-    system = text_of(job.get("runs-on"))
-    return "${{" not in system and _NOT_WINDOWS.search(system) is not None
+_SHELL_OPTION = re.compile(r"--login|--noprofile|--norc|-[elux]+")
+_SHELL_SETTING = re.compile(r"-[elux]*o")
+_SETTINGS = frozenset({"errexit", "nounset", "pipefail", "xtrace"})
+# A longer name of a shell or folder in the defaults of a job is not read.
+_SETTING_LENGTH = 1_000
 
 
-def _checks_out_other_code(job: dict) -> bool:
-    """Whether a step names another commit, or another repository in the main folder.
+def _default(name: str, *levels: dict) -> object:
+    """A setting for all scripts of a job, or else of the workflow."""
+    for level in levels:
+        value = table_of(table_of(level.get("defaults")).get("run")).get(name)
+        if value is not None:
+            return value
+    return None
 
-    A step only for pull requests does not count, because a run for one never counts for the released commit.
-    GitHub's older template for CodeQL has such a step.
+
+def _stops_at_failure(shell: object) -> bool | None:
+    """Whether a shell stops at the first command that fails. None if it need not run the script at all."""
+    if shell in ("bash", "sh"):
+        return True
+    if shell in ("pwsh", "powershell", "cmd"):
+        return False
+    words = shell.split() if isinstance(shell, str) and len(shell) <= _SETTING_LENGTH else []
+    if len(words) < 2 or words[0] not in ("bash", "sh", "/bin/bash", "/bin/sh") or words[-1] != "{0}":
+        return None
+    strict = False
+    options = iter(words[1:-1])
+    for option in options:
+        if _SHELL_SETTING.fullmatch(option):
+            setting = next(options, "")
+            if setting not in _SETTINGS:
+                return None
+            strict = strict or setting == "errexit"
+        elif not _SHELL_OPTION.fullmatch(option):
+            return None
+        strict = strict or ("e" in option and not option.startswith("--"))
+    return strict
+
+
+# Commands of git that put other code in place of the one that was checked out.
+_CHANGES_CODE = frozenset({"checkout", "switch", "pull", "merge", "rebase", "cherry-pick", "revert", "am"})
+_GIT = re.compile(r"\b(?:git|gh)\s[^;&|()`]*")
+_GIT_VALUES = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"})
+_CLONE_VALUES = frozenset(
+    {
+        "-b", "--branch", "--depth", "-o", "--origin", "-c", "--config", "-j", "--jobs", "--filter", "--reference",
+        "--reference-if-able", "--separate-git-dir", "--template", "--shallow-since", "--shallow-exclude", "-u",
+        "--upload-pack", "--revision", "--bundle-uri", "--server-option",
+    }
+)  # fmt: skip
+
+
+def _without_options(words: list[str], values: frozenset[str]) -> list[str]:
+    """The words after the options at the start. `values`: options with a value in the next word."""
+    at = 0
+    while at < len(words) and words[at].startswith("-"):
+        at += 2 if words[at] in values else 1
+    return words[at:]
+
+
+def _clone_folder(words: list[str]) -> str:
+    """The folder that "git clone" with these words writes to."""
+    plain = []
+    while words := _without_options(words, _CLONE_VALUES):
+        plain.append(words[0])
+        words = words[1:]
+        if len(plain) == 2:
+            return plain[1]
+    return plain[0].rstrip("/").rsplit("/", 1)[-1].removesuffix(".git") if plain else ""
+
+
+def _folders_of_script(text: str) -> Iterator[str]:
+    """The folders in which the git commands of a script put other code. "" is the main folder."""
+    if "git" not in text and "gh" not in text:
+        return
+    for line in script_lines(without_expressions(text)):
+        for command in _GIT.findall(line):
+            words = [word.strip("'\"") for word in command.split()]
+            if words[0] == "gh":
+                if words[1:3] == ["pr", "checkout"]:
+                    yield ""
+                elif words[1:3] == ["repo", "clone"]:
+                    yield _clone_folder(words[3:])
+                continue
+            rest = _without_options(words[1:], _GIT_VALUES)
+            if rest[:1] == ["clone"]:
+                yield _clone_folder(rest[1:])
+            elif rest and (
+                rest[0] in _CHANGES_CODE or (rest[0] == "reset" and {"--hard", "--merge", "--keep"} & set(rest))
+            ):
+                yield words[2] if words[1] == "-C" else ""
+
+
+_FOLDER = re.compile(r"[\w.-]+")
+
+
+def _top_folder(path: object) -> str | None:
+    """The first folder of a path beside the main folder. None if the path is, or may be, the main folder."""
+    if not isinstance(path, str) or path.startswith(("/", "~")) or ".." in path.split("/"):
+        return None
+    top = posixpath.normpath(path).split("/")[0] if path else "."
+    return top if top != "." and _FOLDER.fullmatch(top) and "EXPRESSION" not in top else None
+
+
+def _checks_out_other_code(job: dict, workflow: dict, tool_steps: list[dict]) -> bool:
+    """Whether a tool of the job may see another commit, or another repository.
+
+    Another repository in a folder of its own does not count, if this one is checked out too and no step with a
+    tool names that folder. A step only for pull requests does not count, because a run for one never counts for
+    the released commit. GitHub's older template for CodeQL has such a step.
     """
+    folders: set[str | None] = set()
+    own = False
     for step in map(table_of, _steps(job)):
         if _ONLY_PULL_REQUESTS.fullmatch(text_of(step.get("if")).strip()):
             continue
-        if _CHECKOUT_COMMAND.search(text_of(step.get("run"))):
-            return True
+        folders.update(map(_top_folder, _folders_of_script(text_of(step.get("run")))))
         if text_of(step.get("uses")).split("@")[0].lower() != "actions/checkout":
             continue
         inputs = inputs_of(step)
         repository = inputs.get("repository")
-        ref = inputs.get("ref")
-        if repository and inputs.get("path"):
-            continue  # beside the main folder
         if repository and not _THIS_REPOSITORY.fullmatch(text_of(repository).strip()):
+            path = inputs.get("path")
+            folders.add(_top_folder(without_expressions(path) if isinstance(path, str) else path))
+            continue
+        if inputs.get("ref") and not _THIS_COMMIT.fullmatch(text_of(inputs["ref"]).strip()):
             return True
-        if ref and not _THIS_COMMIT.fullmatch(text_of(ref).strip()):
-            return True
-    return False
+        own = True
+    if not folders:
+        return False
+    if None in folders or not own:
+        return True
+    named = [_default("working-directory", job, workflow)]
+    for step in tool_steps:
+        named += [step.get("run"), step.get("working-directory"), *inputs_of(step).values()]
+    if len(text_of(named[0])) > _SETTING_LENGTH:
+        return True
+    return any(not folders.isdisjoint(_FOLDER.findall(text_of(text))) for text in named)
 
 
 def tools_in_workflow(workflow: dict) -> dict[str, list[tuple[int, Use]]]:
     """For each job that names a tool, by its id: the number of the step, counted from 0, and the use."""
     found = {}
     for job_id, job in workflow["jobs"].items():
+        steps = [table_of(step) for step in _steps(job)]
+        if not steps:
+            continue
+        # The settings of the job are read once and not for every step: they can be long.
+        shell = _default("shell", job, workflow)
+        system = text_of(job.get("runs-on"))
+        # The default shell of Windows does not stop. The name of an own runner need not tell its system.
+        by_default = "${{" not in system and _NOT_WINDOWS.search(system) is not None
+        if shell is not None:
+            by_default = _stops_at_failure(shell)
+        may_fail = is_on(job.get("continue-on-error"))
         uses = []
-        for number, step in enumerate(map(table_of, _steps(job))):
+        for number, step in enumerate(steps):
             if isinstance(step.get("run"), str):
-                named = tools_in_script(step["run"], _is_strict(step, job, workflow))
+                stops = by_default if step.get("shell") is None else _stops_at_failure(step["shell"])
+                runs = stops is not None
+                named = tools_in_script(step["run"], bool(stops))
             else:
+                runs = True
                 named = tools_in_action(step)
-            uses += [(number, use) for use in dict.fromkeys(named)]
+            if named:
+                clear = runs and not may_fail and not is_on(step.get("continue-on-error"))
+                uses += [(number, replace(use, clear=use.clear and clear)) for use in dict.fromkeys(named)]
         if uses:
-            other_code = _checks_out_other_code(job)
-            steps = job["steps"]
-            found[text_of(job_id)] = [
-                (number, replace(use, clear=use.clear and not _may_fail(steps[number], job), other_code=other_code))
-                for number, use in uses
-            ]
+            tool_steps = [steps[number] for number in dict.fromkeys(number for number, _ in uses)]
+            other_code = _checks_out_other_code(job, workflow, tool_steps)
+            found[text_of(job_id)] = [(number, replace(use, other_code=other_code)) for number, use in uses]
     return found
-
-
-def _may_fail(*levels: dict) -> bool:
-    """Whether a failure of the step or of the job may be shown as a success."""
-    return any(is_on(level.get("continue-on-error")) for level in levels)
 
 
 # --- GitHub's record of a job ---
@@ -175,6 +304,7 @@ def _one_line(text: str) -> str:
     return " ".join(text.split())
 
 
+@lru_cache(maxsize=2 * MAX_STEPS)  # the same file is compared with the record of each of its jobs
 def _fixed_parts(written: str) -> tuple[str, ...]:
     """The texts before, between and after the expressions of a name."""
     return tuple(_one_line(part) for part in EXPRESSION.split(written))
@@ -202,11 +332,17 @@ def fits(written: str, recorded: str) -> bool:
 
 def job_fits(job_id: str, job: dict, recorded: str) -> bool:
     """Whether GitHub can have recorded this job of a file under the name `recorded`."""
+    job = table_of(job)
     name = text_of(job.get("name")) or job_id
     if fits(name, recorded):
         return True
     # Without an expression in the name, GitHub adds the values of the matrix: "build (linux, 3.12)".
     return "strategy" in job and "${{" not in name and recorded.startswith(f"{name} (") and recorded.endswith(")")
+
+
+# How often one call may compare a name that holds an expression with a recorded one. An ordinary file needs a
+# few hundred comparisons. Each part of the name counts, and each 50 characters of the record.
+_MAX_COMPARISONS = 50_000
 
 
 def _step_name(step: object, repo: str) -> str:
@@ -226,19 +362,30 @@ def _step_name(step: object, repo: str) -> str:
 def recorded_steps(workflow: dict, repo: str, name: str, steps: list[dict]) -> tuple[str, list[dict]] | None:
     """The job of the file with this recorded name, and GitHub's record of each of its steps.
 
-    None unless exactly one way fits. The steps of a job follow one another in the record. Before and after
-    them stand steps of GitHub's own.
+    None unless exactly one way fits, and None if that takes too many comparisons. The steps of a job follow
+    one another in the record. Before and after them stand steps of GitHub's own.
     """
     records = [_one_line(step["name"]) for step in steps]
     # The caller may have written the repository in another case than GitHub.
     own = re.compile(rf"Run ({re.escape(repo)})/", re.IGNORECASE)
     repo = next((found[1] for found in map(own.match, records) if found), repo)
+    exact: dict[str, int] = {}
+    for i, record in enumerate(records):
+        exact[record] = exact.get(record, 0) | 1 << i
     known: dict[tuple[str, ...], int] = {}
+    size = len(records) + sum(map(len, records)) // 50
+    left = _MAX_COMPARISONS
 
     def places(step: object) -> int:
         """The records that fit a step, as the bits of a number. So all places are compared at once."""
+        nonlocal left
         parts = _fixed_parts(_step_name(step, repo))
+        if len(parts) == 1:
+            return exact.get(parts[0], 0)
         if parts not in known:
+            left -= len(parts) * size
+            if left < 0:
+                return 0
             known[parts] = sum(1 << i for i, record in enumerate(records) if _parts_fit(parts, record))
         return known[parts]
 
@@ -252,6 +399,8 @@ def recorded_steps(workflow: dict, repo: str, name: str, steps: list[dict]) -> t
             starts &= places(step) >> i
             if not starts:
                 break
+        if left < 0:
+            return None
         if not starts:
             continue
         if only is not None or starts & (starts - 1):  # a second job, or a second place
@@ -278,7 +427,8 @@ def osv_callers(workflow: dict) -> dict[str, Use]:
         inputs = inputs_of(job)
         if osv_scans(text_of(inputs.get("scan-args"))):
             other_code = bool(inputs.get("ref") or inputs.get("download-artifact"))
-            found[text_of(job_id)] = Use("OSV-Scanner", DEPENDENCIES, not _may_fail(job), other_code)
+            clear = not is_on(job.get("continue-on-error"))
+            found[text_of(job_id)] = Use("OSV-Scanner", DEPENDENCIES, clear, other_code)
     return found
 
 

@@ -12,7 +12,6 @@ from evgraph_core import EvidenceGraph, EvidenceNode, EvidenceStrength, Finding,
 
 from evgraph_rules._release_graph import (
     MAX_LISTED,
-    PARTIAL_LISTING,
     REASONING_CLASS,
     Answer,
     ReleaseGraph,
@@ -32,6 +31,8 @@ SECURITY_TESTING = "security-testing"
 ALL_KINDS = frozenset({CODE_ANALYSIS, DEPENDENCY_SCANNING, SECURITY_TESTING})
 
 _THE_COMMIT = "the released commit"
+_REMOVES_OLD = "GitHub removes old runs after some time"
+_CUT = "GitHub sent only part of the list of files or of workflow runs"
 _NO_SCHEDULED = "Evgraph did not recognize a scheduled run of a known security tool"
 # The conclusions of a check that show that it ran. One that was cancelled may not have started.
 _RAN = frozenset({"success", "failure", "neutral", "timed_out"})
@@ -106,9 +107,14 @@ def _at_the_release(runs: list[dict]) -> tuple[str, str]:
 def _on_a_schedule(runs: list[dict]) -> tuple[str, str]:
     if len({run["run_id"] for run in runs}) > 1:
         return "scheduled runs", "The workflows of scheduled runs name"
-    started = next((run["started_at"] for run in runs if run["started_at"]), None)
-    where = "a scheduled run" + (f" that started on {started[:10]}" if started else "")
+    where = "a scheduled run" + _that_started(runs)
     return where, f"The workflow of {where} names"
+
+
+def _that_started(runs: list[dict]) -> str:
+    """The start of the one run that these belong to. A job of it can have started on a later day."""
+    started = next((run["run_started_at"] for run in runs if run["run_started_at"]), None)
+    return f" that started on {started[:10]}" if started else ""
 
 
 def _unsettled(runs: list[dict], result: str, place: Callable[[list[dict]], tuple[str, str]]) -> Answer:
@@ -208,13 +214,16 @@ def _not_recognized(found: dict, named: list[dict], checks: list[EvidenceNode], 
         return left_open(f"{none}, but {_not_read(found)}")
     if named:
         return _only_named(found, named, none)
-    return not_there(none + _other_checks(checks))
+    statement = none + _other_checks(checks)
+    if found["older_than_90_days"]:  # some runs are left, but the list may no longer be complete
+        return _may_be_deleted(f"{statement}. {_REMOVES_OLD}")
+    return not_there(statement)
 
 
 def _not_read(found: dict) -> str:
     parts = [("unread_workflows", "workflow file"), ("unread_runs", "workflow run")]
     unread = [_count(found[key], thing) for key, thing in parts if found[key]]
-    return f"it did not read {listed(unread)}" if unread else PARTIAL_LISTING
+    return f"it did not read {listed(unread)}" if unread else _CUT
 
 
 def _only_named(found: dict, named: list[dict], none: str) -> Answer:
@@ -235,8 +244,7 @@ def _only_named(found: dict, named: list[dict], none: str) -> Answer:
     if found["older_than_90_days"]:
         it, _, _ = words(named)
         return _may_be_deleted(
-            f"{_naming(named)}, and GitHub lists no run of {it} for {_THE_COMMIT}. "
-            "GitHub removes old runs after some time"
+            f"{_naming(named)}, and GitHub lists no run of {it} for {_THE_COMMIT}. {_REMOVES_OLD}"
         )
     if from_others := [entry for entry in named if entry["callable"]]:
         it, this_file, the_tool = words(from_others)
@@ -360,7 +368,7 @@ def _newest_of_each_tool(runs: list[EvidenceNode]) -> list[EvidenceNode]:
     """One run of each tool. One that may have checked other code counts only if the tool has no other."""
 
     def rank(run: EvidenceNode) -> tuple[bool, str]:
-        return run.attributes["result"] == "finished", run.attributes["started_at"] or ""
+        return run.attributes["result"] == "finished", run.attributes["run_started_at"] or ""
 
     return [
         max((run for run in runs if run.attributes["tool"] == tool), key=rank) for tool in _tools(_attributes(runs))
@@ -369,15 +377,16 @@ def _newest_of_each_tool(runs: list[EvidenceNode]) -> list[EvidenceNode]:
 
 def _finished_on_schedule(runs: list[dict]) -> str:
     """`runs` has one run of each tool."""
-    if len(runs) == 1:
-        [run] = runs
-        started = f" that started on {run['started_at'][:10]}" if run["started_at"] else ""
-        branch = f", on the branch {run['branch']}" if run["branch"] else ""
-        other = "; it may have checked other code" if run["result"] == "other-code" else ""
-        return f"A scheduled run of {run['tool']}{started} finished{branch}{other}"
+    if len({run["run_id"] for run in runs}) == 1:
+        tools = _tools(runs)
+        branch = f", on the branch {runs[0]['branch']}" if runs[0]["branch"] else ""
+        other = _tools([run for run in runs if run["result"] == "other-code"])
+        which = listed(other) if other != tools else "it" if len(tools) == 1 else "they"
+        may_differ = f"; {which} may have checked other code" if other else ""
+        return f"A scheduled run of {listed(tools)}{_that_started(runs)} finished{branch}{may_differ}"
     each = []
     for run in runs:
-        details = [f"started on {run['started_at'][:10]}"] if run["started_at"] else []
+        details = [f"started on {run['run_started_at'][:10]}"] if run["run_started_at"] else []
         details += [f"branch {run['branch']}"] if run["branch"] else []
         details += ["may have checked other code"] if run["result"] == "other-code" else []
         each.append(run["tool"] + (f" ({', '.join(details)})" if details else ""))

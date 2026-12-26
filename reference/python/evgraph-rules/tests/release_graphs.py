@@ -71,7 +71,8 @@ def release_graph(
     """`pulls` come from pull(); `commits` and `rewritten` are (sha, subject) pairs; `lookups` maps place to a result, or to the
     lookup's attributes. `files` are File attributes; a "repo" among them is the repository that holds the file.
     `release` are more attributes of the target release. `advisories` are Advisory attributes.
-    `tool_runs` are ToolRun attributes of the released commit, and `scheduled` those of scheduled runs."""
+    `tool_runs` are ToolRun attributes of the released commit, and `scheduled` those of scheduled runs, with
+    "run_started_at" for the start of the run and "started_at" for that of the job."""
     target = "release_v1.1.0"
     nodes = [
         node(

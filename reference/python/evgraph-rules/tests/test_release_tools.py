@@ -22,6 +22,7 @@ FOLDER = ".github/workflows/"
 DEFAULT_SETUP = "dynamic/github-code-scanning/codeql"
 BEFORE, AFTER = "2026-01-09T00:00:00Z", "2026-01-11T00:00:00Z"  # the release was published on 2026-01-10
 NONE = "Evgraph did not recognize a code analysis tool in the workflow runs of the released commit"
+CUT = "but GitHub sent only part of the list of files or of workflow runs"
 CANNOT_TELL = "; evgraph cannot tell whether the tool found a problem or something else went wrong"
 CANNOT_TELL_MANY = CANNOT_TELL.replace("the tool", "the tools")
 
@@ -34,11 +35,13 @@ RULES = {
 }
 
 
-def ran(tool="CodeQL", result="finished", *, at=BEFORE, job=1, run=1, file="scan.yml", branch="main"):
+def ran(tool="CodeQL", result="finished", *, at=BEFORE, run_at="", job=1, run=1, file="scan.yml", branch="main"):
+    """`at` is the start of the job, and also of the run unless `run_at` is given."""
     return {
         "tool": tool, "kind": KINDS[tool], "workflow": file if file.startswith("dynamic/") else FOLDER + file,
         "job": f"job {job}", "job_id": job, "run_id": run, "result": result, "event": "push", "branch": branch,
-        "commit_sha": "head", "started_at": at, "scheduled": False, "as_of": "release",
+        "commit_sha": "head", "started_at": at, "run_started_at": at if run_at == "" else run_at,
+        "scheduled": False, "as_of": "release",
     }
 
 
@@ -90,6 +93,8 @@ ON_COMMIT = [
     (on_commit(ran(at=AFTER), ran("Semgrep")), MET, None,
      "CodeQL and Semgrep ran and finished on the released commit"),
     (on_commit(ran(at=AFTER), ran(job=2, at=None)), MET, None, "CodeQL ran and finished on the released commit"),
+    (on_commit(ran(at=AFTER, run_at=BEFORE)), MET, None,
+     "CodeQL ran and finished on the released commit, after the release was published"),
     (on_commit(ran(at="2026-01-10T00:00:00Z")), MET, None, "CodeQL ran and finished on the released commit"),
     (on_commit(ran(at=AFTER), ran("gosec", "running")), MET, None,
      "CodeQL ran and finished on the released commit, after the release was published"),
@@ -125,7 +130,12 @@ ON_COMMIT = [
      "A workflow for the released commit names CodeQL, but GitHub shows no steps of its jobs"),
     (on_commit(ran(result="steps-deleted"), ran("gosec", "steps-deleted", job=2, file="b.yml")), UNKNOWN, DELETED,
      "Workflows for the released commit name CodeQL and gosec, but GitHub shows no steps of their jobs"),
+    (on_commit(ran(result="steps-deleted"), ran("gosec", "steps-deleted")), UNKNOWN, DELETED,
+     "A workflow for the released commit names CodeQL and gosec, but GitHub shows no steps of their job"),
     # other-code
+    (on_commit(ran(result="other-code"), ran(result="other-code", file=DEFAULT_SETUP, job=2)), UNKNOWN, None,
+     "A step that names CodeQL and a job of CodeQL's default setup finished in workflows for the released commit, "
+     "but they may have checked other code"),
     (on_commit(ran(result="other-code"), ran("gosec", "unclear")), UNKNOWN, None,
      "A step that names CodeQL finished in a workflow for the released commit, but it may have checked other code"),
     (on_commit(ran(result="other-code"), ran("gosec", "other-code", file="b.yml")), UNKNOWN, None,
@@ -157,7 +167,9 @@ ON_COMMIT = [
     (on_commit(result="incomplete", unread_runs=1), UNKNOWN, None, f"{NONE}, but it did not read 1 workflow run"),
     (on_commit(result="incomplete", unread_workflows=2, unread_runs=3), UNKNOWN, None,
      f"{NONE}, but it did not read 2 workflow files and 3 workflow runs"),
-    (on_commit(result="incomplete"), UNKNOWN, None, f"{NONE}, but GitHub sent only part of the list of files"),
+    (on_commit(result="incomplete"), UNKNOWN, None, f"{NONE}, {CUT}"),
+    (on_commit(entries=[named(listed=None)], result="incomplete", runs=1200, older_than_90_days=True), UNKNOWN, None,
+     f"{NONE}, {CUT}"),
     # a file names a tool: a run listed, but no job that names the tool
     (on_commit(entries=[named(listed=True, callable=True), named("gosec", "b.yml")], older_than_90_days=True),
      UNKNOWN, None, "codeql.yml names CodeQL, and GitHub lists a run of it for the released commit, "
@@ -190,7 +202,9 @@ ON_COMMIT = [
     # otherwise
     (on_commit(), NOT_MET, NOT_THERE, NONE),
     (on_commit(runs=0), NOT_MET, NOT_THERE, NONE),
-    (on_commit(older_than_90_days=True), NOT_MET, NOT_THERE, NONE),
+    (on_commit(older_than_90_days=True), UNKNOWN, DELETED, f"{NONE}. GitHub removes old runs after some time"),
+    (on_commit(older_than_90_days=True, checks=checks("build")), UNKNOWN, DELETED,
+     f"{NONE}. 1 other check ran: build. GitHub removes old runs after some time"),
     (on_commit(checks=checks("build")), NOT_MET, NOT_THERE, f"{NONE}. 1 other check ran: build"),
     (on_commit(checks=checks("build", "lint", "test")), NOT_MET, NOT_THERE,
      f"{NONE}. 3 other checks ran: build, lint and test"),
@@ -204,6 +218,7 @@ ON_COMMIT = [
                        *checks("c", conclusion=None), *checks("d", conclusion="action_required"),
                        *checks("e", conclusion="failure"), *checks("f", conclusion="neutral")]),
      NOT_MET, NOT_THERE, f"{NONE}. 3 other checks ran: build, e and f"),
+    (on_commit(checks=checks("a", conclusion="timed_out")), NOT_MET, NOT_THERE, f"{NONE}. 1 other check ran: a"),
     (on_commit(checks=checks("a", conclusion="skipped")), NOT_MET, NOT_THERE, NONE),
 ]
 
@@ -227,8 +242,27 @@ SCHEDULED = [
     (on_schedule(ran(), ran("govulncheck", at=AFTER, run=2, branch=None), ran("gosec", "other-code", at=None)),
      MET, None, "Scheduled runs of CodeQL (started on 2026-01-09, branch main), govulncheck (started on 2026-01-11) "
      "and gosec (branch main, may have checked other code) finished"),
-    (on_schedule(ran(at=None, branch=None), ran("gosec", at=None, branch=None)), MET, None,
+    (on_schedule(ran(at=None, branch=None), ran("gosec", at=None, branch=None, run=2)), MET, None,
      "Scheduled runs of CodeQL and gosec finished"),
+    # the date is that of the run, also if the job started on the next day
+    (on_schedule(ran(at="2026-01-10T00:01:00Z", run_at="2026-01-09T23:59:00Z")), MET, None,
+     "A scheduled run of CodeQL that started on 2026-01-09 finished, on the branch main"),
+    (on_schedule(ran(at="2026-01-10T00:01:00Z", run_at="2026-01-09T23:59:00Z"), ran("gosec", run=2, at=AFTER)),
+     MET, None, "Scheduled runs of CodeQL (started on 2026-01-09, branch main) and gosec "
+     "(started on 2026-01-11, branch main) finished"),
+    (on_schedule(ran(at=None), ran(at=AFTER, run=2)), MET, None,
+     "A scheduled run of CodeQL that started on 2026-01-11 finished, on the branch main"),
+    # several tools in one run
+    (on_schedule(ran(), ran("gosec", job=2, at="2026-01-10T00:01:00Z", run_at=BEFORE)), MET, None,
+     "A scheduled run of CodeQL and gosec that started on 2026-01-09 finished, on the branch main"),
+    (on_schedule(ran(at=None, branch=None), ran("gosec", at=None, branch=None)), MET, None,
+     "A scheduled run of CodeQL and gosec finished"),
+    (on_schedule(ran(), ran("gosec", "other-code")), MET, None,
+     "A scheduled run of CodeQL and gosec that started on 2026-01-09 finished, on the branch main; "
+     "gosec may have checked other code"),
+    (on_schedule(ran(result="other-code"), ran("gosec", "other-code")), MET, None,
+     "A scheduled run of CodeQL and gosec that started on 2026-01-09 finished, on the branch main; "
+     "they may have checked other code"),
     (on_schedule(ran(), ran("gosec", "failed", run=2, at=AFTER)), MET, None,
      "A scheduled run of CodeQL that started on 2026-01-09 finished, on the branch main; "
      "a step that names gosec failed in a scheduled run that started on 2026-01-11"),
@@ -240,6 +274,12 @@ SCHEDULED = [
      f"A step that names gosec failed in a scheduled run that started on 2026-01-09{CANNOT_TELL}"),
     (on_schedule(ran("gosec", "failed"), ran("Bandit", "failed", run=2)), UNKNOWN, None,
      f"Steps that name gosec and Bandit failed in scheduled runs{CANNOT_TELL_MANY}"),
+    (on_schedule(ran("gosec", "failed"), ran("Bandit", "failed")), UNKNOWN, None,
+     f"Steps that name gosec and Bandit failed in a scheduled run that started on 2026-01-09{CANNOT_TELL_MANY}"),
+    (on_schedule(ran("gosec", "failed", at="2026-01-10T00:01:00Z", run_at=BEFORE)), UNKNOWN, None,
+     f"A step that names gosec failed in a scheduled run that started on 2026-01-09{CANNOT_TELL}"),
+    (on_schedule(ran("gosec", "failed", at=None), ran("gosec", "failed", job=2)), UNKNOWN, None,
+     f"A step that names gosec failed in a scheduled run that started on 2026-01-09{CANNOT_TELL}"),
     (on_schedule(ran(result="running", at=None)), UNKNOWN, None,
      "The step or job of CodeQL had not finished in a scheduled run"),
     (on_schedule(ran(result="steps-deleted")), UNKNOWN, DELETED,
@@ -269,6 +309,8 @@ SCHEDULED = [
     # no run
     (on_schedule(entries=[schedule(listed=False)]), NOT_MET, NOT_THERE,
      "scan.yml has a schedule and names CodeQL, but GitHub lists no completed scheduled run of it"),
+    (on_schedule(entries=[schedule(listed=False), schedule("gosec", listed=False)]), NOT_MET, NOT_THERE,
+     "scan.yml has a schedule and names CodeQL and gosec, but GitHub lists no completed scheduled run of it"),
     (on_schedule(entries=[schedule(listed=False), schedule("gosec", "b.yml", False)]), NOT_MET, NOT_THERE,
      "Workflow files with a schedule name CodeQL (scan.yml) and gosec (b.yml), "
      "but GitHub lists no completed scheduled run of these files"),

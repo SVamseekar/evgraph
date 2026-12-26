@@ -162,7 +162,8 @@ def land(routes, number, *names, onto="base") -> None:
 
 
 def pull(
-    number, *, author="alice", kind="User", merged=MERGED, merged_by="alice", head=None, reviews=None, commits=None, files=()
+    number, *, author="alice", kind="User", merged=MERGED, merged_by="alice", head=None, reviews=None, commits=None,
+    files=(),
 ):
     head = head or f"head{number}"
     return {

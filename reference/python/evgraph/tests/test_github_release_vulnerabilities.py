@@ -19,6 +19,8 @@ from github_fakes import (
     refused,
     release,
 )
+from test_github_client import Response
+from test_github_client import client as real_client
 
 BASE = "/repos/o/r"
 ALERTS = f"{BASE}/dependabot/alerts"
@@ -112,6 +114,7 @@ def test_an_open_alert_stops_the_report_and_is_not_named(state):
     {**FIXED, "fixed_at": "open hole 4711"},
     {**FIXED, "fixed_at": 4711},
     {**FIXED, "fixed_at": "0001-01-01T00:00:00+14:00"},  # before the first moment that Python knows
+    {**FIXED, "fixed_at": "2026-01-02T00:00:00"},
     {**DISMISSED, "dismissed_at": "open hole 4711"},
     {name: value for name, value in FIXED.items() if name != "fixed_at"},
 ])
@@ -137,6 +140,21 @@ def test_a_failure_keeps_its_message_but_not_the_answer_behind_it(status):
 
     with pytest.raises(AdapterError, match="GitHub sent a broken answer") as error:
         scanned(client=Client)
+    assert not any(word in everything_said(error.value) for word in SECRET_WORDS)
+
+
+def test_an_open_alert_on_the_second_page_stops_the_report_and_is_not_named():
+    following = f"https://api.github.com{ALERTS}?state=fixed%2Cdismissed&after=x"
+    github, opener = real_client(Response([FIXED], {"Link": f'<{following}>; rel="next"'}), Response([SECRET]))
+
+    class Client(FakeClient):
+        def get_all(self, path, params=None, key=None):
+            return (github if path == ALERTS else super()).get_all(path, params, key)
+
+    with pytest.raises(AdapterError, match="unexpected answer") as error:
+        scanned(client=Client)
+    assert [request.full_url for request in opener.requests] == [
+        f"https://api.github.com{ALERTS}?per_page=100&state=fixed%2Cdismissed", following]
     assert not any(word in everything_said(error.value) for word in SECRET_WORDS)
 
 
@@ -244,6 +262,14 @@ def test_the_database_is_asked_for_50_packages_at_a_time():
     assert len({name for names in asked for name in names}) == 101
 
 
+def test_an_advisory_that_github_sends_twice_counts_once():
+    """A list that changes while its pages are read can repeat one."""
+    graph, _ = scanned(advisories=[advisory("GHSA-1"), advisory("GHSA-2"), advisory("GHSA-1")])
+    assert place(graph, "advisories")["count"] == 2
+    linked = [e.target_id for e in graph.edges if e.type == "HAS_ADVISORY"]
+    assert linked == [n.id for n in graph.nodes if n.type == "Advisory"] == ["advisory_GHSA-1", "advisory_GHSA-2"]
+
+
 @pytest.mark.parametrize("answer", [refused("no"), refused(BY_INTEGRATION), not_found()])
 def test_a_refused_database_beside_allowed_advisories(answer):
     graph, _ = scanned(advisories=[advisory("GHSA-1"), advisory("GHSA-2", package=None)], database=answer)
@@ -273,6 +299,12 @@ def test_empty_fields_of_an_advisory():
     assert DATABASE not in client.requests  # there is no package to ask about
 
 
+def test_a_package_that_cannot_be_asked_about():
+    graph, client = scanned(advisories=[advisory("GHSA-1", package="one, two"), advisory("GHSA-2", package="@a/b")])
+    assert client.params[DATABASE] == {"affects": "@a/b"}
+    assert [graph.node(f"advisory_GHSA-{i}").attributes["database"] for i in (1, 2)] == ["nothing", "absent"]
+
+
 @pytest.mark.parametrize("change", [
     {"ghsa_id": None},
     {"ghsa_id": 7},
@@ -280,6 +312,7 @@ def test_empty_fields_of_an_advisory():
     {"severity": ["high"]},
     {"published_at": None},
     {"published_at": "yesterday"},
+    {"published_at": "2026-01-10T00:00:00"},  # in which time zone?
     {"vulnerabilities": 7},
     {"vulnerabilities": [{"package": {"name": 7}, "patched_versions": None}]},
     {"vulnerabilities": [{"package": None, "patched_versions": 7}]},

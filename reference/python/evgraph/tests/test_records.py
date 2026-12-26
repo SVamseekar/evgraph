@@ -11,6 +11,7 @@ from evgraph.adapters._records import (
     database_says,
     fixed_versions,
     handled,
+    package_names,
     signature_kind,
     tag_signature_kind,
     tag_versions,
@@ -273,6 +274,26 @@ def advisory(severity="high", fixed="1.2.3", package={"name": "widget"}):
     return {"severity": severity, "vulnerabilities": [{"package": package, "patched_versions": fixed}]}
 
 
+@pytest.mark.parametrize(
+    "name, asked",
+    [
+        ("widget", {"widget"}),
+        (" widget ", {"widget"}),
+        ("@scope/widget", {"@scope/widget"}),
+        ("github.com/o/r/v2", {"github.com/o/r/v2"}),
+        # GitHub would read these as several packages, or as one version of a package.
+        ("one, two", set()),
+        ("widget@1.2.3", set()),
+        ("@scope/widget@1.2.3", set()),
+    ],
+)
+def test_only_names_that_can_be_asked_about_count(name, asked):
+    other = advisory(package={"name": "other"})["vulnerabilities"]
+    named = advisory(package={"name": name})
+    assert package_names(named) == asked
+    assert package_names({**named, "vulnerabilities": named["vulnerabilities"] + other}) == asked | {"other"}
+
+
 def two_packages(*fixed):
     return {"severity": "high", "vulnerabilities": [advisory(fixed=text)["vulnerabilities"][0] for text in fixed]}
 
@@ -309,6 +330,7 @@ def entry(severity="high", fixed="1.2.3", withdrawn=None):
         (advisory(package={"name": None}), None, "nothing"),
         (advisory(package={"name": " "}), None, "nothing"),
         ({"severity": "high", "vulnerabilities": None}, None, "nothing"),
+        (advisory(package={"name": "one, two"}), None, "nothing"),
     ],
 )
 def test_what_the_database_says(ours, theirs, expected):

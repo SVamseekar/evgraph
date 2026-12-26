@@ -335,7 +335,8 @@ def _published_advisories(client: Any, repo: str) -> list[dict]:
     advisories = client.get_all(f"/repos/{repo}/security-advisories", {"state": "published"})
     if any(advisory["state"] != "published" for advisory in advisories):
         raise ValueError("GitHub sent advisories that were not asked for")
-    return advisories
+    # A list that changes while its pages are read can repeat one.
+    return list({_checked(advisory["ghsa_id"], str): advisory for advisory in advisories}.values())
 
 
 def _compared(client: Any, snapshot: ReleaseSnapshot, advisories: list[dict]) -> tuple[AdvisoryInfo, ...]:
@@ -350,7 +351,7 @@ def _compared(client: Any, snapshot: ReleaseSnapshot, advisories: list[dict]) ->
     entries = read_optional(lambda: _database_entries(client, names), None).answer
 
     def compared(advisory: dict) -> AdvisoryInfo:
-        ghsa_id, severity = _checked(advisory["ghsa_id"], str), advisory["severity"]
+        ghsa_id, severity = advisory["ghsa_id"], advisory["severity"]
         says = database_says(advisory, None if entries is None else entries.get(ghsa_id))
         if entries is None and package_names(advisory):
             says = "not-allowed"

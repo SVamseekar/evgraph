@@ -196,12 +196,16 @@ def tag_versions(tags: Iterable[str]) -> dict[str, str]:
 
 
 def package_names(advisory: dict) -> set[str]:
-    """The packages that a security advisory of a repository names."""
+    """The packages that a security advisory of a repository names, without those that GitHub cannot be asked about.
+
+    GitHub's database reads a comma as the end of a name, and an "@" after a name as the start of a version.
+    """
     packages = [item["package"] for item in advisory["vulnerabilities"] or ()]
     names = [package["name"] for package in packages if package is not None]
     if not all(name is None or isinstance(name, str) for name in names):
         raise TypeError("expected the name of a package")
-    return {name.strip() for name in names if name and name.strip()}
+    stripped = {name.strip() for name in names if name}
+    return {name for name in stripped if name and "," not in name and "@" not in name[1:]}
 
 
 def database_says(advisory: dict, entry: dict | None) -> str:
@@ -209,8 +213,8 @@ def database_says(advisory: dict, entry: dict | None) -> str:
 
     `entry` is the record of the database, or None if it holds none. The answer is `agrees` (the same severity,
     and a fixed version in common or none named by either), `differs`, `absent`, or `nothing`: the advisory names
-    no package to ask about, or gives no severity or no version to compare. A text such as "5.x" names a fix, but
-    none that can be compared.
+    no package that can be asked about, or gives no severity or no version to compare. A text such as "5.x"
+    names a fix, but none that can be compared.
     """
     ours = set(fixed_versions(advisory))
     texts = [item["patched_versions"] or "" for item in advisory["vulnerabilities"] or ()]

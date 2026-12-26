@@ -60,7 +60,10 @@ class CommitRange:
 
 
 def parse_github_time(value: str) -> datetime:
-    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
+    moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if moment.tzinfo is None:  # it would be read in the time zone of this machine
+        raise ValueError("expected a time with its zone")
+    return moment.astimezone(timezone.utc)
 
 
 def _version_key(tag: str) -> tuple[str, tuple] | None:

@@ -244,6 +244,19 @@ def test_the_shell_of_the_workflow():
     ({"run": "git cherry-pick abc"}, True),
     ({"run": "git clone https://x/y ."}, True),
     ({"run": "gh repo clone x/y"}, True),
+    ({"run": "git restore --source main ."}, True),
+    ({"run": "git read-tree -u main"}, True),
+    ({"run": "git submodule update --init --remote"}, True),
+    ({"run": "git submodule update --init"}, False),
+    ({"run": "git -C b checkout main"}, True),  # nothing says that b is another repository
+    ({"run": 'bash -c "\ngit checkout main\n"'}, True),
+    ({"run": 'bash -c "echo #1\ngit checkout main"'}, True),
+    ({"run": "echo 'a # b\n'; git checkout main"}, True),
+    ({"run": "echo '\n# '; git checkout main"}, True),
+    ({"run": 'bash -c "echo a # b; git checkout main"'}, True),
+    ({"run": "# git checkout main\nmake"}, False),
+    ({"run": "git -c -C checkout main"}, True),
+    ({"run": "git -C"}, False),
     ({"run": "git status"}, False),
     ({"run": "git fetch origin main"}, False),
     ({"run": "git log --merge"}, False),
@@ -265,6 +278,12 @@ BESIDE = [
     {"run": "git clone -q 'https://x/y' b"},
     {"run": "gh repo clone x/b"},
     {"run": "git clone https://x/y b\ngit -C b checkout v1"},
+    {"run": "git clone https://x/y /tmp/b"},
+    {"run": "git clone https://x/y ../b"},
+    {"run": 'git clone https://x/y "$RUNNER_TEMP/b"'},
+    {"run": "git clone https://x/y ${RUNNER_TEMP}/b"},
+    {"run": "git clone https://x/y ${{ runner.temp }}/b"},
+    {"run": "git clone https://x/y /tmp/b\ngit -C /tmp/b checkout v1"},
 ]
 
 
@@ -276,11 +295,34 @@ BESIDE = [
     ({"run": "cd ./b && bandit -r src"}, True),
     ({"run": "bandit -r src", "working-directory": "b/c"}, True),
     ({"uses": "aquasecurity/trivy-action@v1", "with": {"scan-type": "fs", "scan-ref": "b"}}, True),
+    ({"uses": "aquasecurity/trivy-action@v1", "with": {"scan-type": "fs", "scan-ref": "${{ inputs.x }}"}}, True),
+    ({"uses": "aquasecurity/trivy-action@v1", "with": {"scan-type": "fs", "severity": "${{ inputs.x }}"}}, False),
+    ({"run": "bandit -r src", "working-directory": "${{ matrix.x }}"}, True),
+    ({"run": "bandit -r src", "working-directory": "$X"}, True),
+    ({"run": "bandit -r .."}, True),
 ])
 def test_another_repository_beside_this_one(step, tool, other):
     """It counts if a tool is pointed at it, or if this repository is not there at all."""
     assert found([checkout(), step, tool])[0][2] == ("other code" if other else True)
     assert found([step, tool])[0][2] == "other code"
+
+
+@pytest.mark.parametrize("step, other", [
+    ({"uses": "github/codeql-action/init@v4", "with": {"source-root": "b"}}, True),
+    ({"uses": "github/codeql-action/init@v4", "with": {"source-root": "${{ matrix.x }}"}}, True),
+    ({"uses": "github/codeql-action/autobuild@v4", "with": {"working-directory": "b"}}, True),
+    ({"uses": "github/codeql-action/init@v4", "with": {"languages": "${{ matrix.x }}"}}, False),
+    ({"uses": "x/y@v4", "with": {"path": "b"}}, False),
+])
+def test_the_folder_that_codeql_reads_is_named_in_an_earlier_step(step, other):
+    assert found([checkout(), BESIDE[0], step, CODEQL]) == [(3, "CodeQL", "other code" if other else True)]
+
+
+def test_a_step_that_changes_another_checkout():
+    steps = [checkout(), BESIDE[0], {"run": "git -C b checkout v1"}, CODEQL]
+    assert found(steps) == [(3, "CodeQL", True)]
+    steps[2] = {"run": "git -C c checkout v1"}
+    assert found(steps) == [(3, "CodeQL", "other code")]
 
 
 def test_the_working_directory_of_the_job():
@@ -445,6 +487,7 @@ REUSABLE = "google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml
     ({"uses": REUSABLE, "with": {"download-artifact": "x"}}, Use("OSV-Scanner", DEPENDENCIES, True, True)),
     ({"uses": REUSABLE, "continue-on-error": "true"}, Use("OSV-Scanner", DEPENDENCIES, False)),
     ({"uses": REUSABLE, "with": {"scan-args": "--help"}}, None),
+    ({"uses": REUSABLE, "with": {"scan-args": "${{ x && '--help' }}"}}, Use("OSV-Scanner", DEPENDENCIES, False)),
     ({"uses": "x/y/.github/workflows/z.yml@v1"}, None),
     ({"uses": [REUSABLE]}, None),
     (None, None),

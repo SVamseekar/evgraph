@@ -66,6 +66,15 @@ def test_commands_that_start_a_tool(text, tool, kind):
     ("echo a \\\\\nbandit -r src\necho b", "Bandit"),  # two backslashes are one sign, and the line ends
     ("echo 'it # is' && bandit -r src", "Bandit"),
     ("bandit -r ${{ inputs.path || 'src' }}", "Bandit"),
+    # Brackets that are closed in their line change nothing for the lines after it.
+    ("v=$(grep x f | cut -d= -f2)\ngovulncheck ./...", "govulncheck"),
+    ("v=`grep x f | cut -d= -f2`\ngovulncheck ./...", "govulncheck"),
+    ("(cd web && npm ci)\nnpm audit", "npm audit"),
+    ("(cd web || exit 1)\nnpm audit", "npm audit"),
+    ("find . \\( -name a -o -name b \\) -print\nbandit -r src", "Bandit"),
+    ("names=()\nbandit -r src", "Bandit"),
+    ("names=(a b)\nbandit -r src", "Bandit"),
+    ("shopt -s globstar\nbandit -r src", "Bandit"),
     ("bandit -r ${{ matrix.path == 'a' && 'src' || 'lib' }}", "Bandit"),
 ])
 def test_ways_to_write_a_command(text, tool):
@@ -130,6 +139,8 @@ def test_other_commands(text):
     "go test -fuzz=FuzzX -list . ./x",
     "go test -n -fuzz=FuzzX ./x",
     "semgrep scan --show-supported-languages",
+    "semgrep scan --dump-command-for-core --config rules",
+    "semgrep scan -d --config rules",
 ])
 def test_options_with_which_a_tool_does_not_scan(text):
     assert uses(text) == []
@@ -173,6 +184,11 @@ def test_options_with_which_a_tool_does_not_scan(text):
     ("command exit 0\nbandit -r src", "Bandit"),
     ("builtin set +e\nbandit -r src\necho x", "Bandit"),
     ("shopt -u x\nbandit -r src", "Bandit"),
+    ("shopt -uo errexit\nbandit -r src\necho x", "Bandit"),
+    ("${{ inputs.soft && 'set +e' || '' }}\nbandit -r src\necho x", "Bandit"),
+    ("cd x && ${{ inputs.command }}\nbandit -r src", "Bandit"),
+    ("v=$(true; bandit -r src)", "Bandit"),
+    ("(true\nbandit -r src)", "Bandit"),
     ("alias bandit=true\nbandit -r src", "Bandit"),
     ("kill $$\nbandit -r src", "Bandit"),
     ("goto end\nbandit -r src", "Bandit"),
@@ -264,6 +280,12 @@ def test_a_dry_run_of_the_fuzzers_hides_errors(name, tool):
     ("google/osv-scanner-action/osv-scanner-action", {"scan_args": "--recursive\n./"}, [("OSV-Scanner", True)]),
     ("google/osv-scanner-action/osv-scanner-action", {"scan_args": "fix\n-L\nx"}, []),
     ("google/osv-scanner-action/osv-scanner-action", {"scan_args": "--help"}, []),
+    (
+        "google/osv-scanner-action/osv-scanner-action",
+        {"scan_args": "-r ./ ${{ inputs.x && '--help' }}"},
+        [("OSV-Scanner", False)],
+    ),
+    ("google/osv-scanner-action/osv-scanner-action", {"scan_args": "-r ${{ inputs.x }}"}, [("OSV-Scanner", True)]),
     ("google/osv-scanner-action/osv-reporter-action", {}, []),
     ("aquasecurity/trivy-action", {"scan_type": "config"}, []),
     ("aquasecurity/trivy-action", {"Scan_Type": "config"}, []),  # GitHub ignores the case

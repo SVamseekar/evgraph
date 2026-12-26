@@ -102,6 +102,7 @@ _RUNNERS = (
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=")
 _INFORMATION = frozenset({"--help", "-h", "-help", "--version", "-version"})
 _GRYPE_COMMANDS = frozenset({"db", "config", "completion", "explain", "help"})
+_SEMGREP_WITHOUT_SCAN = ("--validate", "--test", "--show-supported-languages", "--dump-command-for-core", "-d")
 # Trivy writes a list of parts in these formats, and scans only if --scanners is given.
 _TRIVY_LISTS = frozenset({"cyclonedx", "spdx", "spdx-json", "spdx3-json"})
 
@@ -154,7 +155,7 @@ def _command(words: list[str]) -> Use | None:
         return None
     match words[at].rsplit("/", 1)[-1]:
         case "semgrep":  # https://github.com/semgrep/semgrep
-            if first in ("ci", "scan") and not _has(options, "--validate", "--test", "--show-supported-languages"):
+            if first in ("ci", "scan") and not _has(options, *_SEMGREP_WITHOUT_SCAN):
                 # By default, "semgrep ci" ends without a failure after an error of its own.
                 return Use("Semgrep", CODE, first == "scan" or "--no-suppress-errors" in options)
         case "bandit":  # https://github.com/PyCQA/bandit/blob/main/doc/source/start.rst
@@ -217,7 +218,7 @@ def _govulncheck_scans(options: list[str]) -> bool:
 _CONTROL = frozenset(
     {
         ".", "alias", "case", "do", "elif", "else", "eval", "exec", "exit", "for", "function", "goto", "if", "kill",
-        "return", "select", "shopt", "source", "then", "trap", "until", "while",
+        "return", "select", "source", "then", "trap", "until", "while",
     }
 )  # fmt: skip
 _BEFORE_CONTROL = frozenset({"command", "builtin", "!"})
@@ -271,16 +272,23 @@ class _Line:
     """A line of a script, split where one command ends and the next one starts."""
 
     parts: list[list[str]]
-    signs: set[str]  # what stands between the commands
-    hides: bool  # this line and the lines after it may not run, or may fail without stopping the script
+    clear: bool  # False: a command in this line may not run, or its failure may not be seen
+    hides: bool  # the same for this line and all lines after it
+    joined: bool  # "a && b": the line fails if one of its commands fails
 
 
 def _is_control(part: list[str]) -> bool:
     for i, word in enumerate(part):
+        if word.startswith((_PLAIN, _UNKNOWN)):  # can be any command
+            return True
         word = word.lstrip("@").lower()  # Windows ignores the case, and "@" only hides the command from the log
         if word in _BEFORE_CONTROL or _ASSIGNMENT.match(word):
             continue
-        return word in _CONTROL or (word == "set" and any(option.startswith("+") for option in part[i:]))
+        if word == "set":
+            return any(option.startswith("+") for option in part[i:])
+        if word == "shopt":
+            return any(re.match(r"-\w*[uo]", option) for option in part[i:])
+        return word in _CONTROL
     return False
 
 
@@ -292,8 +300,10 @@ def _split(line: str) -> _Line | None:
     lexer.commenters = ""
     lexer.whitespace_split = True
     parts: list[list[str]] = [[]]
+    outside = [True]  # for each part: whether it stands in no bracket, so that "exit" ends the script
     signs = set()
-    hides = _UNKNOWN in line
+    clear = "`" not in line
+    hides = _UNKNOWN in line or line.count("`") % 2 == 1
     opened = 0
     try:
         for word in lexer:
@@ -301,24 +311,29 @@ def _split(line: str) -> _Line | None:
                 parts[-1].append(word)
                 hides = hides or word == "{"
                 continue
-            # A name before "(" starts a function, but not $( and not a list, as in names=(a b).
-            function = word[0] == "(" and parts[-1] and not parts[-1][-1].endswith(("$", "="))
-            hides = hides or "<<" in word or bool(function)
+            before = parts[-1][-1] if parts[-1] else ""
+            # "name ()" starts a function, but names=() is an empty list.
+            if "()" in before + word and not before.endswith(("$", "=")):
+                hides = True
+            hides = hides or "<<" in word
             word = _REDIRECTION.sub("", word)
             for sign in word:
                 opened += (sign == "(") - (sign == ")")
-                hides = hides or opened < 0 or (opened > 0 and sign in ";&|")
+                hides = hides or opened < 0
+                clear = clear and not (opened > 0 and sign in ";&|")
             between = re.findall(r"[;&|]+", word)
             if between:
                 signs.update(between)
                 parts.append([])
+                outside.append(opened == 0)
             else:
                 parts[-1].append(word)
     except ValueError:  # an open quote
         return None
     goes_on = not parts[-1] and not signs <= {";", "&"}
-    in_backticks = "`" in line and (bool(signs) or line.count("`") % 2 == 1)
-    return _Line(parts, signs, hides or opened != 0 or goes_on or in_backticks or any(map(_is_control, parts)))
+    control = any(_is_control(part) for part, matters in zip(parts, outside) if matters)
+    clear = (clear or not signs) and signs <= {"&&"}
+    return _Line(parts, clear, hides or opened != 0 or goes_on or control, bool(signs))
 
 
 def tools_in_script(text: str, strict: bool) -> list[Use]:
@@ -333,8 +348,8 @@ def tools_in_script(text: str, strict: bool) -> list[Use]:
             continue
         hidden = hidden or read.hides
         last = number == len(lines)
-        # The result of the script is that of its last line. "a && b" fails if one of them fails.
-        clear = not hidden and (last or strict) and (not read.signs or (last and read.signs == {"&&"}))
+        # The result of the script is that of its last line. A strict shell goes on after a failure in "a && b".
+        clear = read.clear and not hidden and (last or (strict and not read.joined))
         for part in read.parts:
             use = _command(part)
             if use is not None:
@@ -372,10 +387,13 @@ _FUZZERS = {
 }
 
 
-def osv_scans(arguments: str) -> bool:
-    """Whether OSV-Scanner scans with these arguments of its action or its reusable workflow."""
-    words = arguments.split()
-    return words[:1] not in (["fix"], ["update"], ["mcp"], ["help"]) and _INFORMATION.isdisjoint(words)
+def osv_scanner(arguments: object) -> Use | None:
+    """OSV-Scanner with these arguments of its action or its reusable workflow. None if it does not scan."""
+    text = without_expressions(text_of(arguments))
+    words = text.split()
+    if words[:1] in (["fix"], ["update"], ["mcp"], ["help"]) or not _INFORMATION.isdisjoint(words):
+        return None
+    return Use("OSV-Scanner", DEPENDENCIES, _UNKNOWN not in text)
 
 
 def _command_of_action(tool: str, *arguments: object) -> Use | None:
@@ -396,8 +414,7 @@ def _action(name: str, inputs: dict[str, object]) -> Use | None:
         use = _command_of_action("pip-audit", inputs.get("internal-be-careful-extra-flags"))
         return use and replace(use, clear=use.clear and not is_on(inputs.get("internal-be-careful-allow-failure")))
     if name == _OSV_SCANNER:  # https://github.com/google/osv-scanner-action
-        scans = osv_scans(text_of(inputs.get("scan-args")))
-        return Use("OSV-Scanner", DEPENDENCIES, True) if scans else None
+        return osv_scanner(inputs.get("scan-args"))
     if name in _FUZZERS:
         mode = text_of(inputs.get("mode")).strip().lower()
         if mode in ("prune", "coverage"):  # sorts the inputs of earlier runs, or measures the tests

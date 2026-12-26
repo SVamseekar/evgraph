@@ -11,13 +11,11 @@ from functools import lru_cache
 import yaml
 
 from evgraph.adapters._security_tools import (
-    DEPENDENCIES,
     EXPRESSION,
     Use,
     inputs_of,
     is_on,
-    osv_scans,
-    script_lines,
+    osv_scanner,
     table_of,
     text_of,
     tools_in_action,
@@ -127,6 +125,7 @@ def is_scheduled(workflow: dict) -> bool:
 _THIS_COMMIT = re.compile(r"\$\{\{\s*github\.sha\s*\}\}", re.IGNORECASE)
 _THIS_REPOSITORY = re.compile(r"\$\{\{\s*github\.repository\s*\}\}", re.IGNORECASE)
 _ONLY_PULL_REQUESTS = re.compile(r"(?:\$\{\{)?\s*github\.event_name\s*==\s*'pull_request'\s*(?:\}\})?")
+_CODEQL_STEP = re.compile(r"github/codeql-action/", re.IGNORECASE)
 _NOT_WINDOWS = re.compile(r"ubuntu|linux|macos", re.IGNORECASE)
 
 
@@ -170,8 +169,12 @@ def _stops_at_failure(shell: object) -> bool | None:
 
 
 # Commands of git that put other code in place of the one that was checked out.
-_CHANGES_CODE = frozenset({"checkout", "switch", "pull", "merge", "rebase", "cherry-pick", "revert", "am"})
-_GIT = re.compile(r"\b(?:git|gh)\s[^;&|()`]*")
+_CHANGES_CODE = frozenset(
+    {"checkout", "switch", "pull", "merge", "rebase", "cherry-pick", "revert", "am", "restore", "read-tree"}
+)
+_GIT = re.compile(r"\b(?:git|gh)[ \t][^;&|()`\n]*")
+# A line that is a comment. One with a quote may be the end of a text, with a command after it.
+_COMMENT = re.compile(r"^[ \t]*#[^\n'\"]*(?:\n|\Z)", re.MULTILINE)
 _GIT_VALUES = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"})
 _CLONE_VALUES = frozenset(
     {
@@ -201,29 +204,45 @@ def _clone_folder(words: list[str]) -> str:
     return plain[0].rstrip("/").rsplit("/", 1)[-1].removesuffix(".git") if plain else ""
 
 
-def _folders_of_script(text: str) -> Iterator[str]:
-    """The folders in which the git commands of a script put other code. "" is the main folder."""
+def _changes_code(words: list[str]) -> bool:
+    """Whether git with these words puts other code in place."""
+    if words[:1] == ["reset"]:
+        return not {"--hard", "--merge", "--keep"}.isdisjoint(words)
+    if words[:2] == ["submodule", "update"]:
+        return "--remote" in words
+    return bool(words) and words[0] in _CHANGES_CODE
+
+
+def _folders_of_script(text: str) -> Iterator[tuple[str, bool]]:
+    """The folders in which the git commands of a script put other code. "" is the main folder.
+
+    With each one, whether it is a new clone. The raw text is searched, also inside quotes: a text can be a
+    script for another shell. Only lines that are comments are left out.
+    """
     if "git" not in text and "gh" not in text:
         return
-    for line in script_lines(without_expressions(text)):
-        for command in _GIT.findall(line):
-            words = [word.strip("'\"") for word in command.split()]
-            if words[0] == "gh":
-                if words[1:3] == ["pr", "checkout"]:
-                    yield ""
-                elif words[1:3] == ["repo", "clone"]:
-                    yield _clone_folder(words[3:])
-                continue
-            rest = _without_options(words[1:], _GIT_VALUES)
-            if rest[:1] == ["clone"]:
-                yield _clone_folder(rest[1:])
-            elif rest and (
-                rest[0] in _CHANGES_CODE or (rest[0] == "reset" and {"--hard", "--merge", "--keep"} & set(rest))
-            ):
-                yield words[2] if words[1] == "-C" else ""
+    text = without_expressions(_RUNNER_TEMP.sub("$RUNNER_TEMP", text))
+    text = re.sub(r"\\\r?\n", "", _COMMENT.sub("", text))
+    for command in _GIT.findall(text):
+        words = [word.strip("'\"") for word in command.split()]
+        if words[0] == "gh":
+            if words[1:3] == ["pr", "checkout"]:
+                yield "", False
+            elif words[1:3] == ["repo", "clone"]:
+                yield _clone_folder(words[3:]), True
+            continue
+        rest = _without_options(words[1:], _GIT_VALUES)
+        if rest[:1] == ["clone"]:
+            yield _clone_folder(rest[1:]), True
+        elif _changes_code(rest):
+            options = words[1 : len(words) - len(rest)]
+            yield "".join(options[1:]) if options[:1] == ["-C"] and len(options) == 2 else "", False
 
 
 _FOLDER = re.compile(r"[\w.-]+")
+_RUNNER_TEMP = re.compile(r"\$\{\{\s*runner\.temp\s*\}\}", re.IGNORECASE)
+# Places outside the main folder. actions/checkout cannot write there, but git can.
+_OUTSIDE = re.compile(r"(?:/tmp|\$RUNNER_TEMP|\$\{RUNNER_TEMP\}|\.\.)/+(?=[^/])")
 
 
 def _top_folder(path: object) -> str | None:
@@ -241,12 +260,14 @@ def _checks_out_other_code(job: dict, workflow: dict, tool_steps: list[dict]) ->
     tool names that folder. A step only for pull requests does not count, because a run for one never counts for
     the released commit. GitHub's older template for CodeQL has such a step.
     """
-    folders: set[str | None] = set()
+    folders: set[str | None] = set()  # the folders of other repositories
+    changed: set[str | None] = set()  # the folders in which a script checks out something else
     own = False
     for step in map(table_of, _steps(job)):
         if _ONLY_PULL_REQUESTS.fullmatch(text_of(step.get("if")).strip()):
             continue
-        folders.update(map(_top_folder, _folders_of_script(text_of(step.get("run")))))
+        for path, is_clone in _folders_of_script(text_of(step.get("run"))):
+            (folders if is_clone else changed).add(_top_folder(_OUTSIDE.sub("", path, count=1)))
         if text_of(step.get("uses")).split("@")[0].lower() != "actions/checkout":
             continue
         inputs = inputs_of(step)
@@ -258,16 +279,34 @@ def _checks_out_other_code(job: dict, workflow: dict, tool_steps: list[dict]) ->
         if inputs.get("ref") and not _THIS_COMMIT.fullmatch(text_of(inputs["ref"]).strip()):
             return True
         own = True
+    if not changed <= folders:  # not known as another repository, so it may be this one
+        return True
     if not folders:
         return False
     if None in folders or not own:
         return True
-    named = [_default("working-directory", job, workflow)]
-    for step in tool_steps:
-        named += [step.get("run"), step.get("working-directory"), *inputs_of(step).values()]
-    if len(text_of(named[0])) > _SETTING_LENGTH:
+    return _may_read(folders, tool_steps, _default("working-directory", job, workflow))
+
+
+# Inputs of actions that hold a path, by a part of their name.
+_PATH_INPUT = re.compile(r"path|dir|root|scan-ref|args|target|inputs|package|image|sbom")
+
+
+def _may_read(folders: set[str | None], tool_steps: list[dict], default: object) -> bool:
+    """Whether a step names one of these folders, or a folder that is not known. `default`: where scripts start."""
+    if len(text_of(default)) > _SETTING_LENGTH:
         return True
-    return any(not folders.isdisjoint(_FOLDER.findall(text_of(text))) for text in named)
+    places = [default]
+    others = []
+    for step in tool_steps:
+        places.append(step.get("working-directory"))
+        others.append(step.get("run"))
+        for name, value in inputs_of(step).items():
+            (places if _PATH_INPUT.search(name) else others).append(value)
+    if any("$" in text_of(place) for place in places):
+        return True
+    names = folders | {".."}
+    return any(not names.isdisjoint(_FOLDER.findall(text_of(text))) for text in places + others)
 
 
 def tools_in_workflow(workflow: dict) -> dict[str, list[tuple[int, Use]]]:
@@ -299,6 +338,8 @@ def tools_in_workflow(workflow: dict) -> dict[str, list[tuple[int, Use]]]:
                 uses += [(number, replace(use, clear=use.clear and clear)) for use in dict.fromkeys(named)]
         if uses:
             tool_steps = [steps[number] for number in dict.fromkeys(number for number, _ in uses)]
+            if any(use.tool == "CodeQL" for _, use in uses):  # its first steps say what the last one analyzes
+                tool_steps += [step for step in steps if _CODEQL_STEP.match(text_of(step.get("uses")))]
             other_code = _checks_out_other_code(job, workflow, tool_steps)
             found[text_of(job_id)] = [(number, replace(use, other_code=other_code)) for number, use in uses]
     return found
@@ -468,10 +509,11 @@ def osv_callers(workflow: dict) -> dict[str, Use]:
         if not _OSV_REUSABLE.fullmatch(text_of(table_of(job).get("uses"))):
             continue
         inputs = inputs_of(job)
-        if osv_scans(text_of(inputs.get("scan-args"))):
+        use = osv_scanner(inputs.get("scan-args"))
+        if use is not None:
             other_code = bool(inputs.get("ref") or inputs.get("download-artifact"))
-            clear = not is_on(job.get("continue-on-error"))
-            found[text_of(job_id)] = Use("OSV-Scanner", DEPENDENCIES, clear, other_code)
+            clear = use.clear and not is_on(job.get("continue-on-error"))
+            found[text_of(job_id)] = replace(use, clear=clear, other_code=other_code)
     return found
 
 

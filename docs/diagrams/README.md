@@ -217,6 +217,10 @@ classDiagram
   }
   class release_settings {
   }
+  class release_updates {
+  }
+  class release_vulnerabilities {
+  }
   evgraph_rules --> approval_precedes_deployment
   evgraph_rules --> dataset_manifest_complete
   evgraph_rules --> model_version_has_training_provenance
@@ -230,6 +234,8 @@ classDiagram
   evgraph_rules --> release_integrity
   evgraph_rules --> release_reviews
   evgraph_rules --> release_settings
+  evgraph_rules --> release_updates
+  evgraph_rules --> release_vulnerabilities
   release_changes --> _release_graph
   release_checks --> _release_graph
   release_code_analysis --> _release_graph
@@ -242,12 +248,26 @@ classDiagram
   release_integrity --> _release_graph
   release_reviews --> _release_graph
   release_settings --> _release_graph
+  release_updates --> _release_graph
+  release_vulnerabilities --> _release_graph
 ```
 
 ### Classes
 
 ```mermaid
 classDiagram
+  class AdvisoryAgreesWithDatabaseRule {
+    evidence_strength : CROSS_CHECKED
+    id : str
+    name : str
+    none : str
+  }
+  class AdvisoryPublishedRule {
+    evidence_strength : FOUND_ONLY
+    id : str
+    name : str
+    none : str
+  }
   class ApprovalCoversMergedCodeRule {
     evidence_strength : RECORDED_BY_PLATFORM
     id : str
@@ -274,6 +294,13 @@ classDiagram
     id : str
     name : str
     place : str
+  }
+  class BuildToolUpdateMergedRule {
+    id : str
+    kind : str
+    known_by : str
+    name : str
+    words : str
   }
   class ChangeHasPullRequestRule {
     evidence_strength : RECORDED_BY_PLATFORM
@@ -347,6 +374,25 @@ classDiagram
     reasoning_class : STRUCTURAL
     evaluate(graph: EvidenceGraph) list[Finding]
   }
+  class DependabotAlertsFixedRule {
+    id : str
+    last : str
+    name : str
+    states : tuple
+  }
+  class DependabotAlertsHandledRule {
+    id : str
+    last : str
+    name : str
+    states : tuple
+  }
+  class DependencyUpdateMergedRule {
+    id : str
+    kind : str
+    known_by : str
+    name : str
+    words : str
+  }
   class DesignDocumentChangeReviewedRule {
     evidence_strength : RECORDED_BY_PLATFORM
     id : str
@@ -373,6 +419,11 @@ classDiagram
     id : str
     kind : str
     label : str
+    name : str
+  }
+  class FixedVersionReleasedRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
     name : str
   }
   class LockfileFoundRule {
@@ -523,6 +574,17 @@ classDiagram
     label : str
     name : str
   }
+  class _AdvisoryRule {
+    id : str
+    none : str
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class _AlertRule {
+    last : str
+    place : str
+    states : tuple[str, ...]
+  }
   class _AttestationRule {
     place : str
   }
@@ -545,6 +607,15 @@ classDiagram
     absent : str
     label : str
     place : str
+  }
+  class _UpdateRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    kind : str
+    known_by : str
+    reasoning_class : CONSISTENCY
+    words : str
+    evaluate(graph: EvidenceGraph) list[Finding]
   }
   CodeReviewRuleFoundRule --|> DocumentRule
   SecureCodingStandardFoundRule --|> DocumentRule
@@ -576,6 +647,14 @@ classDiagram
   EnvironmentHasProtectionRulesRule --|> LookupRule
   PrivateReportingEnabledRule --|> LookupRule
   TagRuleLimitsChangesRule --|> LookupRule
+  BuildToolUpdateMergedRule --|> _UpdateRule
+  DependencyUpdateMergedRule --|> _UpdateRule
+  AdvisoryAgreesWithDatabaseRule --|> _AdvisoryRule
+  AdvisoryPublishedRule --|> _AdvisoryRule
+  DependabotAlertsFixedRule --|> _AlertRule
+  DependabotAlertsHandledRule --|> _AlertRule
+  FixedVersionReleasedRule --|> _AdvisoryRule
+  _AlertRule --|> LookupRule
 ```
 
 ## `evgraph`
@@ -704,6 +783,22 @@ classDiagram
 
 ```mermaid
 classDiagram
+  class AdvisoryInfo {
+    database : str
+    fixed_versions : tuple[str, ...]
+    ghsa_id : str
+    published_at : datetime
+    released : tuple[str, ...]
+    severity : str | None
+  }
+  class AlertsRead {
+    allowed : bool
+    dismissed : int
+    fixed : int
+    last : datetime | None
+    last_fixed : datetime | None
+    missing_permission : str | None
+  }
   class AttestationsRead {
     asked : int
     files : int
@@ -739,6 +834,7 @@ classDiagram
     commits : tuple[CommitInfo, ...]
     previous : ReleaseInfo | None
     release
+    release_tags : tuple[str, ...] | None
     same_content : dict[str, str]
     status : str
   }
@@ -901,6 +997,7 @@ classDiagram
     release_checks : tuple[CheckInfo, ...]
     repo : str
     settings : SettingsRead | None
+    vulnerabilities : VulnerabilitiesRead | None
     workflow_runs : OptionalRead | None
   }
   class Report {
@@ -990,6 +1087,17 @@ classDiagram
     looked_at : int | None
     path : str
   }
+  class UpdateInfo {
+    bot : str
+    incomplete : bool
+    kinds : tuple[str, ...]
+    number : int
+  }
+  class VulnerabilitiesRead {
+    advisories : tuple[AdvisoryInfo, ...] | None
+    alerts
+    updates : tuple[UpdateInfo, ...]
+  }
   class _Builder {
     edges : list[EvidenceEdge]
     extended : bool
@@ -1009,6 +1117,7 @@ classDiagram
   class _Problem {
   }
   GitHubRefused --|> GitHubError
+  VulnerabilitiesRead --> AlertsRead : alerts
   SettingsRead --> AttestationsRead : attestations
   ReleaseSnapshot --> CommitRange : range
   SettingsRead --> OptionalRead : environments

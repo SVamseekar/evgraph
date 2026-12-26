@@ -1,11 +1,20 @@
 import importlib
+import pkgutil
 import subprocess
 
 import pytest
 
-from evgraph import scan_release
+from evgraph import reporters, scan_release
 from evgraph.adapters._github_client import GitHubError, repo_from_git_remote
 from evgraph.packs import PackError, read_pack
+from evgraph.reporters import (
+    framework_text_reporter,
+    json_reporter,
+    markdown_reporter,
+    oscal_reporter,
+    sarif_reporter,
+    text_reporter,
+)
 from evgraph_core import AdapterError
 from github_fakes import FakeClient, add_pull, check_run, commit, range_routes, review
 from pack_files import catalog, raw, rule, task
@@ -154,3 +163,61 @@ def test_without_an_installed_pack_the_report_is_plain(fake_github):
     report = scan_release(repo="o/r", token="t")
     assert report.framework is None
     assert "code-analysis" not in lookups(report)
+
+
+# --- No output shows an open alert ---
+
+ALERTS = "/repos/o/r/dependabot/alerts"
+# The number is long, so that it is not in a report by chance, as a part of a uuid.
+OPEN_WORDS = ("471147114711", "leaky-package", "GHSA-open-open-open", "open hole")
+SENTENCE = "Evgraph does not show open alerts, whether or not there are any"
+RENDERERS = {
+    "framework_text_reporter": lambda report: framework_text_reporter.to_framework_text(report.graph, report.framework),
+    "json_reporter": lambda report: json_reporter.to_json(report.graph, list(report.findings)),
+    "markdown_reporter": lambda report: markdown_reporter.to_markdown(report.graph, list(report.findings)),
+    "oscal_reporter": lambda report: oscal_reporter.to_oscal_assessment_results(report.graph, list(report.findings)),
+    "sarif_reporter": lambda report: sarif_reporter.to_sarif(report.graph, list(report.findings)),
+    "text_reporter": lambda report: text_reporter.to_text(report.graph, report.findings),
+}
+
+
+def alert(state):
+    """An alert with a word of OPEN_WORDS in every field that could name it."""
+    return {
+        "number": int(OPEN_WORDS[0]),
+        "state": state,
+        "html_url": f"https://github.com/o/r/security/dependabot/{OPEN_WORDS[0]}",
+        "security_advisory": {"ghsa_id": OPEN_WORDS[2], "summary": OPEN_WORDS[3]},
+        "dependency": {"package": {"name": OPEN_WORDS[1]}},
+        "fixed_at": "2026-01-02T00:00:00Z" if state == "fixed" else None,
+        "dismissed_at": None,
+    }
+
+
+def alert_report(fake_github, *alerts):
+    fake_github.routes[ALERTS] = list(alerts)
+    pack = read_pack(raw(catalog(task("D.1", rule("dependabot-alerts-handled")))), "demo/demo.json")
+    return scan_release(repo="o/r", token="t", framework=pack)
+
+
+@pytest.mark.parametrize("handled", [0, 3])
+def test_the_report_always_says_that_open_alerts_are_not_shown(fake_github, handled):
+    text = " ".join(alert_report(fake_github, *[alert("fixed")] * handled).to_text().split())
+    assert text.count(SENTENCE) == 1
+
+
+def test_every_reporter_is_checked():
+    assert set(RENDERERS) == {module.name for module in pkgutil.iter_modules(reporters.__path__)}
+
+
+@pytest.mark.parametrize("name", RENDERERS)
+def test_no_output_holds_an_alert(fake_github, name):
+    text = RENDERERS[name](alert_report(fake_github, *[alert("fixed")] * 3))
+    assert "3 fixed" in text
+    assert not any(word in text for word in OPEN_WORDS)
+
+
+def test_an_open_alert_gives_no_report(fake_github):
+    with pytest.raises(AdapterError) as error:
+        alert_report(fake_github, alert("fixed"), alert("open"))
+    assert not any(word in str(error.value) for word in OPEN_WORDS)

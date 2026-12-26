@@ -83,6 +83,13 @@ code_signed_by_person = "evgraph_rules.release_integrity:CodeSignedByPersonRule"
 release_immutable = "evgraph_rules.release_integrity:ReleaseImmutableRule"
 attestation_listed_for_release_files = "evgraph_rules.release_integrity:AttestationListedForReleaseFilesRule"
 provenance_or_sbom_attestation_listed = "evgraph_rules.release_integrity:ProvenanceOrSbomAttestationListedRule"
+advisory_published = "evgraph_rules.release_vulnerabilities:AdvisoryPublishedRule"
+advisory_agrees_with_database = "evgraph_rules.release_vulnerabilities:AdvisoryAgreesWithDatabaseRule"
+fixed_version_released = "evgraph_rules.release_vulnerabilities:FixedVersionReleasedRule"
+dependabot_alerts_handled = "evgraph_rules.release_vulnerabilities:DependabotAlertsHandledRule"
+dependabot_alerts_fixed = "evgraph_rules.release_vulnerabilities:DependabotAlertsFixedRule"
+dependency_update_merged = "evgraph_rules.release_updates:DependencyUpdateMergedRule"
+build_tool_update_merged = "evgraph_rules.release_updates:BuildToolUpdateMergedRule"
 
 [tool.setuptools.packages.find]
 where = ["src"]

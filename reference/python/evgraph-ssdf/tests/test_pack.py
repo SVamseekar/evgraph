@@ -81,6 +81,7 @@ LINKS = {
     "PO.1.2": [("security-requirements-found", True)],
     "PO.2.1": [("code-owner-review-required-by-branch-rule", True), ("code-owners-file-found", True)],
     "PO.3.1": [("security-tool-list-found", True)],
+    "PO.3.2": [("build-tool-update-merged", True)],
     "PO.4.1": [("security-criteria-found", True)],
     "PO.5.1": [("environment-has-protection-rules", True)],
     "PS.1.1": [
@@ -100,7 +101,8 @@ LINKS = {
     "PW.1.1": [("threat-model-found", True)],
     "PW.1.2": [("security-decision-record-found", True)],
     "PW.2.1": [("design-document-change-reviewed", True)],
-    "PW.4.1": [("lockfile-found", True)],
+    "PW.4.1": [("dependency-update-merged", True), ("lockfile-found", True)],
+    "PW.4.4": [("dependabot-alerts-handled", True)],
     "PW.5.1": [("secure-coding-standard-found", True), ("style-guide-found", False)],
     "PW.6.1": [("exact-build-tool-version-found", True)],
     "PW.6.2": [("compiler-safety-option-found", True)],
@@ -112,8 +114,10 @@ LINKS = {
     ],
     "PW.8.1": [("security-test-plan-found", True)],
     "PW.9.2": [("secure-settings-found", True)],
-    "RV.1.1": [("private-reporting-enabled", True)],
+    "RV.1.1": [("dependabot-alerts-handled", True), ("private-reporting-enabled", True)],
     "RV.1.3": [("security-policy-found", True)],
+    "RV.2.1": [("advisory-agrees-with-database", True), ("advisory-published", True)],
+    "RV.2.2": [("fixed-version-released", True), ("dependabot-alerts-fixed", True)],
 }
 
 # The NIST example each link is based on, and evgraph's reason where no example names what the rule looks for.
@@ -123,6 +127,7 @@ EXAMPLES = {
     ("PO.2.1", "code-owner-review-required-by-branch-rule"): "PO.2.1.7",
     ("PO.2.1", "code-owners-file-found"): "PO.2.1.7",
     ("PO.3.1", "security-tool-list-found"): "PO.3.1.2",
+    ("PO.3.2", "build-tool-update-merged"): "PO.3.2.5",
     ("PO.4.1", "security-criteria-found"): "PO.4.1.3",
     ("PS.1.1", "code-signed-by-person"): "PS.1.1.3",
     ("PS.2.1", "checksum-file-on-release"): "PS.2.1.1",
@@ -131,6 +136,7 @@ EXAMPLES = {
     ("PS.3.2", "sbom-file-on-release"): "PS.3.2.1",
     ("PW.1.2", "security-decision-record-found"): "PW.1.2.2",
     ("PW.2.1", "design-document-change-reviewed"): "PW.2.1.2",
+    ("PW.4.4", "dependabot-alerts-handled"): "PW.4.4.1",
     ("PW.5.1", "style-guide-found"): "PW.5.1.7",
     ("PW.6.2", "compiler-safety-option-found"): "PW.6.2.7",
     ("PW.7.1", "approval-required-by-branch-rule"): "PW.7.1.1",
@@ -139,7 +145,9 @@ EXAMPLES = {
     ("PW.7.2", "code-analysis-ran-on-release"): "PW.7.2.4",
     ("PW.8.1", "security-test-plan-found"): "PW.8.1.1",
     ("PW.9.2", "secure-settings-found"): "PW.9.2.2",
+    ("RV.1.1", "dependabot-alerts-handled"): "RV.1.1.1",
     ("RV.1.3", "security-policy-found"): "RV.1.3.1",
+    ("RV.2.2", "fixed-version-released"): "RV.2.2.4",
 }
 OWN_JUDGEMENTS = {
     ("PO.5.1", "environment-has-protection-rules"): "protection rules limit what can reach an environment",
@@ -152,6 +160,7 @@ OWN_JUDGEMENTS = {
     ("PS.2.1", "release-immutable"): "files that cannot be changed stay the ones that were released",
     ("PS.2.1", "signature-file-on-release"): "a signature lets users check where a file comes from",
     ("PW.1.1", "threat-model-found"): "a threat model is one of the forms of risk modeling that the task names",
+    ("PW.4.1", "dependency-update-merged"): "a merged update shows that components are maintained",
     ("PW.4.1", "lockfile-found"): "a lockfile records which versions of components are used",
     ("PW.5.1", "secure-coding-standard-found"):
         "a written standard shows which practices the project has chosen",
@@ -159,6 +168,10 @@ OWN_JUDGEMENTS = {
     ("PW.7.2", "approval-covers-merged-code"):
         "an approval of an earlier commit does not show that the merged code was reviewed",
     ("RV.1.1", "private-reporting-enabled"): "a private channel lets users report a vulnerability",
+    ("RV.2.1", "advisory-agrees-with-database"):
+        "two records that agree on severity show that the vulnerability was studied",
+    ("RV.2.1", "advisory-published"): "a published severity shows that the risk was looked at",
+    ("RV.2.2", "dependabot-alerts-fixed"): "an alert recorded as fixed shows a response",
 }
 
 

@@ -45,13 +45,24 @@ from evgraph_rules.release_settings import (
     PrivateReportingEnabledRule,
     TagRuleLimitsChangesRule,
 )
+from evgraph_rules.release_updates import BuildToolUpdateMergedRule, DependencyUpdateMergedRule
+from evgraph_rules.release_vulnerabilities import (
+    AdvisoryAgreesWithDatabaseRule,
+    AdvisoryPublishedRule,
+    DependabotAlertsFixedRule,
+    DependabotAlertsHandledRule,
+    FixedVersionReleasedRule,
+)
 
 __all__ = [
+    "AdvisoryAgreesWithDatabaseRule",
+    "AdvisoryPublishedRule",
     "ApprovalCoversMergedCodeRule",
     "ApprovalPrecedesDeploymentRule",
     "ApprovalRequiredByBranchRule",
     "AttestationListedForReleaseFilesRule",
     "BranchRuleLimitsChangesRule",
+    "BuildToolUpdateMergedRule",
     "ChangeHasPullRequestRule",
     "ChangeReviewedBySecondPersonRule",
     "ChecksPassedBeforeMergeRule",
@@ -63,9 +74,13 @@ __all__ = [
     "CodeSignedByPersonRule",
     "CompilerSafetyOptionFoundRule",
     "DatasetManifestCompleteRule",
+    "DependabotAlertsFixedRule",
+    "DependabotAlertsHandledRule",
+    "DependencyUpdateMergedRule",
     "DesignDocumentChangeReviewedRule",
     "EnvironmentHasProtectionRulesRule",
     "ExactBuildToolVersionFoundRule",
+    "FixedVersionReleasedRule",
     "LockfileFoundRule",
     "ModelVersionHasTrainingProvenanceRule",
     "PrivateReportingEnabledRule",

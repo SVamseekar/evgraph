@@ -319,7 +319,10 @@ def test_no_gate_reasons_without_a_framework(scans, capsys):
 
 @pytest.fixture
 def clean_release(monkeypatch):
-    """The real scan of a release with one approved pull request, whose checks passed. Only GitHub is replaced."""
+    """The real scan of a release with one approved pull request, whose checks passed. Only GitHub is replaced.
+
+    Gives the stand-in for GitHub, whose answers a test can change.
+    """
     path = Path(__file__).resolve().parents[2] / "evgraph" / "tests" / "github_fakes.py"
     spec = importlib.util.spec_from_file_location("github_fakes", path)
     fakes = importlib.util.module_from_spec(spec)
@@ -327,8 +330,10 @@ def clean_release(monkeypatch):
     routes = fakes.range_routes([fakes.commit("a")])
     fakes.add_pull(routes, 7, ["a"], reviews=[fakes.review(1)], runs=[fakes.check_run(11)])
     fakes.add_checks(routes, "new", [fakes.check_run(12)])
+    client = fakes.FakeClient(routes)
     monkeypatch.setenv("GH_TOKEN", "t")
-    monkeypatch.setattr(scan_module, "GitHubClient", lambda token: fakes.FakeClient(routes))
+    monkeypatch.setattr(scan_module, "GitHubClient", lambda token: client)
+    return client
 
 
 def _rules_about_files():
@@ -336,15 +341,19 @@ def _rules_about_files():
     return [*found_only, "design-document-change-reviewed"]
 
 
-# The repository of these tests has no rules, environments or private reporting, and its release has no
-# signature, no files and can be changed, so these are not met.
+# The repository of these tests has no rules, environments, private reporting, advisories or alerts, and its
+# release has no signature, no files and can be changed, so these are not met.
 SETTINGS_RULES = [
+    "advisory-agrees-with-database",
     "approval-required-by-branch-rule",
     "attestation-listed-for-release-files",
     "branch-rule-limits-changes",
     "code-owner-review-required-by-branch-rule",
     "code-signed-by-person",
+    "dependabot-alerts-fixed",
+    "dependabot-alerts-handled",
     "environment-has-protection-rules",
+    "fixed-version-released",
     "private-reporting-enabled",
     "provenance-or-sbom-attestation-listed",
     "release-immutable",
@@ -357,6 +366,7 @@ def _ignore(rule_ids):
 
 
 ANALYSIS = "code-analysis-ran-on-release"
+UPDATES = ["build-tool-update-merged", "dependency-update-merged"]
 NOT_LOOKED = f"evgraph: gate: {ANALYSIS}: INCONCLUSIVE: Evgraph did not look for a code analysis tool"
 
 
@@ -364,8 +374,8 @@ NOT_LOOKED = f"evgraph: gate: {ANALYSIS}: INCONCLUSIVE: Evgraph did not look for
     "arguments, code, reasons",
     [
         (["--strict", "--framework", "none"], 0, []),
-        (["--strict"], 1, [NOT_LOOKED]),
-        (["--strict", "--ignore", ANALYSIS], 0, []),
+        (["--strict", *_ignore(UPDATES)], 1, [NOT_LOOKED]),
+        (["--strict", *_ignore([*UPDATES, ANALYSIS])], 0, []),
         ([], 0, []),
     ],
 )
@@ -395,6 +405,62 @@ def test_gate_fails_on_a_setting_that_is_not_met(demo_pack, clean_release, capsy
     assert [line for line in capsys.readouterr().err.splitlines() if ": gate: " in line] == [
         "evgraph: gate: private-reporting-enabled: EXPECTATION_NOT_MET: Private vulnerability reporting is switched off"
     ]
+
+
+def test_an_update_that_was_not_found_fails_the_gate_only_with_strict(demo_pack, clean_release, capsys):
+    ignored = _ignore([*_rules_about_files(), *SETTINGS_RULES, ANALYSIS])
+    assert main(["release", "--repo", "o/r", "--gate", *ignored]) == 0
+    capsys.readouterr()
+    assert main(["release", "--repo", "o/r", "--gate", "--strict", *ignored]) == 1
+    reasons = [line for line in capsys.readouterr().err.splitlines() if ": gate: " in line]
+    assert sorted(line.split(": ")[2] for line in reasons) == UPDATES
+    assert all(": INCONCLUSIVE: No merged pull request of this release by" in line for line in reasons)
+
+
+def test_help_names_the_kinds_of_rules_that_can_fail_with_a_framework(monkeypatch, capsys):
+    monkeypatch.setenv("COLUMNS", "10000")
+    with pytest.raises(SystemExit):
+        main(["release", "--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert "settings, signatures, attestations, advisories or handled alerts is not met" in text
+
+
+ALERTS = "/repos/o/r/dependabot/alerts"
+OPEN_WORDS = ("471147114711", "leaky-package", "GHSA-open-open-open", "open hole")
+FORMATS = ["text", "json", "markdown", "sarif", "oscal"]
+
+
+@pytest.fixture
+def open_alert(clean_release):
+    """GitHub sends an open alert, although evgraph did not ask for one."""
+    clean_release.routes[ALERTS] = [{
+        "number": int(OPEN_WORDS[0]),
+        "state": "open",
+        "security_advisory": {"ghsa_id": OPEN_WORDS[2], "summary": OPEN_WORDS[3]},
+        "dependency": {"package": {"name": OPEN_WORDS[1]}},
+        "fixed_at": None,
+        "dismissed_at": None,
+    }]
+    return clean_release
+
+
+@pytest.mark.parametrize("output_format", FORMATS)
+def test_an_open_alert_leaves_no_output(demo_pack, open_alert, capsys, output_format):
+    """With a framework only text is available, and the other formats stop before GitHub is asked."""
+    assert main(["release", "--repo", "o/r", "--framework", "demo", "--format", output_format]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("evgraph: error: ")
+    assert not any(word in captured.err for word in OPEN_WORDS)
+    assert (ALERTS in open_alert.requests) == (output_format == "text")
+
+
+@pytest.mark.parametrize("output_format", FORMATS)
+def test_without_a_framework_no_format_asks_for_alerts(demo_pack, open_alert, capsys, output_format):
+    assert main(["release", "--repo", "o/r", "--framework", "none", "--format", output_format]) == 0
+    captured = capsys.readouterr()
+    assert not any(word in captured.out + captured.err for word in OPEN_WORDS)
+    assert ALERTS not in open_alert.requests
 
 
 class _PrivateRepository:

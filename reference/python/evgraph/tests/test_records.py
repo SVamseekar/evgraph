@@ -2,13 +2,21 @@ import base64
 import json
 
 import pytest
+from growth import read_fast
 
 from evgraph.adapters._records import (
     attestation_type,
     branch_rules,
     busiest_branch,
+    database_says,
+    fixed_versions,
+    handled,
     signature_kind,
     tag_signature_kind,
+    tag_versions,
+    update_kinds,
+    updater,
+    versions,
 )
 
 
@@ -201,3 +209,161 @@ def test_a_check_that_did_not_finish(state):
 ])
 def test_signature_of_a_tag(verification, expected):
     assert tag_signature_kind(verification) == expected
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("2.2.5, 2.3.2", ("2.2.5", "2.3.2")),
+        ("v3.0.6, v2.6.3", ("3.0.6", "2.6.3")),
+        (">= 1.2.0", ("1.2.0",)),
+        ("1.0.0-rc.1", ("1.0.0-rc.1",)),
+        ("", ()),
+        (None, ()),
+        ("none", ()),
+        ("5.x", ()),
+        ("2.0.0.", ("2.0.0",)),
+        ("1.2.3 1.2.3", ("1.2.3",)),
+        ("jo@1.2.3.4", ("1.2.3.4",)),
+    ],
+)
+def test_versions_are_read_from_free_text(text, expected):
+    assert versions(text) == expected
+
+
+@pytest.mark.parametrize(
+    "tag, version",
+    [
+        ("v1.2.3", "1.2.3"),
+        ("1.2.3", "1.2.3"),
+        ("api@1.2.3", "1.2.3"),
+        ("curl-8_24_0", "8.24.0"),
+        ("log4j-2.1", "2.1"),
+        ("v1.0.0-rc.1", "1.0.0-rc.1"),
+        ("nightly", None),
+    ],
+)
+def test_the_version_of_a_tag(tag, version):
+    assert tag_versions([tag]) == ({version: tag} if version else {})
+
+
+def test_the_first_tag_of_a_version_is_kept():
+    assert tag_versions(["v1.2.3", "1.2.3"]) == {"1.2.3": "v1.2.3"}
+
+
+def test_only_the_start_of_a_tag_is_read():
+    assert tag_versions(["a" * 300 + "-1.2.3"]) == {}
+
+
+def test_the_fixed_versions_of_all_packages_of_an_advisory():
+    found = {"vulnerabilities": [{"patched_versions": "1.2.3, 2.0.0"}, {"patched_versions": None}]}
+    again = {"vulnerabilities": found["vulnerabilities"] + [{"patched_versions": "v2.0.0"}]}
+    assert fixed_versions(found) == fixed_versions(again) == ("1.2.3", "2.0.0")
+    assert fixed_versions({"vulnerabilities": None}) == ()
+
+
+def advisory(severity="high", fixed="1.2.3", package={"name": "widget"}):
+    return {"severity": severity, "vulnerabilities": [{"package": package, "patched_versions": fixed}]}
+
+
+def entry(severity="high", fixed="1.2.3", withdrawn=None):
+    return {"severity": severity, "withdrawn_at": withdrawn, "vulnerabilities": [{"first_patched_version": fixed}]}
+
+
+@pytest.mark.parametrize(
+    "ours, theirs, expected",
+    [
+        (advisory(), entry(), "agrees"),
+        (advisory(fixed="v1.2.3, 2.0.0"), entry(), "agrees"),
+        (advisory("low"), entry(), "differs"),
+        (advisory(fixed="1.2.4"), entry(), "differs"),
+        (advisory(), None, "absent"),
+        (advisory(), entry(withdrawn="2026-01-01T00:00:00Z"), "absent"),
+        (advisory(fixed=""), entry(fixed=None), "agrees"),  # both say that no version fixes it
+        (advisory(None), entry(), "nothing"),  # no severity published: nothing to compare
+        (advisory(fixed=""), entry(), "nothing"),  # the project names no version
+        (advisory(), entry(fixed=None), "differs"),
+        (advisory(), {**entry(), "vulnerabilities": None}, "differs"),
+        # Without the name of a package, the database cannot be asked.
+        (advisory(package=None), None, "nothing"),
+        (advisory(package={"name": None}), None, "nothing"),
+        (advisory(package={"name": " "}), None, "nothing"),
+        ({"severity": "high", "vulnerabilities": None}, None, "nothing"),
+    ],
+)
+def test_what_the_database_says(ours, theirs, expected):
+    assert database_says(ours, theirs) == expected
+
+
+def test_handled_alerts_are_counted():
+    alerts = [{"state": "fixed"}, {"state": "dismissed"}, {"state": "fixed"}]
+    assert handled(alerts) == {"fixed": 2, "dismissed": 1}
+    assert handled([]) == {"fixed": 0, "dismissed": 0}
+
+
+SECRET = {"number": 4711, "security_advisory": {"ghsa_id": "GHSA-secret"}}
+
+
+@pytest.mark.parametrize("state", ["open", "auto_dismissed", "new", None, 4711, ["secret"], {"secret": "open"}])
+def test_other_alerts_are_refused_and_not_named(state):
+    with pytest.raises((TypeError, ValueError)) as error:
+        handled([{"state": "fixed"}, {**SECRET, "state": state}])
+    said = f"{error.value} {error.value.__cause__} {error.value.__context__}"
+    assert not any(word in said for word in ("open", "auto_dismissed", "new", "4711", "secret"))
+
+
+@pytest.mark.parametrize(
+    "alerts",
+    [[SECRET], ["secret"], [["secret"]], [None], {}, {"secret": "open"}, "", None],
+)
+def test_alerts_of_the_wrong_form_do_not_pass_as_handled(alerts):
+    with pytest.raises((KeyError, TypeError, ValueError)) as error:
+        handled(alerts)
+    said = f"{error.value!r} {error.value.__cause__} {error.value.__context__}"
+    assert not any(word in said for word in ("open", "4711", "secret"))
+
+
+@pytest.mark.parametrize(
+    "login, is_bot, expected",
+    [
+        ("dependabot", True, "Dependabot"),
+        ("renovate", True, "Renovate"),
+        ("dependabot", False, None),  # a person's account with such a name is no bot
+        ("github-actions", True, None),
+        (None, False, None),
+    ],
+)
+def test_the_bot_behind_an_update(login, is_bot, expected):
+    assert updater(login, is_bot) == expected
+
+
+@pytest.mark.parametrize(
+    "paths, expected",
+    [
+        (["go.mod", "go.sum"], {"components"}),
+        ([".github/workflows/ci.yml"], {"workflows"}),
+        (["a/action.yaml", "a/requirements-dev.txt"], {"workflows", "components"}),
+        (["README.md"], set()),
+        ([".github/workflows/x/readme.md"], set()),
+        (["docs/requirements.md"], set()),
+    ],
+)
+def test_what_an_update_changes(paths, expected):
+    assert update_kinds(paths) == expected
+
+
+@pytest.mark.parametrize("piece", ["1.", "1.1-", "v", "1.1.a", "9", ".1", "1_"])
+def test_hostile_text_is_read_fast(piece):
+    read_fast(lambda size: versions(piece * (size // len(piece)) + "!"))
+
+
+@pytest.mark.parametrize("piece", ["1.", "1_1", "-1.1", "a", "1.1-a.", "requirements"])
+def test_hostile_tags_and_paths_are_read_fast(piece):
+    read_fast(lambda size: tag_versions([piece * (size // len(piece)) + "!"]))
+    read_fast(lambda size: update_kinds([piece * (size // len(piece)) + "!"]))
+
+
+@pytest.mark.parametrize("item", [None, "widget", {}, {"package": "widget"}, {"package": {}}, {"package": {"name": 7}}])
+def test_an_advisory_of_the_wrong_form_is_refused(item):
+    with pytest.raises((KeyError, TypeError)):
+        database_says({"severity": "high", "vulnerabilities": [item]}, None)

@@ -1,9 +1,11 @@
-"""Judges what GitHub answered about branch rules, signatures and attestations. Pure functions."""
+"""Judges what GitHub answered about branch rules, signatures, attestations, security advisories, Dependabot
+alerts and updates by a bot. Pure functions."""
 
 from __future__ import annotations
 
 import base64
 import json
+import re
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -11,6 +13,44 @@ from dataclasses import dataclass
 # Signature states that mean GitHub's own check did not finish, so nothing is known about the signature.
 # For a tag, GitHub gives the same words as a reason, in small letters.
 _UNCHECKED = frozenset({"GPGVERIFY_UNAVAILABLE", "GPGVERIFY_ERROR", "OCSP_PENDING", "OCSP_ERROR"})
+
+_VERSION = re.compile(r"(?<![\w.])v?(\d+(?:\.\d+)+(?:[-+.]?[A-Za-z][\w.+-]*)?)(?![\w])")
+# A tag that is a version, perhaps after a name: v1.2.3, 1.2.3, api@1.2.3, curl-8_24_0.
+_VERSION_TAG = re.compile(r"(?:.*?[^A-Za-z0-9.])??v?(\d+(?:[._]\d+)+(?:[-+.]?[A-Za-z][\w.+-]*)?)")
+_TAG_LENGTH = 300  # no more of a tag is read
+
+# The states of an alert that was handled. No other alert is asked for.
+_HANDLED = ("fixed", "dismissed")
+
+_UPDATERS = {"dependabot": "Dependabot", "renovate": "Renovate"}
+_MANIFESTS = frozenset(
+    {
+        "go.mod",
+        "go.sum",
+        "package.json",
+        "package-lock.json",
+        "npm-shrinkwrap.json",
+        "yarn.lock",
+        "pnpm-lock.yaml",
+        "Cargo.toml",
+        "Cargo.lock",
+        "pyproject.toml",
+        "uv.lock",
+        "poetry.lock",
+        "Pipfile",
+        "Pipfile.lock",
+        "pdm.lock",
+        "Gemfile",
+        "Gemfile.lock",
+        "composer.json",
+        "composer.lock",
+        "pom.xml",
+        "build.gradle",
+        "build.gradle.kts",
+    }
+)
+_REQUIREMENTS = re.compile(r"requirements[^/]*\.(?:txt|in)")
+_WORKFLOW = re.compile(r"\.github/workflows/[^/]+\.ya?ml")
 
 
 def busiest_branch(bases: Iterable[str], default: str) -> str:
@@ -130,3 +170,84 @@ def tag_signature_kind(verification: dict | None) -> str:
     if reason == "unsigned":
         return "unsigned"
     return "unchecked" if reason.upper() in _UNCHECKED else "unverified"
+
+
+def versions(text: str | None) -> tuple[str, ...]:
+    """Every version in a free text such as '2.2.5, 2.3.2' or '>= v3.0.6', each once."""
+    return tuple(dict.fromkeys(_VERSION.findall(text or "")))
+
+
+def fixed_versions(advisory: dict) -> tuple[str, ...]:
+    """The versions that a security advisory of a repository names as fixed, for all its packages."""
+    items = advisory["vulnerabilities"] or ()
+    return tuple(dict.fromkeys(version for item in items for version in versions(item["patched_versions"])))
+
+
+def tag_versions(tags: Iterable[str]) -> dict[str, str]:
+    """The tag of each version, for tags that are a version. The first tag of a version is kept."""
+    known: dict[str, str] = {}
+    for tag in tags:
+        found = _VERSION_TAG.fullmatch(tag[:_TAG_LENGTH])
+        if found:
+            version = found[1] if "." in found[1] else found[1].replace("_", ".")
+            known.setdefault(version, tag)
+    return known
+
+
+def _names_a_package(advisory: dict) -> bool:
+    packages = [item["package"] for item in advisory["vulnerabilities"] or ()]
+    names = [package["name"] for package in packages if package is not None]
+    if not all(name is None or isinstance(name, str) for name in names):
+        raise TypeError("expected the name of a package")
+    return any(name and name.strip() for name in names)
+
+
+def database_says(advisory: dict, entry: dict | None) -> str:
+    """How GitHub's reviewed database compares with a security advisory of a repository.
+
+    `entry` is the record of the database, or None if it holds none. The answer is `agrees` (the same severity,
+    and a fixed version in common or none named by either), `differs`, `absent`, or `nothing`: the advisory names
+    no package to ask about, or gives no severity or no version to compare.
+    """
+    if not _names_a_package(advisory):
+        return "nothing"
+    if entry is None or entry["withdrawn_at"] is not None:
+        return "absent"
+    ours = set(fixed_versions(advisory))
+    theirs = {
+        version for item in entry["vulnerabilities"] or () for version in versions(item["first_patched_version"])
+    }
+    if advisory["severity"] is None or (theirs and not ours):
+        return "nothing"
+    same_fix = bool(ours & theirs) or not (ours or theirs)
+    return "agrees" if advisory["severity"] == entry["severity"] and same_fix else "differs"
+
+
+def handled(alerts: list[dict]) -> dict[str, int]:
+    """How many Dependabot alerts are fixed and dismissed.
+
+    Any other state must stop the report. No error holds a value from an alert.
+    """
+    if not isinstance(alerts, list):
+        raise TypeError("expected a list of alerts")
+    counts = Counter(alert["state"] for alert in alerts)
+    if set(counts) - set(_HANDLED):
+        raise ValueError("GitHub sent alerts that were not asked for")
+    return {state: counts[state] for state in _HANDLED}
+
+
+def updater(login: str | None, is_bot: bool) -> str | None:
+    """The update bot behind a pull request. A person's account with such a name is no bot."""
+    return _UPDATERS.get(login) if is_bot and login else None
+
+
+def update_kinds(paths: Iterable[str]) -> set[str]:
+    """`components`, `workflows`: what the changed files hold, by their names alone."""
+    kinds = set()
+    for path in paths:
+        name = path.rpartition("/")[2]
+        if _WORKFLOW.fullmatch(path) or name in ("action.yml", "action.yaml"):
+            kinds.add("workflows")
+        elif name in _MANIFESTS or _REQUIREMENTS.fullmatch(name):
+            kinds.add("components")
+    return kinds

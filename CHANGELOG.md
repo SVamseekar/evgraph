@@ -67,7 +67,8 @@ form `vX.Y.Z`.
     number behind `<`, `<=`, `≤` or `>` does not count as a fixed version.
   - how many Dependabot alerts were fixed or dismissed, and the date of the last one.
     Open alerts are never asked for, recorded or shown. When evgraph could read the
-    handled ones, the report says so, whether or not there are any open ones.
+    handled alerts, the report says that it does not show open ones. It says so whether
+    or not there are any.
   - merged pull requests of the release in which Dependabot or Renovate updated
     components, workflows or actions. Evgraph knows the bots by their usual accounts
     and the updates by common file names. Other updates are not recognized.

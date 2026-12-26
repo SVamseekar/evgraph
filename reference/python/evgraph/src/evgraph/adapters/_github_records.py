@@ -11,6 +11,7 @@ error of that read holds nothing that GitHub wrote and no address that it sent; 
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -56,6 +57,7 @@ from evgraph.adapters._records import (
 MAX_ATTESTED_FILES = 100
 _BRANCHES_PER_QUERY = 50  # pull requests of which only the branch is asked for
 _PACKAGES_PER_READ = 50
+_ADVISORY_ID = re.compile(r"GHSA(?:-[0-9A-Za-z]{4}){3}")
 
 _UPDATE_RULE = "requiredApprovingReviewCount requiresCodeOwnerReviews allowsForcePushes allowsDeletions"
 _SIGNATURE = "signature { isValid state wasSignedByGitHub signer { login } }"  # never its email
@@ -337,8 +339,10 @@ def _published_advisories(client: Any, repo: str) -> list[dict]:
     advisories = client.get_all(f"/repos/{repo}/security-advisories", {"state": "published"})
     if any(advisory["state"] != "published" for advisory in advisories):
         raise ValueError("GitHub sent advisories that were not asked for")
+    if not all(_ADVISORY_ID.fullmatch(advisory["ghsa_id"]) for advisory in advisories):
+        raise ValueError("GitHub sent an advisory with an id of another form")
     # A list that changes while its pages are read can repeat one.
-    return list({_checked(advisory["ghsa_id"], str): advisory for advisory in advisories}.values())
+    return list({advisory["ghsa_id"]: advisory for advisory in advisories}.values())
 
 
 def _compared(client: Any, snapshot: ReleaseSnapshot, advisories: list[dict]) -> tuple[AdvisoryInfo, ...]:

@@ -516,8 +516,8 @@ class _Builder:
         looked_at("advisories", "security/advisories", advisories is not None, {
             **({} if advisories is None else {"count": len(advisories)}), "as_of": "scan"})
         for advisory in advisories or ():
-            ghsa_id = clean_text(advisory.ghsa_id)
-            node = self._node(f"advisory_{ghsa_id}", "Advisory", f"security/advisories/{quote(ghsa_id)}", {
+            ghsa_id = advisory.ghsa_id  # its form was checked when it was read
+            node = self._node(f"advisory_{ghsa_id}", "Advisory", f"security/advisories/{ghsa_id}", {
                 "ghsa_id": ghsa_id,
                 "severity": None if advisory.severity is None else clean_text(advisory.severity),
                 "published_at": _iso(advisory.published_at),

@@ -60,6 +60,13 @@ def test_no_recognized_update(rule_class, known, pulls, end, cited):
     assert found.cited_node_ids == ("release_v1.1.0", *cited)
 
 
+def test_updates_are_named_in_the_order_of_their_numbers():
+    found = only(DependencyUpdateMergedRule, update(100, "components"), update(9, "components"))
+    assert found.statement.endswith(": #9 and #100")
+    unseen = only(DependencyUpdateMergedRule, update(100, incomplete=True), update(9, incomplete=True))
+    assert unseen.statement.endswith(" all files of #9 and #100")
+
+
 def test_an_update_with_unseen_files_still_counts():
     found = only(DependencyUpdateMergedRule, update(1, "components", incomplete=True))
     assert found.outcome is Outcome.EXPECTATION_MET

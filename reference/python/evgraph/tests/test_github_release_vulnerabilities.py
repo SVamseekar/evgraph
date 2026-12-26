@@ -44,6 +44,10 @@ DISMISSED = {**SECRET, "number": 13, "state": "dismissed", "dismissed_at": "2026
 SECRET_WORDS = ("4711", "leaky", "GHSA", "open", "hole")
 
 
+def ghsa(number):
+    return f"GHSA-0000-0000-{number:04}"
+
+
 def advisory(ghsa_id, *, state="published", severity="high", fixed="1.1.0", package="widget"):
     return {
         "ghsa_id": ghsa_id,
@@ -262,19 +266,19 @@ def test_only_published_advisories_are_asked_for():
 @pytest.mark.parametrize("state", ["draft", "triage", "closed", None])
 def test_a_draft_advisory_stops_the_report(state):
     with pytest.raises(AdapterError) as error:
-        scanned(advisories=[advisory("GHSA-1"), advisory("GHSA-draft", state=state)])
+        scanned(advisories=[advisory(ghsa(1)), advisory("GHSA-0000-0000-000d", state=state)])
     assert "GHSA" not in everything_said(error.value)
 
 
 def test_an_advisory_with_its_release_and_the_database():
     graph, client = scanned(
-        advisories=[advisory("GHSA-1", fixed="1.1.0, 0.9.9")], database=[entry("GHSA-1", fixed="1.1.0")]
+        advisories=[advisory(ghsa(1), fixed="1.1.0, 0.9.9")], database=[entry(ghsa(1), fixed="1.1.0")]
     )
-    node = graph.node("advisory_GHSA-1")
+    node = graph.node(f"advisory_{ghsa(1)}")
     assert node.type == "Advisory"
-    assert node.source["url"] == "https://github.com/o/r/security/advisories/GHSA-1"
+    assert node.source["url"] == "https://github.com/o/r/security/advisories/GHSA-0000-0000-0001"
     assert node.attributes == {
-        "ghsa_id": "GHSA-1",
+        "ghsa_id": ghsa(1),
         "severity": "high",
         "published_at": "2026-01-10T00:00:00Z",
         "fixed_versions": ["1.1.0", "0.9.9"],
@@ -282,7 +286,7 @@ def test_an_advisory_with_its_release_and_the_database():
         "database": "agrees",
         "as_of": "scan",
     }
-    assert ("release_v1.1.0", "HAS_ADVISORY", "advisory_GHSA-1") in {
+    assert ("release_v1.1.0", "HAS_ADVISORY", f"advisory_{ghsa(1)}") in {
         (e.source_id, e.type, e.target_id) for e in graph.edges
     }
     assert place(graph, "advisories") == {"place": "advisories", "result": "looked", "count": 1, "as_of": "scan"}
@@ -291,21 +295,21 @@ def test_an_advisory_with_its_release_and_the_database():
 
 def test_what_the_database_holds_for_each_advisory():
     graph, client = scanned(
-        advisories=[advisory("GHSA-1"), advisory("GHSA-2", package="gadget"), advisory("GHSA-3"),
-                    advisory("GHSA-4", package=None)],
-        database=[entry("GHSA-2", severity="low"), entry("GHSA-1"), entry("GHSA-9")],
+        advisories=[advisory(ghsa(1)), advisory(ghsa(2), package="gadget"), advisory(ghsa(3)),
+                    advisory(ghsa(4), package=None)],
+        database=[entry(ghsa(2), severity="low"), entry(ghsa(1)), entry(ghsa(9))],
     )
     found = {n.attributes["ghsa_id"]: n.attributes["database"] for n in graph.nodes if n.type == "Advisory"}
-    assert found == {"GHSA-1": "agrees", "GHSA-2": "differs", "GHSA-3": "absent", "GHSA-4": "nothing"}
+    assert found == {ghsa(1): "agrees", ghsa(2): "differs", ghsa(3): "absent", ghsa(4): "nothing"}
     assert client.params[DATABASE] == {"affects": "gadget,widget"}
 
 
 def test_a_record_found_by_the_package_of_another_advisory_is_compared():
     graph, client = scanned(
-        advisories=[advisory("GHSA-1"), advisory("GHSA-2", package="")], database=[entry("GHSA-1"), entry("GHSA-2")]
+        advisories=[advisory(ghsa(1)), advisory(ghsa(2), package="")], database=[entry(ghsa(1)), entry(ghsa(2))]
     )
     assert client.params[DATABASE] == {"affects": "widget"}
-    assert [graph.node(f"advisory_GHSA-{i}").attributes["database"] for i in (1, 2)] == ["agrees", "agrees"]
+    assert [graph.node(f"advisory_{ghsa(i)}").attributes["database"] for i in (1, 2)] == ["agrees", "agrees"]
 
 
 def test_the_database_is_asked_for_50_packages_at_a_time():
@@ -317,26 +321,27 @@ def test_the_database_is_asked_for_50_packages_at_a_time():
                 asked.append(params["affects"].split(","))
             return super().get_all(path, params, key)
 
-    scanned(advisories=[advisory(f"GHSA-{i}", package=f"p{i}") for i in range(101)], client=Client)
+    scanned(advisories=[advisory(ghsa(i), package=f"p{i}") for i in range(101)], client=Client)
     assert [len(names) for names in asked] == [50, 50, 1]
     assert len({name for names in asked for name in names}) == 101
 
 
 def test_an_advisory_that_github_sends_twice_counts_once():
     """A list that changes while its pages are read can repeat one."""
-    graph, _ = scanned(advisories=[advisory("GHSA-1"), advisory("GHSA-2"), advisory("GHSA-1")])
+    graph, _ = scanned(advisories=[advisory(ghsa(1)), advisory(ghsa(2)), advisory(ghsa(1))])
     assert place(graph, "advisories")["count"] == 2
     linked = [e.target_id for e in graph.edges if e.type == "HAS_ADVISORY"]
-    assert linked == [n.id for n in graph.nodes if n.type == "Advisory"] == ["advisory_GHSA-1", "advisory_GHSA-2"]
+    assert linked == [n.id for n in graph.nodes if n.type == "Advisory"]
+    assert linked == [f"advisory_{ghsa(1)}", f"advisory_{ghsa(2)}"]
 
 
 @pytest.mark.parametrize("answer", [refused("no"), refused(BY_INTEGRATION), not_found()])
 def test_a_refused_database_beside_allowed_advisories(answer):
-    graph, _ = scanned(advisories=[advisory("GHSA-1"), advisory("GHSA-2", package=None)], database=answer)
+    graph, _ = scanned(advisories=[advisory(ghsa(1)), advisory(ghsa(2), package=None)], database=answer)
     assert place(graph, "advisories")["result"] == "looked"
-    assert graph.node("advisory_GHSA-1").attributes["database"] == "not-allowed"
-    assert graph.node("advisory_GHSA-1").attributes["released"] == ["v1.1.0"]
-    assert graph.node("advisory_GHSA-2").attributes["database"] == "nothing"  # could not be asked about anyway
+    assert graph.node(f"advisory_{ghsa(1)}").attributes["database"] == "not-allowed"
+    assert graph.node(f"advisory_{ghsa(1)}").attributes["released"] == ["v1.1.0"]
+    assert graph.node(f"advisory_{ghsa(2)}").attributes["database"] == "nothing"  # could not be asked about anyway
 
 
 @pytest.mark.parametrize("answer", [refused("no"), refused(BY_INTEGRATION), not_found()])
@@ -348,11 +353,11 @@ def test_refused_advisories(answer):
 
 
 def test_empty_fields_of_an_advisory():
-    nothing = {**advisory("GHSA-1", severity=None), "vulnerabilities": None}
-    no_package = advisory("GHSA-2")
+    nothing = {**advisory(ghsa(1), severity=None), "vulnerabilities": None}
+    no_package = advisory(ghsa(2))
     no_package["vulnerabilities"][0]["package"] = None
     graph, client = scanned(advisories=[nothing, no_package])
-    first, second = (graph.node(f"advisory_GHSA-{i}").attributes for i in (1, 2))
+    first, second = (graph.node(f"advisory_{ghsa(i)}").attributes for i in (1, 2))
     assert (first["severity"], first["fixed_versions"], first["released"], first["database"]) == (
         None, [], [], "nothing")
     assert (second["fixed_versions"], second["database"]) == (["1.1.0"], "nothing")
@@ -360,14 +365,23 @@ def test_empty_fields_of_an_advisory():
 
 
 def test_a_package_that_cannot_be_asked_about():
-    graph, client = scanned(advisories=[advisory("GHSA-1", package="one, two"), advisory("GHSA-2", package="@a/b")])
+    graph, client = scanned(advisories=[advisory(ghsa(1), package="one, two"), advisory(ghsa(2), package="@a/b")])
     assert client.params[DATABASE] == {"affects": "@a/b"}
-    assert [graph.node(f"advisory_GHSA-{i}").attributes["database"] for i in (1, 2)] == ["nothing", "absent"]
+    assert [graph.node(f"advisory_{ghsa(i)}").attributes["database"] for i in (1, 2)] == ["nothing", "absent"]
 
 
 @pytest.mark.parametrize("change", [
     {"ghsa_id": None},
     {"ghsa_id": 7},
+    {"ghsa_id": ""},
+    {"ghsa_id": "GHSA-1"},
+    {"ghsa_id": "GHSA-0000-0000-00001"},
+    {"ghsa_id": "CVE-0000-0000-0001"},
+    # These could become equal to another id after cleaning.
+    {"ghsa_id": "GHSA-0000-0000-0001\u200b"},
+    {"ghsa_id": "GHSA-0000-0000-0001\n"},
+    {"ghsa_id": "GHSA-0000-0000-0001 jo@corp.example"},
+    {"ghsa_id": "GHSA-0000-0000-000\u0661"},  # a digit of another script
     {"severity": 7},
     {"severity": ["high"]},
     {"published_at": None},
@@ -379,32 +393,32 @@ def test_a_package_that_cannot_be_asked_about():
 ])
 def test_an_advisory_of_the_wrong_form_stops_the_report(change):
     with pytest.raises(AdapterError, match="unexpected answer"):
-        scanned(advisories=[{**advisory("GHSA-1"), **change}])
+        scanned(advisories=[{**advisory(ghsa(1)), **change}])
 
 
 def test_with_since_the_releases_are_read_only_for_advisories():
     without, asked = scanned(since="v1.0.0")
     assert not {RELEASES, DATABASE} & set(asked.requests)
     assert place(without, "advisories")["count"] == 0
-    graph, asked = scanned(since="v1.0.0", advisories=[advisory("GHSA-1", fixed="1.0.0, 1.1.0")])
+    graph, asked = scanned(since="v1.0.0", advisories=[advisory(ghsa(1), fixed="1.0.0, 1.1.0")])
     assert asked.requests.count(RELEASES) == 1
-    assert graph.node("advisory_GHSA-1").attributes["released"] == ["v1.0.0", "v1.1.0"]
+    assert graph.node(f"advisory_{ghsa(1)}").attributes["released"] == ["v1.0.0", "v1.1.0"]
 
 
 def test_drafts_are_no_releases():
     def change(routes):
         routes[RELEASES] = [*routes[RELEASES], release("v0.9.0", draft=True)]
 
-    graph, _ = scanned(change=change, advisories=[advisory("GHSA-1", fixed="0.9.0")])
-    assert graph.node("advisory_GHSA-1").attributes["released"] == []
+    graph, _ = scanned(change=change, advisories=[advisory(ghsa(1), fixed="0.9.0")])
+    assert graph.node(f"advisory_{ghsa(1)}").attributes["released"] == []
 
 
 def test_the_scanned_release_wins_among_releases_with_one_version():
     def change(routes):
         routes[RELEASES] = [release("api@1.1.0"), *routes[RELEASES]]
 
-    graph, _ = scanned(change=change, advisories=[advisory("GHSA-1")])
-    assert graph.node("advisory_GHSA-1").attributes["released"] == ["v1.1.0"]
+    graph, _ = scanned(change=change, advisories=[advisory(ghsa(1))])
+    assert graph.node(f"advisory_{ghsa(1)}").attributes["released"] == ["v1.1.0"]
 
 
 @pytest.mark.parametrize("tag, fixed, released", [
@@ -417,40 +431,40 @@ def test_the_scanned_release_wins_among_releases_with_one_version():
 ])
 def test_a_release_with_the_number_of_a_fixed_version(tag, fixed, released):
     routes = range_routes([commit("a")], tag=tag, previous="v1.0.0" if tag.startswith("v") else "1.0.0")
-    routes[ADVISORIES] = [advisory("GHSA-1", fixed=fixed)]
+    routes[ADVISORIES] = [advisory(ghsa(1), fixed=fixed)]
     graph = GitHubReleaseAdapter().scan(FakeClient(routes), GitHubReleaseSource("o/r", extended=True))
-    assert graph.node("advisory_GHSA-1").attributes["released"] == released
+    assert graph.node(f"advisory_{ghsa(1)}").attributes["released"] == released
 
 
 def test_fixed_versions_are_recorded_as_the_advisory_writes_them():
-    graph, _ = scanned(advisories=[advisory("GHSA-1", fixed="1.1, 1.1.0, 7.1.2-33, <1.5")])
-    assert graph.node("advisory_GHSA-1").attributes["fixed_versions"] == ["1.1", "1.1.0", "7.1.2-33"]
+    graph, _ = scanned(advisories=[advisory(ghsa(1), fixed="1.1, 1.1.0, 7.1.2-33, <1.5")])
+    assert graph.node(f"advisory_{ghsa(1)}").attributes["fixed_versions"] == ["1.1", "1.1.0", "7.1.2-33"]
 
 
 def test_a_tag_with_an_email_address_is_cleaned():
     def change(routes):
         routes[RELEASES] = [*routes[RELEASES], release("jo@corp.example-0.9.0", "2025-01-01T00:00:00Z")]
 
-    graph, _ = scanned(change=change, advisories=[advisory("GHSA-1", fixed="0.9.0")])
-    assert graph.node("advisory_GHSA-1").attributes["released"] == ["[email removed]"]
+    graph, _ = scanned(change=change, advisories=[advisory(ghsa(1), fixed="0.9.0")])
+    assert graph.node(f"advisory_{ghsa(1)}").attributes["released"] == ["[email removed]"]
     assert "corp.example" not in json.dumps(graph_to_dict(graph))
 
 
 def test_the_tag_of_the_scanned_release_is_written_as_in_its_node():
     tag = "jo@corp.example-1.1.0"
     routes = range_routes([commit("a")], tag=tag, previous="jo@corp.example-1.0.0")
-    routes[ADVISORIES] = [advisory("GHSA-1")]
+    routes[ADVISORIES] = [advisory(ghsa(1))]
     add_tag(routes, "jo%40corp.example-1.1.0", "new")
     add_tag(routes, "jo%40corp.example-1.0.0", "old")
     routes[f"{RELEASES}/tags/jo%40corp.example-1.1.0"] = release(tag)
     graph = GitHubReleaseAdapter().scan(FakeClient(routes), GitHubReleaseSource("o/r", extended=True))
     target = next(n for n in graph.nodes if n.type == "Release" and n.attributes["is_target"])
-    assert graph.node("advisory_GHSA-1").attributes["released"] == [target.attributes["tag"]]
+    assert graph.node(f"advisory_{ghsa(1)}").attributes["released"] == [target.attributes["tag"]]
 
 
 def test_texts_of_an_advisory_are_cleaned():
-    graph, _ = scanned(advisories=[advisory("GHSA-1", severity="high jo@corp.example")])
-    assert graph.node("advisory_GHSA-1").attributes["severity"] == "high [email removed]"
+    graph, _ = scanned(advisories=[advisory(ghsa(1), severity="high jo@corp.example")])
+    assert graph.node(f"advisory_{ghsa(1)}").attributes["severity"] == "high [email removed]"
 
 
 # --- Updates ---
@@ -537,7 +551,7 @@ def test_a_pull_request_from_before_the_release_is_no_update_of_it():
 ])
 def test_a_failure_of_an_optional_read_stops_the_report(route, failure):
     with pytest.raises(AdapterError, match=str(failure)):
-        scanned(advisories=[advisory("GHSA-1")], change=lambda routes: routes.update({route: failure}))
+        scanned(advisories=[advisory(ghsa(1))], change=lambda routes: routes.update({route: failure}))
 
 
 @pytest.mark.parametrize("needed", ["files", "releases"])
@@ -555,6 +569,6 @@ def test_a_required_read_that_is_refused_gives_the_usual_message(needed, monkeyp
             routes[RELEASES] = refused(BY_INTEGRATION)
 
     with pytest.raises(AdapterError) as error:
-        scanned(pull=("dependabot", "Bot", []), advisories=[advisory("GHSA-1")], since="v1.0.0", change=change,
+        scanned(pull=("dependabot", "Bot", []), advisories=[advisory(ghsa(1))], since="v1.0.0", change=change,
                 client=Client)
     assert WORKFLOW_MESSAGE in str(error.value)

@@ -5,7 +5,6 @@ from evgraph_rules.model_version_has_training_provenance import (
 )
 from evgraph_rules.release_changes import ChangeHasPullRequestRule
 from evgraph_rules.release_checks import ChecksPassedBeforeMergeRule, ReleaseChecksPassedRule
-from evgraph_rules.release_code_analysis import CodeAnalysisRanOnReleaseRule
 from evgraph_rules.release_design import DesignDocumentChangeReviewedRule
 from evgraph_rules.release_documents import (
     CodeReviewRuleFoundRule,
@@ -45,6 +44,13 @@ from evgraph_rules.release_settings import (
     PrivateReportingEnabledRule,
     TagRuleLimitsChangesRule,
 )
+from evgraph_rules.release_tools import (
+    CodeAnalysisRanOnReleaseRule,
+    DependencyScanRanOnReleaseRule,
+    ScheduledSecurityScanRanRule,
+    SecurityTestRanOnReleaseRule,
+    SecurityToolRanOnReleaseRule,
+)
 from evgraph_rules.release_updates import BuildToolUpdateMergedRule, DependencyUpdateMergedRule
 from evgraph_rules.release_vulnerabilities import (
     AdvisoryAgreesWithDatabaseRule,
@@ -76,6 +82,7 @@ __all__ = [
     "DatasetManifestCompleteRule",
     "DependabotAlertsFixedRule",
     "DependabotAlertsHandledRule",
+    "DependencyScanRanOnReleaseRule",
     "DependencyUpdateMergedRule",
     "DesignDocumentChangeReviewedRule",
     "EnvironmentHasProtectionRulesRule",
@@ -89,6 +96,7 @@ __all__ = [
     "ReleaseHistoryContinuousRule",
     "ReleaseImmutableRule",
     "SbomFileOnReleaseRule",
+    "ScheduledSecurityScanRanRule",
     "SecureCodingStandardFoundRule",
     "SecureSettingsFoundRule",
     "SecurityCriteriaFoundRule",
@@ -96,7 +104,9 @@ __all__ = [
     "SecurityPolicyFoundRule",
     "SecurityRequirementsFoundRule",
     "SecurityTestPlanFoundRule",
+    "SecurityTestRanOnReleaseRule",
     "SecurityToolListFoundRule",
+    "SecurityToolRanOnReleaseRule",
     "SignatureFileOnReleaseRule",
     "StyleGuideFoundRule",
     "TagRuleLimitsChangesRule",

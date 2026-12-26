@@ -57,7 +57,7 @@ def _failed_undated(check: EvidenceNode) -> bool:
     return _finished_at(check) is None and conclusion not in (None, "success", *NOT_JUDGED)
 
 
-def _without_copies(checks: list[EvidenceNode]) -> list[EvidenceNode]:
+def without_copies(checks: list[EvidenceNode]) -> list[EvidenceNode]:
     """Each finished run once.
 
     Re-running some jobs of a workflow copies its other finished jobs into the new attempt, with a new
@@ -103,7 +103,7 @@ def _named(checks: list[EvidenceNode]) -> str:
 
 def judge_checks(checks: list[EvidenceNode], cutoff: datetime) -> tuple[Outcome, str]:
     """The outcome at the cutoff, and a summary of what was counted."""
-    checks = _without_copies(checks)
+    checks = without_copies(checks)
     timed = [c for c in checks if _finished_at(c) is not None]
     in_time = _latest([c for c in timed if _finished_at(c) <= cutoff])
     late = sum(_finished_at(c) > cutoff for c in timed)

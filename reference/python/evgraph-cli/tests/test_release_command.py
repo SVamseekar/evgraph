@@ -367,20 +367,26 @@ def _ignore(rule_ids):
 
 ANALYSIS = "code-analysis-ran-on-release"
 UPDATES = ["build-tool-update-merged", "dependency-update-merged"]
-NOT_LOOKED = f"evgraph: gate: {ANALYSIS}: INCONCLUSIVE: Evgraph did not look for a code analysis tool"
+# GitHub lists no workflow run for the release of these tests, and it was published long ago.
+TOOLS = [ANALYSIS, "dependency-scan-ran-on-release", "security-test-ran-on-release", "security-tool-ran-on-release"]
+NO_RUNS = [
+    f"evgraph: gate: {rule_id}: INCONCLUSIVE: GitHub lists no workflow run for the released commit; "
+    "it removes old ones after some time"
+    for rule_id in TOOLS
+]
 
 
 @pytest.mark.parametrize(
     "arguments, code, reasons",
     [
         (["--strict", "--framework", "none"], 0, []),
-        (["--strict", *_ignore(UPDATES)], 1, [NOT_LOOKED]),
-        (["--strict", *_ignore([*UPDATES, ANALYSIS])], 0, []),
+        (["--strict", *_ignore(UPDATES)], 1, NO_RUNS),
+        (["--strict", *_ignore([*UPDATES, *TOOLS])], 0, []),
         ([], 0, []),
     ],
 )
 def test_gate_of_a_clean_release(demo_pack, clean_release, capsys, arguments, code, reasons):
-    """With any framework, evgraph says that it did not look for code analysis, and --strict fails on that."""
+    """With any framework, evgraph says that it cannot tell which security tools ran, and --strict fails on that."""
     # The release has no documents, so the rules that look for one, or for its review, are left out.
     ignored = _ignore([*_rules_about_files(), *SETTINGS_RULES])
     assert main(["release", "--repo", "o/r", "--gate", *arguments, *ignored]) == code
@@ -408,7 +414,7 @@ def test_gate_fails_on_a_setting_that_is_not_met(demo_pack, clean_release, capsy
 
 
 def test_an_update_that_was_not_found_fails_the_gate_only_with_strict(demo_pack, clean_release, capsys):
-    ignored = _ignore([*_rules_about_files(), *SETTINGS_RULES, ANALYSIS])
+    ignored = _ignore([*_rules_about_files(), *SETTINGS_RULES, *TOOLS])
     assert main(["release", "--repo", "o/r", "--gate", *ignored]) == 0
     capsys.readouterr()
     assert main(["release", "--repo", "o/r", "--gate", "--strict", *ignored]) == 1

@@ -93,15 +93,15 @@ Demo Rules 1.0. The mapping was not reviewed by an expert.
 Who looked?
   D.1  A second person who can push approved 1 of 4 changes before merge. No such approval: #8, #9,
        6400000.
-       Evgraph did not look for a code analysis tool.
+       GitHub lists no workflow run for the released commit; it removes old ones after some time.
        Recorded by GitHub. Does not show that the reviewer looked for problems.
   Not visible from here:
   D.2  Did not look: evgraph does not check this yet.
 
 How was it built?
   Not visible from here:
-  D.3  Evgraph did not look for a code analysis tool.
-       Reason: did not look.
+  D.3  GitHub lists no workflow run for the released commit; it removes old ones after some time.
+       Reason: GitHub no longer has it, or may not.
 
 Cannot be seen in a repository: 1 task
   D.4
@@ -141,7 +141,7 @@ def test_nothing_approved_is_not_visible():
     who = text.split("Who looked?\n")[1].split("\n\n")[0]
     assert who.startswith("  Not visible from here:\n  D.1  No second person who can push approved any of 2 changes")
     assert "before merge: #1, #2." in who
-    assert "Reason: not there; did not look." in who
+    assert "Reason: not there; GitHub no longer has it, or may not." in who
     assert "Recorded by GitHub" not in text
 
 
@@ -244,9 +244,9 @@ def test_related_rules_come_last_and_are_no_evidence():
     text = framework_report(small_routes(), content).to_text()
     assert """\
   Not visible from here:
-  D.1  Evgraph did not look for a code analysis tool.
+  D.1  GitHub lists no workflow run for the released commit; it removes old ones after some time.
        Related: v1.0.0 is part of v1.1.0's history.
-       Reason: did not look.
+       Reason: GitHub no longer has it, or may not.
 """ in text
 
 
@@ -282,10 +282,10 @@ def test_failed_release_check_is_not_called_invisible():
        Recorded by GitHub. Does not show that the reviewer looked closely.
   D.2  v1.1.0: not every check that finished before release had passed by then (1 did not pass: lint
        (failure)).
-       Evgraph did not look for a code analysis tool.
-       Reason: did not look.
+       GitHub lists no workflow run for the released commit; it removes old ones after some time.
+       Reason: GitHub no longer has it, or may not.
   Not visible from here:
-  D.1  Evgraph did not look""" in text
+  D.1  GitHub lists no workflow run""" in text
 
 
 def test_approval_by_a_deleted_account_is_not_called_invisible():
@@ -446,9 +446,9 @@ def test_missing_permission_is_in_the_first_lines():
 def test_affected_tasks_say_so_and_the_others_stay():
     text = flat(framework_report(without_actions(), PACK))
     assert "approved 1 of 4 changes before merge" in text
-    assert ("D.3 Code analysis: GitHub did not show evgraph the workflow runs of the released commit. "
+    assert ("D.3 GitHub did not show evgraph the workflow runs of the released commit. "
             "Reason: not allowed to look.") in text
-    assert "did not look for a code analysis tool" not in text
+    assert "GitHub lists no workflow run" not in text
 
 
 def test_no_line_without_a_known_permission():

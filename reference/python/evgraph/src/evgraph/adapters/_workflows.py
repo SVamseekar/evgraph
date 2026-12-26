@@ -242,15 +242,23 @@ def _folders_of_script(text: str) -> Iterator[tuple[str, bool]]:
 _FOLDER = re.compile(r"[\w.-]+")
 _RUNNER_TEMP = re.compile(r"\$\{\{\s*runner\.temp\s*\}\}", re.IGNORECASE)
 # Places outside the main folder. actions/checkout cannot write there, but git can.
-_OUTSIDE = re.compile(r"(?:/tmp|\$RUNNER_TEMP|\$\{RUNNER_TEMP\}|\.\.)/+(?=[^/])")
+_OUTSIDE = re.compile(r"(?:/(tmp)|\$(RUNNER_TEMP)|\$\{(RUNNER_TEMP)\}|(\.\.))/+(?=[^/])")
 
 
-def _top_folder(path: object) -> str | None:
-    """The first folder of a path beside the main folder. None if the path is, or may be, the main folder."""
-    if not isinstance(path, str) or path.startswith(("/", "~")) or ".." in path.split("/"):
+def _top_folder(path: object, by_git: bool = False) -> tuple[str, str] | None:
+    """The first folder of a path beside the main folder, after the place where it is: "" is the main folder.
+
+    None if the path is, or may be, the main folder.
+    """
+    if not isinstance(path, str):
+        return None
+    outside = _OUTSIDE.match(path) if by_git else None
+    place = outside[outside.lastindex] if outside else ""
+    path = path[outside.end() :] if outside else path
+    if path.startswith(("/", "~")) or ".." in path.split("/"):
         return None
     top = posixpath.normpath(path).split("/")[0] if path else "."
-    return top if top != "." and _FOLDER.fullmatch(top) and "EXPRESSION" not in top else None
+    return (place, top) if top != "." and _FOLDER.fullmatch(top) and "EXPRESSION" not in top else None
 
 
 def _checks_out_other_code(job: dict, workflow: dict, tool_steps: list[dict]) -> bool:
@@ -260,14 +268,14 @@ def _checks_out_other_code(job: dict, workflow: dict, tool_steps: list[dict]) ->
     tool names that folder. A step only for pull requests does not count, because a run for one never counts for
     the released commit. GitHub's older template for CodeQL has such a step.
     """
-    folders: set[str | None] = set()  # the folders of other repositories
-    changed: set[str | None] = set()  # the folders in which a script checks out something else
+    folders: set[tuple[str, str] | None] = set()  # the folders of other repositories
+    changed: set[tuple[str, str] | None] = set()  # the folders in which a script checks out something else
     own = False
     for step in map(table_of, _steps(job)):
         if _ONLY_PULL_REQUESTS.fullmatch(text_of(step.get("if")).strip()):
             continue
         for path, is_clone in _folders_of_script(text_of(step.get("run"))):
-            (folders if is_clone else changed).add(_top_folder(_OUTSIDE.sub("", path, count=1)))
+            (folders if is_clone else changed).add(_top_folder(path, by_git=True))
         if text_of(step.get("uses")).split("@")[0].lower() != "actions/checkout":
             continue
         inputs = inputs_of(step)
@@ -292,8 +300,11 @@ def _checks_out_other_code(job: dict, workflow: dict, tool_steps: list[dict]) ->
 _PATH_INPUT = re.compile(r"path|dir|root|scan-ref|args|target|inputs|package|image|sbom")
 
 
-def _may_read(folders: set[str | None], tool_steps: list[dict], default: object) -> bool:
-    """Whether a step names one of these folders, or a folder that is not known. `default`: where scripts start."""
+def _may_read(folders: set[tuple[str, str]], tool_steps: list[dict], default: object) -> bool:
+    """Whether a step names one of these folders, the place around it, or a folder that is not known.
+
+    `default`: the folder where scripts start.
+    """
     if len(text_of(default)) > _SETTING_LENGTH:
         return True
     places = [default]
@@ -305,7 +316,9 @@ def _may_read(folders: set[str | None], tool_steps: list[dict], default: object)
             (places if _PATH_INPUT.search(name) else others).append(value)
     if any("$" in text_of(place) for place in places):
         return True
-    names = folders | {".."}
+    names = {"..", *(name for folder in folders for name in folder)}
+    if "RUNNER_TEMP" in names:
+        names.add("runner.temp")
     return any(not names.isdisjoint(_FOLDER.findall(text_of(text))) for text in places + others)
 
 

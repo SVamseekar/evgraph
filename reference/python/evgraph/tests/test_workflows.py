@@ -325,6 +325,37 @@ def test_a_step_that_changes_another_checkout():
     assert found(steps) == [(3, "CodeQL", "other code")]
 
 
+@pytest.mark.parametrize("target, root", [
+    ("/tmp/b", "/tmp"),
+    ("$RUNNER_TEMP/b", "$RUNNER_TEMP"),
+    ("${RUNNER_TEMP}/b", "${{ runner.temp }}"),
+    ("../b", ".."),
+])
+def test_a_tool_that_reads_the_folder_around_a_clone(target, root):
+    steps = [checkout(), {"run": f"git clone https://x/y {target}"}, {"run": f"bandit -r {root}"}]
+    assert found(steps) == [(2, "Bandit", "other code")]
+
+
+@pytest.mark.parametrize("clone, changed, other", [
+    ("/tmp/src", "/tmp/src", False),
+    ("$RUNNER_TEMP/src", "${RUNNER_TEMP}/src", False),
+    ("/tmp/src", "src", True),  # not the clone, but a folder of this repository
+    ("src", "/tmp/src", True),
+    ("/tmp/src", "../src", True),
+    ("a/tmp/b", "a", False),
+    ("a/tmp/b", "ab", True),
+    ("b", "x/../b", True),  # not certain
+])
+def test_folders_of_the_same_name_in_different_places(clone, changed, other):
+    script = {"run": f"git clone https://x/y {clone}\ngit -C {changed} checkout v1"}
+    assert found([checkout(), script, CODEQL]) == [(2, "CodeQL", "other code" if other else True)]
+
+
+def test_a_tool_that_names_a_folder_with_tmp_in_its_path():
+    steps = [checkout(), {"run": "git clone https://x/y a/tmp/b"}, {"run": "bandit -r a"}]
+    assert found(steps) == [(2, "Bandit", "other code")]
+
+
 def test_the_working_directory_of_the_job():
     steps = [checkout(), BESIDE[0], CODEQL]
     assert found(steps, defaults={"run": {"working-directory": "b"}}) == [(2, "CodeQL", "other code")]

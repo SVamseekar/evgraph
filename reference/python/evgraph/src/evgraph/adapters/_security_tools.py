@@ -223,6 +223,7 @@ _CONTROL = frozenset(
 )  # fmt: skip
 _BEFORE_CONTROL = frozenset({"command", "builtin", "!"})
 _SIGNS = frozenset("();<>|&")
+_QUOTED_OR_ESCAPED = re.compile(r"""\\.|'[^']*'|"(?:[^"\\]|\\.)*\"""")
 _REDIRECTION = re.compile(r">&|<&|&>|>\|")
 # A line up to its comment. Only a "#" at the start of a word starts one. It stops early at an open quote.
 _CODE = re.compile(
@@ -279,7 +280,7 @@ class _Line:
 
 def _is_control(part: list[str]) -> bool:
     for i, word in enumerate(part):
-        if word.startswith((_PLAIN, _UNKNOWN)):  # can be any command
+        if word and not word.replace(_UNKNOWN, "").replace(_PLAIN, ""):  # only expressions: can be any command
             return True
         word = word.lstrip("@").lower()  # Windows ignores the case, and "@" only hides the command from the log
         if word in _BEFORE_CONTROL or _ASSIGNMENT.match(word):
@@ -296,7 +297,9 @@ def _split(line: str) -> _Line | None:
     """None if the line cannot be split, for example in the middle of a text over several lines."""
     if len(line) > _LINE_LENGTH:
         return None
-    lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+    # Quoted and escaped signs are ordinary characters, but the lexer does not tell them apart.
+    plain = _QUOTED_OR_ESCAPED.sub(lambda text: re.sub(r"[();<>|&]", "_", text[0]), line)
+    lexer = shlex.shlex(plain, posix=True, punctuation_chars=True)
     lexer.commenters = ""
     lexer.whitespace_split = True
     parts: list[list[str]] = [[]]

@@ -42,6 +42,7 @@ from evgraph.adapters._records import (
     attestation_type,
     branch_rules,
     busiest_branch,
+    comparable,
     database_says,
     fixed_versions,
     handled,
@@ -357,12 +358,13 @@ def _compared(client: Any, snapshot: ReleaseSnapshot, advisories: list[dict]) ->
         if entries is None and package_names(advisory):
             says = "not-allowed"
         fixed = fixed_versions(advisory)
+        numbers = dict.fromkeys(comparable(version) for version in fixed)  # ordered, without repeats
         return AdvisoryInfo(
             ghsa_id=ghsa_id,
             severity=None if severity is None else _checked(severity, str),
             published_at=parse_github_time(advisory["published_at"]),
             fixed_versions=fixed,
-            released=tuple(released[version] for version in fixed if version in released),
+            released=tuple(released[number] for number in numbers if number in released),
             database=says,
         )
 

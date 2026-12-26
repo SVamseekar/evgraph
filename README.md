@@ -481,7 +481,11 @@ What to know about the answers:
 - **Fixed versions are compared with releases by number only.** This does not show
   that the release holds the fix. In a repository with several packages, the release
   can be one of another package. Only numbers of two or more parts are compared, such
-  as `1.2`.
+  as `1.2`, and `1.2` counts as the same as `1.2.0`.
+- **Not every number in an advisory is a fixed version.** In `>=1.0.5 <1.1.0`,
+  evgraph does not take `1.1.0` as one, nor any other number behind `<`, `<=`, `≤` or
+  `>`. It leaves out what it cannot read whole, such as `1.2.x`. If no other number
+  helps, evgraph calls the fixed version unclear.
 - **Only updates by Dependabot and Renovate are recognized**, and only under their
   usual accounts, `dependabot[bot]` and `renovate[bot]`. Evgraph goes by common file
   names, such as `package.json`, `uv.lock` or a workflow in `.github/workflows/`, and

@@ -218,6 +218,25 @@ def test_no_output_holds_an_alert(fake_github, name):
     assert not any(word in text for word in OPEN_WORDS)
 
 
+@pytest.mark.parametrize("fixed, sentence", [
+    ("1.1", "v1.1.0 has that number for GHSA-0000-0000-0001"),
+    # v1.1.0 has the hole that 1.1.4 closed.
+    (">=1.0.5 <1.1.0 || >=1.1.4", "Evgraph found no release on GitHub with the number of a fixed version"),
+])
+def test_only_a_release_with_the_number_of_a_fix_is_named(fake_github, fixed, sentence):
+    fake_github.routes["/repos/o/r/security-advisories"] = [{
+        "ghsa_id": "GHSA-0000-0000-0001",
+        "state": "published",
+        "severity": "high",
+        "published_at": "2026-01-10T00:00:00Z",
+        "vulnerabilities": [{"package": None, "patched_versions": fixed}],
+    }]
+    pack = read_pack(raw(catalog(task("D.1", rule("fixed-version-released")))), "demo/demo.json")
+    text = " ".join(scan_release(repo="o/r", token="t", framework=pack).to_text().split())
+    assert sentence in text
+    assert ("has that number for" in text) == (fixed == "1.1")
+
+
 def test_an_open_alert_gives_no_report(fake_github):
     with pytest.raises(AdapterError) as error:
         alert_report(fake_github, alert("fixed"), alert("open"))

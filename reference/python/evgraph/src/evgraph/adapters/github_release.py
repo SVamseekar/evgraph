@@ -64,12 +64,14 @@ A framework report also looks at these places:
   first 100. A person's account with the name of such a bot does not count.
 
 The release is linked by HAS_ADVISORY to one Advisory node per published advisory: "ghsa_id", "severity"
-(null if none is published), "published_at", "fixed_versions" as the advisory names them, "released" with
-the tags of the published releases that have the number of one of these, and "database". That compares it
+(null if none is published), "published_at", "fixed_versions", "released" and "database". "fixed_versions"
+holds the versions that the advisory names as fixed, as it writes them: numbers of two or more parts, but none
+behind "<", "<=", "≤" or ">", and none that cannot be read whole, such as 1.2.x. "released" holds the tags of the
+published releases with one of these numbers; 1.2 and 1.2.0 are the same number. "database" compares the advisory
 with the record of the same id in GitHub's reviewed database: "agrees" on severity and, where one is
 named, on a fixed version, "differs", "absent" if no current record was found under the packages that the
 advisory names (a withdrawn one does not count, and the database is asked by package), "nothing" if there
-is no severity or version to compare, or neither a record nor a package that can be asked about, or
+is no severity or no clear version to compare, or neither a record nor a package that can be asked about, or
 "not-allowed" if GitHub did not show the database. All of this is as of the scan.
 
 The target release then also says whether it is immutable, or null if GitHub did not.

@@ -167,8 +167,9 @@ class AdvisoryAgreesWithDatabaseRule(_AdvisoryRule):
 class FixedVersionReleasedRule(_AdvisoryRule):
     """A published advisory names a fixed version, and a release on GitHub has that number.
 
-    Only the numbers are compared. It does not show that the release holds the fix, and in a repository with
-    several packages the release can be one of another package.
+    Only the numbers are compared, and only those of two or more parts; 1.2 is the same as 1.2.0. A number behind
+    "<", "<=", "≤" or ">" is no fixed version. It does not show that the release holds the fix, and in a repository
+    with several packages the release can be one of another package.
     """
 
     id = "fixed-version-released"

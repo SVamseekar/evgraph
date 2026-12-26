@@ -14,9 +14,20 @@ from dataclasses import dataclass
 # For a tag, GitHub gives the same words as a reason, in small letters.
 _UNCHECKED = frozenset({"GPGVERIFY_UNAVAILABLE", "GPGVERIFY_ERROR", "OCSP_PENDING", "OCSP_ERROR"})
 
-_VERSION = re.compile(r"(?<![\w.])v?(\d+(?:\.\d+)+(?:[-+.]?[A-Za-z][\w.+-]*)?)(?![\w])")
-# A tag that is a version, perhaps after a name: v1.2.3, 1.2.3, api@1.2.3, curl-8_24_0.
-_VERSION_TAG = re.compile(r"(?:.*?[^A-Za-z0-9.])??v?(\d+(?:[._]\d+)+)([-+.]?[A-Za-z][\w.+-]*)?")
+# What may follow the number of a version: 7.1.2-33, 1.0.0-rc.1, 2.5.3.beta2, 2.0.0-5.el8.
+_SUFFIX = r"(?:[-+]\d+)?(?:[-+.]?[A-Za-z][\w.+-]*)?"
+# The first form is for 7.1.2-33.1. With fewer parts, as in 1.2-1.3, it is more likely a range.
+_VERSION = re.compile(rf"\d+(?:\.\d+){{2,}}-\d+\.\d+|\d+(?:\.\d+)+{_SUFFIX}")
+# The pieces of a text about versions: a sign that excludes the number behind it, as in "< 1.2" and "> 1.2",
+# all that is written together with a number, and the rest.
+_PIECES = re.compile(r"(?P<excludes><\s*=?|≤|(?<![-=])>(?!\s*=))|(?<![\w.])v?(?P<number>\d[\w.+*?~…-]*)|\w+|\S")
+_WILDCARD = re.compile(r"(?<![A-Za-z])[xX](?![A-Za-z0-9])")  # 1.2.x
+# A tag that is a version, perhaps after a name: v1.2.3, 1.2.3, api@1.2.3, curl-8_24_0, 7.1.2-33.
+_VERSION_TAG = re.compile(
+    r"(?:.*?[^A-Za-z0-9.])??v?"
+    # The first form looks ahead, so that a long tag is not taken apart twice at every place.
+    rf"(?:(?=[\d._]+-\d+\.\d+$)(\d+(?:[._]\d+){{2,}})(-\d+\.\d+)|(\d+(?:[._]\d+)+)({_SUFFIX}))"
+)
 _TAG_LENGTH = 300  # a longer tag is skipped
 
 # The states of an alert that was handled. No other alert is asked for.
@@ -172,10 +183,37 @@ def tag_signature_kind(verification: dict | None) -> str:
     return "unchecked" if reason.upper() in _UNCHECKED else "unverified"
 
 
+def _read_versions(text: str | None) -> tuple[tuple[str, ...], bool]:
+    """See versions. Also whether the text is unclear: it names something that cannot be compared."""
+    found: dict[str, None] = {}  # ordered, without repeats
+    unread = excluded = False
+    for piece in _PIECES.finditer(text or ""):
+        if piece["number"] and not excluded:
+            number = piece["number"].rstrip(".+-")  # a sign at the end belongs to the sentence around it
+            if _VERSION.fullmatch(number) and not _WILDCARD.search(number):
+                found[number] = None
+            else:
+                unread = unread or "." in number
+        excluded = piece["excludes"] is not None
+    return tuple(found), unread or (not found and bool(text and text.strip()))
+
+
 def versions(text: str | None) -> tuple[str, ...]:
-    """Every version in a free text such as '2.2.5, 2.3.2' or '>= v3.0.6', each once."""
-    # A sign at the end belongs to the sentence around the version.
-    return tuple(dict.fromkeys(found.rstrip(".+-") for found in _VERSION.findall(text or "")))
+    """Every version that a free text such as '2.2.5, 2.3.2' or '>= v3.0.6' names as fixed, each once.
+
+    Only numbers of two or more parts count. A number behind "<", "<=", "≤" or ">" is not a fixed version. One
+    that cannot be read whole, such as 1.2.x or 1.2.3_1, is left out and never shortened.
+    """
+    return _read_versions(text)[0]
+
+
+def comparable(version: str) -> str:
+    """The version without zeros at the end of its number: 1.2.0 is 1.2, and 1.2.0-rc.1 is 1.2-rc.1."""
+    number = re.match(r"[\d.]*\d", version)[0]
+    parts = number.split(".")
+    while len(parts) > 1 and parts[-1] == "0":
+        parts.pop()
+    return ".".join(parts) + version[len(number):]
 
 
 def fixed_versions(advisory: dict) -> tuple[str, ...]:
@@ -185,13 +223,14 @@ def fixed_versions(advisory: dict) -> tuple[str, ...]:
 
 
 def tag_versions(tags: Iterable[str]) -> dict[str, str]:
-    """The tag of each version, for tags that are a version. The first tag of a version is kept."""
+    """The tag of each version as `comparable` gives it, for tags that are a version. The first one is kept."""
     known: dict[str, str] = {}
     for tag in tags:
         found = _VERSION_TAG.fullmatch(tag) if len(tag) <= _TAG_LENGTH else None
         if found:
-            number = found[1] if "." in found[1] else found[1].replace("_", ".")
-            known.setdefault(number + (found[2] or ""), tag)
+            number, suffix = (found[1], found[2]) if found[1] else (found[3], found[4])
+            number = number if "." in number else number.replace("_", ".")
+            known.setdefault(comparable(number + suffix), tag)
     return known
 
 
@@ -208,6 +247,12 @@ def package_names(advisory: dict) -> set[str]:
     return {name for name in stripped if name and "," not in name and "@" not in name[1:]}
 
 
+def _all_versions(record: dict, field: str) -> tuple[set[str], bool]:
+    """The versions in this field for all packages, as `comparable` gives them, and whether a text is unclear."""
+    read = [_read_versions(item[field]) for item in record["vulnerabilities"] or ()]
+    return {comparable(version) for found, _ in read for version in found}, any(unclear for _, unclear in read)
+
+
 def database_says(advisory: dict, entry: dict | None) -> str:
     """How GitHub's reviewed database compares with a security advisory of a repository.
 
@@ -215,21 +260,22 @@ def database_says(advisory: dict, entry: dict | None) -> str:
     and a fixed version in common or none named by either), `differs`, `absent`, or `nothing`: the advisory gives
     no severity or no version to compare, or there is no record and it names no package that can be asked about.
     A record can be there without such a package, found by a package of another advisory. A text such as "5.x"
-    names a fix, but none that can be compared.
+    or "< 1.2" on either side is unclear: it may name a fix, but none that can be compared. Zeros at the end of
+    a number do not matter.
     """
-    ours = set(fixed_versions(advisory))
-    texts = [item["patched_versions"] or "" for item in advisory["vulnerabilities"] or ()]
-    unclear = any(text.strip() and not versions(text) for text in texts)
+    ours, unclear = _all_versions(advisory, "patched_versions")
     named = package_names(advisory)
+    if entry is not None and not (entry["severity"] is None or isinstance(entry["severity"], str)):
+        raise TypeError("expected a severity")
     if (entry is None and not named) or (unclear and not ours):
         return "nothing"
     if entry is None or entry["withdrawn_at"] is not None:
         return "absent"
-    theirs = {
-        version for item in entry["vulnerabilities"] or () for version in versions(item["first_patched_version"])
-    }
+    theirs, theirs_unclear = _all_versions(entry, "first_patched_version")
     shared = ours & theirs
-    if advisory["severity"] is None or (theirs and not ours) or (unclear and not shared):
+    if advisory["severity"] is None or entry["severity"] is None or (theirs and not ours):
+        return "nothing"
+    if (unclear or theirs_unclear) and not shared:
         return "nothing"
     same_fix = bool(shared) or not (ours or theirs)
     return "agrees" if advisory["severity"] == entry["severity"] and same_fix else "differs"

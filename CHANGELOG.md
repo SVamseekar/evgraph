@@ -63,7 +63,8 @@ form `vX.Y.Z`.
     own advisory. No published advisory does not mean that there were no
     vulnerabilities.
   - whether a release has the number of a fixed version that an advisory names. Only
-    the numbers are compared.
+    numbers of two or more parts are compared, and `1.2` is the same as `1.2.0`. A
+    number behind `<`, `<=`, `≤` or `>` does not count as a fixed version.
   - how many Dependabot alerts were fixed or dismissed, and the date of the last one.
     Open alerts are never asked for, recorded or shown. When evgraph could read the
     handled ones, the report says so, whether or not there are any open ones.

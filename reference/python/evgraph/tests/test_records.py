@@ -8,6 +8,7 @@ from evgraph.adapters._records import (
     attestation_type,
     branch_rules,
     busiest_branch,
+    comparable,
     database_says,
     fixed_versions,
     handled,
@@ -228,10 +229,68 @@ def test_signature_of_a_tag(verification, expected):
         ("1.0.0-rc.1-, 1.0.0-rc.1+", ("1.0.0-rc.1",)),
         ("1.2.3 1.2.3", ("1.2.3",)),
         ("jo@1.2.3.4", ("1.2.3.4",)),
+        # A number with another number behind it is read whole.
+        ("7.1.2-33", ("7.1.2-33",)),
+        ("7.1.2-33, 6.9.13-60", ("7.1.2-33", "6.9.13-60")),
+        ("v1.2.3-4.", ("1.2.3-4",)),
+        ("7.1.2-33.1", ("7.1.2-33.1",)),
+        ("1.2.3-4-gabc 2.0.0-5.el8 1.2.3+7", ("1.2.3-4-gabc", "2.0.0-5.el8", "1.2.3+7")),
+        # Signs before a number that leave it a fixed version.
+        (">= 9.9.9", ("9.9.9",)),
+        ("≥1.2.3 => 1.2.4 =1.2.5 ^1.2.6 ~1.2.7", ("1.2.3", "1.2.4", "1.2.5", "1.2.6", "1.2.7")),
+        ("1.2.3 -> 1.2.4", ("1.2.3", "1.2.4")),
+        # Behind these signs it is none.
+        (">=1.0.5 <1.1.0 || >=1.1.4", ("1.0.5", "1.1.4")),
+        ("≥1.2.3 <1.3.0, ≥1.4.1", ("1.2.3", "1.4.1")),
+        ("≤1.2.3 and ≥1.2.5", ("1.2.5",)),
+        ("< 1.1, <v1.2, <=1.3, <= v1.4, < = 1.5, ≤ 1.6, 1.7", ("1.7",)),
+        ("< 1.1.0", ()),
+        ("> 1.1.0", ()),
+        # Nothing is shortened to a number that the text does not name.
+        ("1.2.x", ()),
+        ("1.2.X, 1.3.0", ("1.3.0",)),
+        ("1.2x", ()),
+        ("1.2.*", ()),
+        ("1.2.?", ()),
+        ("9.9.?.", ()),
+        ("1.2.3_1", ()),
+        ("1.2.3-1.2.9", ()),
+        ("1.2-1.3", ()),
+        ("1.2.3~4", ()),
+        ("1.2.…", ()),
+        ("N/A", ()),
+        ("c9e9cb9", ()),
+        ("Pillow 9.9.9", ("9.9.9",)),
+        ("v1.2.3 or v1.2.4", ("1.2.3", "1.2.4")),
+        ("2.5.3.beta2", ("2.5.3.beta2",)),
+        ("17.0.0-latest.1", ("17.0.0-latest.1",)),
+        ("11.6.0, 11.5.2-security-01", ("11.6.0", "11.5.2-security-01")),
+        ("15.0.0-canary.1", ("15.0.0-canary.1",)),
+        ("1.2.3-linux", ("1.2.3-linux",)),
     ],
 )
 def test_versions_are_read_from_free_text(text, expected):
     assert versions(text) == expected
+
+
+@pytest.mark.parametrize(
+    "version, expected",
+    [
+        ("1.2", "1.2"),
+        ("1.2.0", "1.2"),
+        ("1.2.0.0", "1.2"),
+        ("1.0.0", "1"),
+        ("0.0", "0"),
+        ("1.20", "1.20"),
+        ("1.0.2", "1.0.2"),
+        ("1.2.0-rc.1", "1.2-rc.1"),
+        ("1.2-rc.0", "1.2-rc.0"),
+        ("7.1.0-33", "7.1-33"),
+        ("7.1.2-0", "7.1.2-0"),
+    ],
+)
+def test_zeros_at_the_end_of_a_number_do_not_matter(version, expected):
+    assert comparable(version) == expected
 
 
 @pytest.mark.parametrize(
@@ -240,9 +299,19 @@ def test_versions_are_read_from_free_text(text, expected):
         ("v1.2.3", "1.2.3"),
         ("1.2.3", "1.2.3"),
         ("api@1.2.3", "1.2.3"),
-        ("curl-8_24_0", "8.24.0"),
+        ("curl-8_24_1", "8.24.1"),
+        ("curl-8_24_0", "8.24"),
+        ("v1.2.0", "1.2"),
+        ("v1.2.0-rc.1", "1.2-rc.1"),
+        ("7.1.2-33", "7.1.2-33"),
+        ("v1.2.3-4", "1.2.3-4"),
+        ("jdk-7.1.2-33.1", "7.1.2-33.1"),
+        ("v1_2_3-4", "1.2.3-4"),
+        ("api-2.0-1.2.3", "1.2.3"),
+        ("api-2.0-1.2", "1.2"),
         ("log4j-2.1", "2.1"),
-        ("v1.0.0-rc.1", "1.0.0-rc.1"),
+        ("v1.0.1-rc.1", "1.0.1-rc.1"),
+        ("v1.0.0-rc.1", "1-rc.1"),
         ("v1_2_3-rc.1", "1.2.3-rc.1"),
         ("v1_2_3-rc_1", "1.2.3-rc_1"),
         ("nightly", None),
@@ -324,6 +393,19 @@ def entry(severity="high", fixed="1.2.3", withdrawn=None):
         (two_packages("1.2.3", "5.x"), entry(), "agrees"),
         (two_packages("1.2.3", "5.x"), entry(fixed="5.1.0"), "nothing"),
         (advisory(), entry(fixed=None), "differs"),
+        (advisory(fixed="1.2"), entry(fixed="1.2.0"), "agrees"),
+        (advisory(fixed="1.2.0-rc.1"), entry(fixed="1.2"), "differs"),
+        (advisory(fixed="1.2.0-rc.1"), entry(fixed="1.2-rc.1"), "agrees"),
+        (advisory(fixed="7.1.2-33"), entry(fixed="7.1.2-33"), "agrees"),
+        (advisory(fixed="7.1.2-33"), entry(fixed="7.1.2-34"), "differs"),
+        # An upper bound or a number that cannot be read whole leaves the text unclear.
+        (advisory(fixed="< 1.2.3"), entry(), "nothing"),
+        (advisory(fixed="1.2.3_1"), entry(), "nothing"),
+        (advisory(fixed="1.2.x, 1.3.0"), entry(), "nothing"),
+        (advisory(fixed="1.2.x, 1.3.0"), entry(fixed="1.3"), "agrees"),
+        (advisory(fixed=">=1.0.5 <1.1.0 || >=1.1.4"), entry(fixed="1.1.0"), "differs"),
+        (advisory(), entry(fixed="5"), "nothing"),  # the same for the text of the database
+        (advisory(), entry(None), "nothing"),
         (advisory(), {**entry(), "vulnerabilities": None}, "differs"),
         # Without the name of a package, the database cannot be asked.
         (advisory(package=None), None, "nothing"),
@@ -340,6 +422,12 @@ def entry(severity="high", fixed="1.2.3", withdrawn=None):
 )
 def test_what_the_database_says(ours, theirs, expected):
     assert database_says(ours, theirs) == expected
+
+
+@pytest.mark.parametrize("severity", [7, ["high"], True])
+def test_a_severity_of_the_wrong_form_in_the_database_is_refused(severity):
+    with pytest.raises(TypeError):
+        database_says(advisory(), entry(severity))
 
 
 def test_handled_alerts_are_counted():
@@ -407,12 +495,16 @@ def test_what_an_update_changes(paths, expected):
     assert update_kinds(paths) == expected
 
 
-@pytest.mark.parametrize("piece", ["1.", "1.1-", "v", "1.1.a", "9", ".1", "1_"])
+@pytest.mark.parametrize("piece", [
+    "1.", "1.1-", "v", "1.1.a", "9", ".1", "1_", "<1.", "1.1-1", "< ", " ", "<", "> ", "1.x", "1.1 ", "x", ".0", "-1",
+])
 def test_hostile_text_is_read_fast(piece):
     read_fast(lambda size: versions(piece * (size // len(piece)) + "!"))
+    read_fast(lambda size: versions("<1.1" + piece * (size // len(piece)) + "!"))
+    read_fast(lambda size: comparable("1.1" + piece * (size // len(piece)) + "1"))
 
 
-@pytest.mark.parametrize("piece", ["1.", "1_1", "-1.1", "a", "1.1-a.", "requirements"])
+@pytest.mark.parametrize("piece", ["1.", "1_1", "-1.1", "a", "1.1-a.", "1.1-1", "1.1.1-1", "9", "requirements"])
 def test_hostile_tags_and_paths_are_read_fast(piece):
     read_fast(lambda size: tag_versions([piece * (size // len(piece)) + "!"]))
     longest = (piece * 300)[:299] + "!"  # the longest tag that is compared with the pattern

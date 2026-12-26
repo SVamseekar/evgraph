@@ -407,6 +407,26 @@ def test_the_scanned_release_wins_among_releases_with_one_version():
     assert graph.node("advisory_GHSA-1").attributes["released"] == ["v1.1.0"]
 
 
+@pytest.mark.parametrize("tag, fixed, released", [
+    ("v1.2.0", "1.2", ["v1.2.0"]),
+    ("v1.2", "1.2.0, 1.2", ["v1.2"]),
+    ("v1.2.0-rc.1", "1.2", []),
+    ("7.1.2-33", "7.1.2-33", ["7.1.2-33"]),
+    ("7.1.2-33", "7.1.2", []),
+    ("v1.1.0", ">=1.0.5 <1.1.0 || >=1.1.4", []),  # it has the hole that 1.1.4 closed
+])
+def test_a_release_with_the_number_of_a_fixed_version(tag, fixed, released):
+    routes = range_routes([commit("a")], tag=tag, previous="v1.0.0" if tag.startswith("v") else "1.0.0")
+    routes[ADVISORIES] = [advisory("GHSA-1", fixed=fixed)]
+    graph = GitHubReleaseAdapter().scan(FakeClient(routes), GitHubReleaseSource("o/r", extended=True))
+    assert graph.node("advisory_GHSA-1").attributes["released"] == released
+
+
+def test_fixed_versions_are_recorded_as_the_advisory_writes_them():
+    graph, _ = scanned(advisories=[advisory("GHSA-1", fixed="1.1, 1.1.0, 7.1.2-33, <1.5")])
+    assert graph.node("advisory_GHSA-1").attributes["fixed_versions"] == ["1.1", "1.1.0", "7.1.2-33"]
+
+
 def test_a_tag_with_an_email_address_is_cleaned():
     def change(routes):
         routes[RELEASES] = [*routes[RELEASES], release("jo@corp.example-0.9.0", "2025-01-01T00:00:00Z")]

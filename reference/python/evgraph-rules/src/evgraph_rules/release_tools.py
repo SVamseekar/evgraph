@@ -1,4 +1,5 @@
-"""Rules about known security tools: which ran on the released commit, and which on a schedule.
+"""Rules about known security tools: which ran on the released commit, which on a schedule, and which the rules of
+the branch or the workflow files name. One more rule is about test folders.
 
 A rule speaks only when the adapter recorded its lookup. A tool outside the adapter's list is not recognized, so
 no rule says that nothing ran. "Ran and finished" says nothing about what a tool found.
@@ -7,23 +8,28 @@ no rule says that nothing ran. "Ran and finished" says nothing about what a tool
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
-from evgraph_core import EvidenceGraph, EvidenceNode, EvidenceStrength, Finding, Reason
+from evgraph_core import EvidenceGraph, EvidenceLevel, EvidenceNode, EvidenceStrength, Finding, Outcome, Reason
 
 from evgraph_rules._release_graph import (
     MAX_LISTED,
+    PARTIAL_LISTING,
     REASONING_CLASS,
     Answer,
     ReleaseGraph,
+    did_not_look,
     finding,
     left_open,
     listed,
     met,
+    not_followed,
     not_shown,
     not_there,
     parse_time,
 )
-from evgraph_rules.release_checks import without_copies
+from evgraph_rules.release_checks import run_key, run_number, without_copies
+from evgraph_rules.release_settings import rules_not_all_shown
 
 CODE_ANALYSIS = "code-analysis"
 DEPENDENCY_SCANNING = "dependency-scanning"
@@ -172,18 +178,25 @@ def _first_unsettled(
 
 
 def answer_on_release(
-    release: ReleaseGraph, lookup: EvidenceNode, is_wanted: Callable[[dict], bool], what: str
+    release: ReleaseGraph,
+    lookup: EvidenceNode,
+    is_wanted: Callable[[dict], bool],
+    what: str,
+    required_by: Callable[[list[str]], str] = lambda tools: "",
 ) -> Cited:
     """Whether a wanted tool ran on the released commit. `lookup` is that of "security-tools".
 
     `is_wanted` gets the attributes of a ToolRun or an entry of "named"; both have "tool" and "kind". `what` names
-    the wanted tools where evgraph recognized none, such as "a code analysis tool" or "CodeQL".
+    the wanted tools where evgraph recognized none, such as "a code analysis tool" or "CodeQL". `required_by` gets
+    the names of the tools that finished, and returns what to say about them right after these names.
     """
     runs = [run for run in release.linked(release.target.id, "HAS_TOOL_RUN") if is_wanted(run.attributes)]
     if finished := _with_result(runs, "finished"):
         failed = _with_result(runs, "failed")
         published_at = release.target.attributes["published_at"]
-        return met(_finished(_attributes(finished), _attributes(failed), published_at)), [*finished, *failed]
+        insert = required_by(_tools(_attributes(finished)))
+        statement = _finished(_attributes(finished), _attributes(failed), published_at, insert)
+        return met(statement), [*finished, *failed]
     if unsettled := _first_unsettled(runs, lookup, _at_the_release):
         return unsettled
     named = [entry for entry in lookup.attributes["named"] if is_wanted(entry)]
@@ -191,8 +204,8 @@ def answer_on_release(
     return _not_recognized(lookup.attributes, named, checks, what), [lookup]
 
 
-def _finished(finished: list[dict], failed: list[dict], published_at: str) -> str:
-    statement = f"{listed(_tools(finished))} ran and finished on {_THE_COMMIT}"
+def _finished(finished: list[dict], failed: list[dict], published_at: str, insert: str) -> str:
+    statement = f"{listed(_tools(finished))}{insert} ran and finished on {_THE_COMMIT}"
     published = parse_time(published_at)
     starts = [parse_time(run["started_at"]) for run in finished]
     if all(start is not None and start > published for start in starts):
@@ -276,14 +289,15 @@ class _ToolRule:
     evidence_strength = EvidenceStrength.RECORDED_BY_PLATFORM
     id: str
     place = "security-tools"
+    second_place: str | None = None  # another lookup without which the rule is silent
 
     def evaluate(self, graph: EvidenceGraph) -> list[Finding]:
         release = ReleaseGraph(graph)
         lookup = release.lookup(self.place)
-        if lookup is None:
+        if lookup is None or (self.second_place is not None and release.lookup(self.second_place) is None):
             return []
         (outcome, statement, reason), cited = self._answer(release, lookup)
-        return [finding(self.id, outcome, statement, [release.target, *cited], reason)]
+        return [finding(self.id, outcome, statement, [release.target, *cited], reason, self.reasoning_class)]
 
     def _answer(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
         raise NotImplementedError
@@ -416,3 +430,287 @@ def _no_scheduled_run(found: dict) -> Answer:
         f"{_naming(schedules, 'Workflow files with a schedule')}, "
         "but GitHub lists no completed scheduled run of these files"
     )
+
+
+# --- required by the rules of the branch ---
+
+# The names in a code scanning rule that evgraph knows, with the kind of the tool.
+_CODE_SCANNING = {"CodeQL": CODE_ANALYSIS}
+# The results of a job that show which tools it is for. With the others, evgraph could not tell what the job did, or
+# the run was for other code.
+_IDENTIFYING = ("finished", "failed", "running", "not-run")
+# These jobs name the tool too. They identify no check, but they do not speak against the other jobs of their name.
+_NAMING_THE_TOOL = (*_IDENTIFYING, "other-code", "steps-deleted")
+
+
+@dataclass(frozen=True)
+class _RequiredCheck:
+    """A check that a rule requires, with the recorded tools of the jobs of its name."""
+
+    name: str
+    runs: list[EvidenceNode]  # those that show which tools it is for; empty if evgraph could not tell
+    unsure: list[EvidenceNode]  # the others
+
+    def of_kinds(self, kinds: frozenset[str]) -> list[EvidenceNode]:
+        return [run for run in self.runs if run.attributes["kind"] in kinds]
+
+    def is_undecided(self, kinds: frozenset[str]) -> bool:
+        """Whether it may run a tool of these kinds, as far as evgraph could tell."""
+        if self.of_kinds(kinds):
+            return False
+        return not self.runs or any(run.attributes["kind"] in kinds for run in self.unsure)
+
+
+def _required_checks(release: ReleaseGraph, names: list[str]) -> list[_RequiredCheck]:
+    runs = release.linked(release.target.id, "HAS_TOOL_RUN")
+    checks = release.linked(release.target.id, "CHECKED_BY")
+    found = []
+    for name in names:
+        of_name = [run for run in runs if run.attributes["job"] == name]
+        same_name = [check for check in checks if check.attributes["name"] == name]
+        identifying = _with_result(of_name, *_IDENTIFYING) if _are_tool_jobs(same_name, of_name) else []
+        found.append(_RequiredCheck(name, identifying, [run for run in of_name if run not in identifying]))
+    return found
+
+
+def _are_tool_jobs(checks: list[EvidenceNode], runs: list[EvidenceNode]) -> bool:
+    """Whether all these checks of one name are jobs that name a tool. GitHub gives a job and its check one id.
+
+    When some jobs of a workflow run again, GitHub copies the others under new ids, and `runs` holds the newest copy
+    only. An earlier check with other times can be the same job before a rerun or a second job of that name, and
+    GitHub's record does not tell which. Jobs that were skipped can have equal times without being copies.
+    """
+    ids = {f"check_{run.attributes['job_id']}" for run in _with_result(runs, *_NAMING_THE_TOOL)}
+    unclear = {f"check_{run.attributes['job_id']}" for run in runs} - ids
+    newest_copy = {
+        run_key(check): run_number(check)
+        for check in checks
+        if check.id in ids and check.attributes["completed_at"] and check.attributes["conclusion"] != "skipped"
+    }
+    return all(
+        check.id in ids or (check.id not in unclear and run_number(check) < newest_copy.get(run_key(check), 0))
+        for check in checks
+    )
+
+
+def _requires(branch: str, is_one: bool) -> str:
+    """The start of a sentence about what is required. Several things can come from one rule or from several."""
+    return f"A rule on the branch {branch} requires" if is_one else f"The branch {branch} requires"
+
+
+def _what_they_run(runs: list[dict]) -> tuple[bool, tuple[str, ...]]:
+    """Whether each tool of a check finished in one of its jobs, and the tools."""
+    tools = _tools(runs)
+    return set(tools) == set(_tools([run for run in runs if run["result"] == "finished"])), tuple(tools)
+
+
+def _requirement(branch: str, checks: list[tuple[str, list[EvidenceNode]]], results: list[str]) -> str:
+    """What is required: checks, each with runs that show its tools, and results of code scanning."""
+    groups: dict[tuple[bool, tuple[str, ...]], list[str]] = {}
+    jobs: dict[tuple[bool, tuple[str, ...]], set[int]] = {}
+    for name, nodes in checks:
+        runs = _attributes(nodes)
+        key = _what_they_run(runs)
+        groups.setdefault(key, []).append(name)
+        jobs.setdefault(key, set()).update(run["job_id"] for run in runs)
+    parts = []
+    for (finished, tools), names in list(groups.items())[:MAX_LISTED]:
+        is_one = len(names) == 1
+        if finished:
+            which = "which runs" if is_one else "which run"
+        else:
+            which = "whose job names" if len(jobs[finished, tools]) == 1 else "whose jobs name"
+        parts.append(f"the {'check' if is_one else 'checks'} {listed(names)}, {which} {listed(list(tools))}")
+    if more := sum(len(names) for names in list(groups.values())[MAX_LISTED:]):
+        parts.append(_count(more, "more check"))
+    if results:
+        parts.append(f"results of {listed(results)}")
+    things = parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])}, and {parts[-1]}"
+    return f"{_requires(branch, len(checks) + len(results) == 1)} {things}"
+
+
+class _RequiredByBranchRule(_ToolRule):
+    """The base of the rules that ask whether the rules of the branch require a tool of some kinds.
+
+    A check is known only by its name, so evgraph looks for jobs of that name on the released commit. Who may bypass
+    a rule is not visible, and the settings are those of today.
+    """
+
+    place = "required-checks"
+    kinds: frozenset[str]
+    what: str  # a tool of these kinds, with its article
+    question: str  # what evgraph could not tell if GitHub did not show all rules
+    undecided = "whether it runs {what}"  # what evgraph could not tell about a single check
+
+    def _answer(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
+        found = lookup.attributes
+        branch, scanning = found["branch"], found["code_scanning_tools"]
+        checks = _required_checks(release, found["checks"])
+        if required := self._required(checks, scanning):
+            of_kinds, results = required
+            runs = [run for _, nodes in of_kinds for run in nodes]
+            return met(_requirement(branch, of_kinds, results)), [lookup, *runs]
+        if found["result"] == "not-allowed":
+            return rules_not_all_shown(branch, self.question), [lookup]
+        if not checks and not scanning:
+            return not_there(_nothing_required(branch)), [lookup]
+        if open_ends := self._open_ends(branch, checks, scanning):
+            return left_open(". ".join(open_ends)), [lookup]
+        statement = _requirement(branch, [(check.name, check.runs) for check in checks], scanning)
+        runs = [run for check in checks for run in check.runs]
+        return not_there(f"{statement}, but no known {self.what.partition(' ')[2]}"), [lookup, *runs]
+
+    def _required(
+        self, checks: list[_RequiredCheck], scanning: list[str]
+    ) -> tuple[list[tuple[str, list[EvidenceNode]]], list[str]] | None:
+        """The required checks with a tool of these kinds, and such tools whose results are required."""
+        of_kinds = [(check.name, runs) for check in checks if (runs := check.of_kinds(self.kinds))]
+        results = [name for name in scanning if _CODE_SCANNING.get(name) in self.kinds]
+        return (of_kinds, results) if of_kinds or results else None
+
+    def _open_ends(self, branch: str, checks: list[_RequiredCheck], scanning: list[str]) -> list[str]:
+        """What is required that evgraph could not judge, in sentences."""
+        sentences = []
+        undecided = [check.name for check in checks if check.is_undecided(self.kinds)]
+        if undecided and len(checks) == 1:
+            sentences.append(
+                f"{_requires(branch, True)} a check named {undecided[0]}; "
+                f"evgraph could not tell {self.undecided.format(what=self.what)}"
+            )
+        elif undecided:
+            sentences.append(
+                f"{_requires(branch, False)} {len(checks)} checks, for example {undecided[0]}; "
+                f"evgraph could not tell that one of them runs {self.what}"
+            )
+        if unknown := [name for name in scanning if name not in _CODE_SCANNING]:
+            is_one = len(unknown) == 1
+            sentences.append(
+                f"{_requires(branch, is_one)} results of {listed(unknown)}; "
+                f"evgraph does not know what {'that name stands' if is_one else 'these names stand'} for"
+            )
+        return sentences
+
+
+def _nothing_required(branch: str) -> str:
+    return f"No rule on the branch {branch} requires a status check or results of code scanning"
+
+
+class SecurityCheckRequiredByBranchRule(_RequiredByBranchRule):
+    """A rule of the branch requires a check that runs a known security tool, or the results of one."""
+
+    id = "security-check-required-by-branch-rule"
+    name = "The branch requires a security check"
+    kinds = ALL_KINDS
+    what = "a security tool"
+    question = "a security check is required"
+    undecided = "which tool it runs"
+
+
+class CodeAnalysisRequiredByBranchRule(_RequiredByBranchRule):
+    """A rule of the branch requires a check that runs a known code analysis tool, or the results of one."""
+
+    id = "code-analysis-required-by-branch-rule"
+    name = "The branch requires code analysis"
+    kinds = frozenset({CODE_ANALYSIS})
+    what = "a code analysis tool"
+    question = "code analysis is required"
+
+
+class SecurityTestRequiredByBranchRule(_RequiredByBranchRule):
+    """A rule of the branch requires a check that runs a known tool for fuzzing or dynamic testing."""
+
+    id = "security-test-required-by-branch-rule"
+    name = "The branch requires a security test"
+    kinds = frozenset({SECURITY_TESTING})
+    what = "a fuzzing or dynamic testing tool"
+    question = "a security test is required"
+
+
+class RequiredSecurityCheckRanOnReleaseRule(SecurityCheckRequiredByBranchRule):
+    """A security tool that the rules of the branch require today ran and finished on the released commit.
+
+    For a required check only its own jobs count, not another run of the same tool.
+    """
+
+    id = "required-security-check-ran-on-release"
+    name = "A required security check ran on the released commit"
+    second_place = "security-tools"
+
+    def _answer(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
+        found = lookup.attributes
+        checks = _required_checks(release, found["checks"])
+        required = self._required(checks, found["code_scanning_tools"])
+        if required is None:
+            (outcome, statement, reason), cited = super()._answer(release, lookup)
+            if reason is Reason.NOT_THERE:
+                statement += ", so there are no results to look for"
+            return (outcome, statement, reason), cited
+        branch, names, results = found["branch"], {name for name, _ in required[0]}, required[1]
+
+        def is_wanted(found: dict) -> bool:
+            # An entry of "named" has no job. A required check has runs, so only code scanning needs these entries.
+            return found["tool"] in results or found.get("job") in names
+
+        def required_by(tools: list[str]) -> str:
+            return f", which {'a rule on the branch' if len(tools) == 1 else 'the branch'} {branch} requires today,"
+
+        tools = release.lookup("security-tools")
+        (outcome, statement, reason), cited = answer_on_release(
+            release, tools, is_wanted, listed(results), required_by
+        )
+        if outcome is not Outcome.EXPECTATION_MET:
+            requirement = _requirement(branch, *required)
+            statement = f"Today, {requirement[0].lower()}{requirement[1:]}. {statement}"
+        # The lookup of the rules is not cited, because a report would then call the runs those of today. The
+        # statement says itself what is of today.
+        return (outcome, statement, reason), cited
+
+
+# --- in the files of the release ---
+
+
+class SecurityToolNamedInWorkflowRule(_ToolRule):
+    """A workflow file at the release names a known security tool.
+
+    It does not show that the tool ran. GitHub's default setup of CodeQL has no file.
+    """
+
+    id = "security-tool-named-in-workflow"
+    name = "A workflow file names a security tool"
+    evidence_strength = EvidenceStrength.FOUND_ONLY
+    second_place = "files"
+
+    def _answer(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
+        # The result of the lookup is also about the runs, which do not matter here.
+        if named := lookup.attributes["named"]:
+            return met(("The workflow file " if len(_files(named)) == 1 else "") + _naming(named)), [lookup]
+        listing = release.lookup("files")
+        none = "Evgraph did not recognize a known security tool in the workflow files at the release"
+        hidden = [place for place in listing.attributes["unread_places"] if place.lower() == ".github"]
+        if listing.attributes["result"] == "incomplete":
+            return did_not_look(f"{none}, but {PARTIAL_LISTING}"), [lookup, listing]
+        if hidden:
+            return did_not_look(f"{none}, but {not_followed(hidden)}"), [lookup, listing]
+        if unread := lookup.attributes["unread_workflows"]:
+            return did_not_look(f"{none}, but it did not read {_count(unread, 'workflow file')}"), [lookup]
+        return not_there(none), [lookup, listing]
+
+
+class TestFolderFoundRule(_ToolRule):
+    """The top folder has a folder with a usual name for tests. It does not show what is in it, or that tests ran."""
+
+    __test__ = False  # no test class, whatever its name looks like to pytest
+
+    id = "test-folder-found"
+    name = "Test folder found"
+    place = "files"
+    evidence_strength = EvidenceStrength.FOUND_ONLY
+    reasoning_class = EvidenceLevel.HEURISTIC
+
+    def _answer(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
+        if folders := lookup.attributes["test_folders"]:
+            what = "a folder" if len(folders) == 1 else "folders"
+            return met(f"The top folder has {what} named {listed(folders)}"), [lookup]
+        if lookup.attributes["result"] == "incomplete":
+            return did_not_look(f"Test folder: could not tell, because {PARTIAL_LISTING}"), [lookup]
+        return not_there("No test folder that evgraph knows by its name in the top folder"), [lookup]

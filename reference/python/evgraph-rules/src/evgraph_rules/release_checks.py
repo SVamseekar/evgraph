@@ -32,7 +32,7 @@ def _finished_at(check: EvidenceNode) -> datetime | None:
     return parse_time(check.attributes["completed_at"])
 
 
-def _number(check: EvidenceNode) -> int:
+def run_number(check: EvidenceNode) -> int:
     """GitHub's ids grow, so a newer run has the higher number."""
     number = check.id.rpartition("_")[2]
     return int(number) if number.isdigit() else 0
@@ -40,13 +40,13 @@ def _number(check: EvidenceNode) -> int:
 
 def _age(check: EvidenceNode) -> tuple[datetime, int]:
     """Sorts older runs first, also when two finished in the same second."""
-    return _finished_at(check), _number(check)
+    return _finished_at(check), run_number(check)
 
 
 def _still_open(checks: list[EvidenceNode]) -> list[EvidenceNode]:
     """Runs without a result that are the newest of their group and name. An older one was replaced."""
     newest: dict[tuple[str, str], EvidenceNode] = {}
-    for check in sorted(checks, key=_number):
+    for check in sorted(checks, key=run_number):
         newest[check.attributes["group"], check.attributes["name"]] = check
     return [c for c in newest.values() if _finished_at(c) is None and not _failed_undated(c)]
 
@@ -57,6 +57,12 @@ def _failed_undated(check: EvidenceNode) -> bool:
     return _finished_at(check) is None and conclusion not in (None, "success", *NOT_JUDGED)
 
 
+def run_key(check: EvidenceNode) -> tuple:
+    """What a finished run and its copies have in common."""
+    a = check.attributes
+    return a["group"], a["name"], a["conclusion"], a.get("started_at"), a["completed_at"]
+
+
 def without_copies(checks: list[EvidenceNode]) -> list[EvidenceNode]:
     """Each finished run once.
 
@@ -65,9 +71,7 @@ def without_copies(checks: list[EvidenceNode]) -> list[EvidenceNode]:
     """
     once: dict[object, EvidenceNode] = {}
     for check in checks:
-        a = check.attributes
-        same = (a["group"], a["name"], a["conclusion"], a.get("started_at"), a["completed_at"])
-        once.setdefault(check.id if a["completed_at"] is None else same, check)
+        once.setdefault(check.id if check.attributes["completed_at"] is None else run_key(check), check)
     return list(once.values())
 
 

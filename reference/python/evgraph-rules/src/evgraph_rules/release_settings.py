@@ -36,7 +36,7 @@ def _pull_request_rule_unclear(branch: str, what: str) -> Answer:
     )
 
 
-def _rules_not_all_shown(branch: str, question: str) -> Answer:
+def rules_not_all_shown(branch: str, question: str) -> Answer:
     return not_shown(f"Branch {branch}: GitHub did not show evgraph all rules, so it could not tell whether {question}")
 
 
@@ -58,7 +58,7 @@ class ApprovalRequiredByBranchRule(LookupRule):
         if found["approval_in_some_cases"]:
             return _in_some_cases_only(found)
         if found["result"] == "not-allowed":
-            return _rules_not_all_shown(branch, "an approval is required")
+            return rules_not_all_shown(branch, "an approval is required")
         if found["result"] == "unclear":
             return _pull_request_rule_unclear(branch, "an approval")
         return not_there(f"No rule on the branch {branch} asks for an approval before a merge")
@@ -80,7 +80,7 @@ class CodeOwnerReviewRequiredByBranchRule(LookupRule):
         if found["code_owners"]:
             return met(f"A rule on the branch {branch} asks for a review by a code owner")
         if found["result"] == "not-allowed":
-            return _rules_not_all_shown(branch, "a review by a code owner is required")
+            return rules_not_all_shown(branch, "a review by a code owner is required")
         if found["result"] == "unclear":
             return _pull_request_rule_unclear(branch, "a review by a code owner")
         return not_there(f"No rule on the branch {branch} asks for a review by a code owner")
@@ -115,7 +115,7 @@ class BranchRuleLimitsChangesRule(LookupRule):
         if found["approval_in_some_cases"]:
             return _in_some_cases_only(found)
         if found["result"] == "not-allowed":
-            return _rules_not_all_shown(branch, "changes are limited")
+            return rules_not_all_shown(branch, "changes are limited")
         return not_there(f"No rule on the branch {branch} asks for an approval, or blocks a force push or deletion")
 
 

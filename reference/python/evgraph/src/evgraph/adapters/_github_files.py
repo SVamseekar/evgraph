@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import posixpath
-import re
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
@@ -46,6 +45,7 @@ from evgraph.adapters._project_files import (
     exact_versions,
     release_file_kind,
 )
+from evgraph.adapters._records import WORKFLOW_PATH
 
 MAX_DOCUMENTS = 2000
 MAX_TEXT_BYTES = 512_000  # GitHub cuts a longer text
@@ -59,7 +59,6 @@ _HEADING_ENDINGS = (".md", ".markdown", ".rst")
 _SYMBOLIC_LINK = "120000"
 _SUBMODULE = "160000"
 _POLICY = "security-policy"
-_WORKFLOW = re.compile(r"\.github/workflows/[^/]+\.ya?ml")
 _TEST_FOLDERS = frozenset({"test", "tests", "spec", "__tests__"})
 _PULLS_OF_LANDED = "associatedPullRequests(first: 10) { nodes { number } }"
 _POLICY_FOLDERS = (".github", "", "docs")  # GitHub uses the first of these
@@ -316,7 +315,7 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
 
     documents = [entry for entry in entries if not _is_link(entry) and wants_text(entry["path"])]
     links = [entry for entry in entries if _is_link(entry) and is_searched(entry["path"])]
-    workflows = [entry for entry in entries if not _is_link(entry) and _WORKFLOW.fullmatch(entry["path"])]
+    workflows = [entry for entry in entries if not _is_link(entry) and WORKFLOW_PATH.fullmatch(entry["path"])]
     wanted = (*documents[:MAX_DOCUMENTS], *links[:MAX_DOCUMENTS], *workflows[:MAX_DOCUMENTS])
     to_read = {entry["path"]: entry for entry in wanted}
     for entry in entries:

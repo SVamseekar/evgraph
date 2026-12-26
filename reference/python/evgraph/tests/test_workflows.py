@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from growth import read_fast
 
@@ -132,7 +134,7 @@ def test_the_longest_file():
     "{{steps: [{0}]}}".format(", ".join(["{run: *t}"] * 20)),
     "{{steps: [{0}]}}".format(", ".join(["{uses: x, with: {args: *t}}"] * 20)),
     "{{steps: [{0}]}}".format(", ".join(["{uses: x, with: {*t : x}}"] * 20)),
-    "{name: *t}",
+    "{runs-on: *t}",
     "{uses: x, with: {scan-args: *t}}",
 ])
 def test_a_long_text_that_is_used_many_times_is_not_read(job):
@@ -313,6 +315,17 @@ def test_long_texts_of_a_job_with_many_steps_are_read_fast(make):
         assert found([checkout(), checkout(repository="a/b", path="b"), *[{"run": run}] * 1250], **job) is not None
 
     read_fast(read)
+
+
+@pytest.mark.parametrize("jobs, readable", [
+    ({f"j{i}": {} for i in range(500)}, True),
+    ({f"j{i}": {} for i in range(501)}, False),
+    ({"a": {"name": "n" * 1000}}, True),
+    ({"a": {"name": "n" * 1001}}, False),
+    ({"a" * 1001: {}}, False),
+])
+def test_a_file_with_too_many_jobs_or_too_long_names_is_not_read(jobs, readable):
+    assert (load_workflow(json.dumps({"on": "push", "jobs": jobs})) is not None) is readable
 
 
 # --- GitHub's record ---

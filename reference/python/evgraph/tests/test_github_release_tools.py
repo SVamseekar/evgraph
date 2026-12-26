@@ -5,6 +5,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from growth import read_fast
 
 from evgraph import scan_release
 from evgraph.adapters._github_client import GitHubError
@@ -205,7 +206,8 @@ MAY_FAIL = CODEQL + "        continue-on-error: true\n"
 
 @pytest.mark.parametrize("text, event, result", [
     (MAY_FAIL, "push", "unclear"),
-    (MAY_FAIL, "pull_request", "other-code"),
+    (MAY_FAIL, "pull_request", "unclear"),
+    (MAY_FAIL.replace("checkout@v7\n", "checkout@v7\n        with:\n          ref: next\n"), "schedule", "unclear"),
     (CODEQL.replace("checkout@v7\n", "checkout@v7\n        with:\n          ref: next\n"), "push", "other-code"),
 ])
 def test_a_use_that_proves_less(text, event, result):
@@ -458,7 +460,7 @@ def test_the_files_of_one_repository_are_read_up_to_a_limit():
 
 def test_a_text_used_often_counts_every_time():
     script = "gosec ./... " + "x" * 9_000
-    steps = "".join("      - run: *long\n" for _ in range(60))
+    steps = "".join("      - run: *long\n" for _ in range(45))
     text = f"on: push\njobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: &long {script}\n{steps}"
 
     def change(routes):
@@ -466,7 +468,7 @@ def test_a_text_used_often_counts_every_time():
             add_workflow(routes, f".github/workflows/{number}.yml", text)
 
     found = lookup(scanned(change)[0])
-    assert (len(found["named"]), found["unread_workflows"]) == (1, 4)
+    assert (len(found["named"]), found["unread_workflows"]) == (2, 3)
 
 
 def test_a_file_over_the_limit_of_one_file_takes_no_room():
@@ -492,6 +494,19 @@ def test_default_setup_has_no_file(conclusion, result):
     assert (found["tool"], found["kind"], found["result"], found["workflow"], found["job"]) == (
         "CodeQL", "code-analysis", result, DEFAULT_SETUP, "Analyze (python)")
     assert lookup(graph)["named"] == []
+
+
+@pytest.mark.parametrize("branch, conclusion, result", [
+    ("refs/pull/7/head", "success", "other-code"),
+    ("refs/pull/7/merge", "success", "other-code"),
+    ("refs/pull/7/head", "failure", "failed"),
+    ("refs/heads/main", "success", "finished"),
+    (None, "success", "finished"),
+])
+def test_default_setup_for_a_pull_request(branch, conclusion, result):
+    recorded = job(11, "Analyze (python)", conclusion=conclusion)
+    graph, _ = scanned(lambda routes: add_run(routes, 1, DEFAULT_SETUP, recorded, event="dynamic", branch=branch))
+    assert results(graph) == [("CodeQL", result)]
 
 
 def test_code_quality_is_no_security_tool():
@@ -539,3 +554,212 @@ def test_one_run_can_be_judged_with_another_file():
     run = {"id": 1, "path": FILE, "event": "schedule", "head_sha": sha("x"), "head_branch": "main"}
     [found] = _github_tools.judge_run(file, "o/r", run, [job(11, "scan", *STEPS)])
     assert (found.tool, found.result, found.commit_sha) == ("CodeQL", "finished", sha("x"))
+
+
+# --- which job of the file a recorded job is ---
+
+OPEN_NAME = CODEQL.replace("  scan:\n", "  scan:\n    name: ${{ matrix.name }}\n    strategy: {matrix: {name: [a]}}\n")
+DEPLOY = "  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"
+CALL = "  call:\n    uses: ./.github/workflows/build.yml\n"
+OPEN_JOB = DEPLOY.replace("  deploy:\n", "  deploy:\n    name: ${{ matrix.other }}\n")
+OPEN_CALL = CALL.replace("  call:\n", "  call:\n    name: ${{ matrix.other }}\n")
+OPEN_PART = DEPLOY.replace("  deploy:\n", "  deploy:\n    name: dep${{ matrix.other }}\n")
+
+
+@pytest.mark.parametrize("conclusion", ["skipped", "cancelled", None, "success", "failure"])
+@pytest.mark.parametrize("other, name, expected", [
+    (DEPLOY, "deploy", []),  # the exact name wins
+    (CALL, "call", []),
+    (CALL, "call / build", []),
+    (CALL, "call / build / test (3.12)", []),
+    (CALL.replace("call:\n", "call:\n    strategy: {}\n"), "call (x) / build", []),
+    (OPEN_JOB, "deploy", [("CodeQL", "unclear")]),
+    (OPEN_CALL, "call / build", [("CodeQL", "unclear")]),
+    (OPEN_PART, "deploy", [("CodeQL", "unclear")]),
+])
+def test_a_record_without_steps_that_can_be_a_job_without_a_tool(conclusion, other, name, expected):
+    graph, _ = scanned(workflow(OPEN_NAME + other, job(11, name, conclusion=conclusion)))
+    assert results(graph) == expected
+
+
+@pytest.mark.parametrize("conclusion, result", [
+    ("skipped", "not-run"), ("cancelled", "not-run"), (None, "running"), ("success", "steps-deleted")])
+@pytest.mark.parametrize("text, name", [
+    (OPEN_NAME, "a"),
+    (OPEN_NAME + DEPLOY, "a"),
+    (OPEN_NAME + OPEN_JOB, "${{ matrix.name }}"),  # GitHub shows the name of a skipped job as it is in the file
+    (CODEQL + OPEN_JOB, "scan"),
+    (CODEQL + CALL, "scan"),
+])
+def test_a_record_without_steps_that_can_only_be_the_job_with_the_tool(conclusion, result, text, name):
+    assert results(scanned(workflow(text, job(11, name, conclusion=conclusion)))[0]) == [("CodeQL", result)]
+
+
+def test_one_of_two_jobs_with_different_tools():
+    text = OPEN_NAME + OPEN_JOB.replace("make", "gosec ./...")
+    graph, _ = scanned(workflow(text, job(11, "x", conclusion="skipped")))
+    assert results(graph) == [("CodeQL", "unclear"), ("gosec", "unclear")]
+
+
+def test_steps_count_more_than_an_exact_name():
+    graph, _ = scanned(workflow(OPEN_NAME + DEPLOY, job(11, "deploy", *STEPS)))
+    assert results(graph) == [("CodeQL", "finished")]
+
+
+def test_the_scan_of_osv_scanner_among_other_calls():
+    recorded = job(11, "osv / osv-scan", SCANNED, (CONTROL, "skipped"))
+    assert results(scanned(workflow(OSV + OPEN_CALL, recorded))[0]) == [("OSV-Scanner", "finished")]
+    text = OSV.replace("  osv:\n", "  osv:\n    name: ${{ matrix.name }}\n") + OPEN_CALL
+    assert results(scanned(workflow(text, recorded))[0]) == [("OSV-Scanner", "unclear")]
+
+
+# --- answers of another form ---
+
+
+@pytest.mark.parametrize("field, value", [
+    ("event", None), ("event", 5), ("head_branch", 5), ("head_branch", ["main"]), ("id", "1"), ("id", True),
+    ("id", None), ("path", None), ("path", 5), ("head_sha", None), ("head_sha", 5),
+    ("head_sha", "jo@example.org\u202e"), ("head_sha", sha("old")),
+])
+def test_a_run_of_another_form_stops_the_report(field, value):
+    def change(routes):
+        workflow(CODEQL, job(11, "scan", *STEPS))(routes)
+        routes[RUNS]["workflow_runs"][0][field] = value
+
+    with pytest.raises(AdapterError, match="unexpected answer"):
+        scanned(change)
+
+
+@pytest.mark.parametrize("field, value", [
+    ("name", None), ("name", 5), ("id", [1]), ("id", "11"), ("id", "jo@example.org"), ("id", True), ("id", None),
+    ("steps", "x"), ("steps", ["x"]), ("steps", [{"name": None, "conclusion": None}]),
+    ("steps", [{"name": "x", "conclusion": 5}]), ("conclusion", 5), ("conclusion", ["success"]), ("started_at", 5),
+])
+@pytest.mark.parametrize("path", [FILE, DEFAULT_SETUP])
+def test_a_job_of_another_form_stops_the_report(field, value, path):
+    def change(routes):
+        add_workflow(routes, FILE, CODEQL)
+        add_run(routes, 1, path, {**job(11, "scan", *STEPS), field: value})
+
+    with pytest.raises(AdapterError, match="unexpected answer"):
+        scanned(change)
+
+
+# --- more runs than GitHub lists ---
+
+
+def many_runs(total, listed):
+    def change(routes):
+        workflow(CODEQL, job(11, "scan", *STEPS))(routes)
+        add_workflow(routes, ".github/workflows/other.yml", CODEQL)
+        run = {**routes[RUNS]["workflow_runs"][0], "path": ".github/workflows/ci.yml"}
+        routes[RUNS]["workflow_runs"] += [{**run, "id": 1000 + number} for number in range(listed - 1)]
+        routes[RUNS]["total_count"] = total
+
+    return change
+
+
+def test_more_runs_than_github_lists():
+    graph, client = scanned(many_runs(1200, 1200))
+    found = lookup(graph)
+    assert (found["result"], found["runs"], found["unread_runs"]) == ("incomplete", 1200, 0)
+    other = ".github/workflows/other.yml"
+    assert found["named"] == [named(workflow=other, run_listed=None), named()]
+    assert results(graph) == [("CodeQL", "finished")]
+    assert client.requests.count(RUNS) == 10  # GitHub sends nothing after these
+
+
+def test_as_many_runs_as_github_lists():
+    graph, client = scanned(many_runs(1000, 1000))
+    assert (lookup(graph)["result"], lookup(graph)["runs"]) == ("looked", 1000)
+    assert client.requests.count(RUNS) == 10
+
+
+@pytest.mark.parametrize("total, listed", [(1000, 999), (1200, 999), (3, 2), (2, 3), ("3", 3), (True, 1), (None, 1)])
+def test_any_other_difference_in_number_stops_the_report(total, listed):
+    with pytest.raises(AdapterError):
+        scanned(many_runs(total, listed))
+
+
+@pytest.mark.parametrize("paths, path, expected", [
+    (["a.yml@b.yml", "a.yml"], "a.yml@b.yml", "a.yml@b.yml"),
+    (["a.yml@b.yml", "a.yml"], "a.yml@b.yml@main", "a.yml@b.yml"),
+    (["a.yml@b.yml", "a.yml"], "a.yml@main", "a.yml"),
+    (["a.yml"], "a.yml@b.yml", "a.yml"),
+])
+def test_a_file_name_that_looks_like_a_branch(paths, path, expected):
+    folder = ".github/workflows/"
+
+    def change(routes):
+        for each in paths:
+            add_workflow(routes, folder + each, CODEQL)
+        add_run(routes, 1, folder + path, job(11, "scan", *STEPS))
+
+    graph, _ = scanned(change)
+    assert results(graph) == [("CodeQL", "finished")]
+    # The names are cleaned in the graph, where "a.yml@b.yml" looks like an address. The entries keep their order.
+    assert [entry["run_listed"] for entry in lookup(graph)["named"]] == [path == expected for path in sorted(paths)]
+
+
+# --- hostile repositories ---
+
+
+def judge(text, count, name="job {}", steps=STEPS):
+    from evgraph.adapters import _github_tools
+
+    file = _github_tools.read_workflow(FILE, text)
+    if file is None:  # over a limit
+        return
+    run = {"id": 1, "path": FILE, "event": "push", "head_sha": sha("x"), "head_branch": "main"}
+    _github_tools.judge_run(file, "o/r", run, [job(i, name.format(i), *steps) for i in range(count)])
+
+
+def jobs_of(count, name, tail=""):
+    names = "".join(f"  j{i}:\n    name: '{name.format(i)}'\n{tail}" for i in range(count))
+    return OPEN_NAME + names
+
+
+@pytest.mark.parametrize("make", [
+    lambda size: (jobs_of(499, "job ${{{{ x }}}}{}"), "job {}"),
+    lambda size: (jobs_of(499, "a${{{{ x }}}}{}", "    uses: ./.github/workflows/b.yml\n"), "a{} / b / c"),
+    lambda size: (jobs_of(1, "a" * 900 + "${{{{ x }}}}" + "a" * 50), "a" * 950 + "{}"),
+])
+@pytest.mark.parametrize("steps", [(), STEPS])
+def test_many_recorded_jobs_are_judged_fast(make, steps):
+    def read(size):
+        text, name = make(size)
+        judge(text, size, name, steps)
+
+    read_fast(read, size=2_560)  # ten runs of 256 jobs
+
+
+@pytest.mark.parametrize("make", [
+    lambda size: jobs_of(size // 45, "job ${{{{ x }}}}{}"),
+    lambda size: OPEN_NAME + "  a: &a {}\n" + "".join(f"  j{i}: *a\n" for i in range(size // 14)),
+    lambda size: OPEN_NAME.replace("${{ matrix.name }}", "a" * size + "${{ x }}"),
+])
+def test_files_with_very_many_or_very_long_names_are_judged_fast(make):
+    def read(size):
+        judge(make(size), 2_560, steps=())
+
+    read_fast(read, size=300_000)
+
+
+def test_many_jobs_with_equal_steps_are_judged_fast():
+    own = "".join(f"      - name: '${{{{ x }}}}{i}'\n        run: make\n" for i in range(9))
+    text = jobs_of(499, "${{{{ x }}}}", "    steps:\n" + own)
+    read_fast(lambda size: judge(text, size, "{}", ["Other"] * 9), size=2_560)
+
+
+@pytest.mark.parametrize("commit_id, expected", [
+    (sha("x"), True), ("a" * 64, True), ("jo@example.org", False), ("abc", False),
+])
+def test_the_commit_of_a_run_of_another_commit(commit_id, expected):
+    from evgraph.adapters._github_tools import checked_run
+
+    run = {"id": 1, "path": FILE, "event": "schedule", "head_sha": commit_id, "head_branch": None}
+    if expected:
+        assert checked_run(run) == run
+    else:
+        with pytest.raises(TypeError):
+            checked_run(run)

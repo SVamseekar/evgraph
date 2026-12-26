@@ -31,6 +31,9 @@ MAX_DEPTH = 20
 # Aliases let a short file hold very many steps, and use one long text very often. So these two count every use.
 MAX_STEPS = 5_000
 MAX_TEXT = 500_000
+# Every recorded job is compared with the names of all jobs of the file.
+MAX_JOBS = 500
+MAX_NAME = 1_000
 
 
 class _Loader(yaml.SafeLoader):
@@ -80,6 +83,10 @@ def _steps(job: object) -> list:
 
 
 def _is_too_large(jobs: dict) -> bool:
+    if len(jobs) > MAX_JOBS:
+        return True
+    if any(max(len(text_of(key)), len(text_of(table_of(job).get("name")))) > MAX_NAME for key, job in jobs.items()):
+        return True
     if sum(len(_steps(job)) for job in jobs.values()) > MAX_STEPS:
         return True
     lengths: dict[int, int] = {}  # by identity: a part that is used often is measured once
@@ -338,6 +345,42 @@ def job_fits(job_id: str, job: dict, recorded: str) -> bool:
         return True
     # Without an expression in the name, GitHub adds the values of the matrix: "build (linux, 3.12)".
     return "strategy" in job and "${{" not in name and recorded.startswith(f"{name} (") and recorded.endswith(")")
+
+
+class JobNames:
+    """The names that GitHub can give to the jobs of a file, taken apart once for all recorded jobs."""
+
+    def __init__(self, jobs: dict) -> None:
+        # The fixed parts of a name, and whether it is exact, only an expression, or neither -> keys of the jobs.
+        self._patterns: dict[tuple[tuple[str, ...], str], list[object]] = {}
+        self._known: dict[str, list[tuple[object, str]]] = {}
+        for key, value in jobs.items():
+            job = table_of(value)
+            name = text_of(job.get("name")) or text_of(key)
+            parts = _fixed_parts(name)
+            # GitHub shows an expression as it is in the file if the job was skipped.
+            patterns = [((_one_line(name),), "exact")]
+            if len(parts) > 1:
+                patterns.append((parts, "in part" if any(parts) else "expression"))
+            elif "strategy" in job:
+                patterns.append(((f"{parts[0]} (", ")"), "exact"))
+            if text_of(job.get("uses")):  # the jobs of the workflow that it calls: "call / build"
+                patterns += [((*parts[:-1], f"{parts[-1]} / ", ""), kind) for parts, kind in patterns]
+            for pattern in patterns:
+                self._patterns.setdefault(pattern, []).append(key)
+
+    def fitting(self, recorded: str) -> list[tuple[object, str]]:
+        """The keys of the jobs that can be recorded under this name, and how each one fits."""
+        text = _one_line(recorded)
+        if text not in self._known:
+            found: dict[object, str] = {}
+            for (parts, kind), keys in self._patterns.items():
+                if _parts_fit(parts, text):
+                    for key in keys:
+                        if found.get(key) != "exact":
+                            found[key] = kind
+            self._known[text] = list(found.items())
+        return self._known[text]
 
 
 # How often one call may compare a name that holds an expression with a recorded one. An ordinary file needs a

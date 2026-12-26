@@ -65,11 +65,12 @@ A framework report also looks at these places:
 - "security-tools": which tools of evgraph's list the workflow files at the release name, and what became of
   them in the workflow runs that GitHub lists for the released commit. "runs" is the number of these runs, or
   null if GitHub did not show them. "named" holds one entry for each file and tool: "tool", "kind", "workflow",
-  "run_listed" for whether GitHub lists a run of that file for the commit (null if it showed no runs), and
+  "run_listed" for whether GitHub lists a run of that file for the commit (null if GitHub did not show that), and
   "callable" for whether other workflows can call the file, in which case its tool can have run without a run of
-  the file. "incomplete" means that the list of files was cut, or that something was not read:
-  "unread_workflows" counts files that evgraph could not read, and "unread_runs" the runs of a workflow with a
-  tool whose jobs it did not read. It reads the newest 10 of each workflow, scheduled ones after all others.
+  the file. "incomplete" means that the list of files was cut, that the commit has more runs than the 1,000 that
+  GitHub lists, or that something was not read: "unread_workflows" counts files that evgraph could not read, and
+  "unread_runs" the runs of a workflow with a tool whose jobs it did not read. It reads the newest 10 of each
+  workflow, scheduled ones after all others.
   "list_version" is the date of the list. GitHub deletes old runs and their steps after some time, so
   "older_than_90_days" says whether the release was published more than 90 days before the scan.
 
@@ -85,12 +86,14 @@ node for each tool of the jobs that it can be. "kind" is "code-analysis", "depen
 - "running": GitHub had recorded no conclusion yet.
 - "other-code": the step succeeded, but the run was for an event such as a pull request, or the job checks out
   another commit or repository, so that it may have looked at other code.
-- "unclear": the step succeeded, but the file may hide a failure, or the recorded steps did not match the file
-  in exactly one way, or GitHub gave the step another conclusion.
+- "unclear": the step succeeded, but the file may hide a failure, or GitHub gave the step another conclusion, or
+  the recorded steps did not match the file in exactly one way, or there are no steps and the recorded job can be
+  one that does not name the tool.
 - "steps-deleted": GitHub shows no steps of the job, although it ended and was not skipped or cancelled.
 
 GitHub's default setup of CodeQL has no file. Its jobs are judged by their own conclusion, and "workflow" is then
-"dynamic/github-code-scanning/codeql". It has no entry in "named".
+"dynamic/github-code-scanning/codeql". One that succeeded for a pull request is "other-code". The default setup has
+no entry in "named".
 
 The release is linked by HAS_ADVISORY to one Advisory node per published advisory: "ghsa_id", "severity"
 (null if none is published), "published_at", "fixed_versions", "released" and "database". "fixed_versions"
@@ -434,7 +437,8 @@ class _Builder:
 
     def _security_tools(self) -> dict:
         tools = self.snapshot.tools
-        is_whole = self.snapshot.files.complete and not tools.unread_workflows and not tools.unread_runs
+        unread = tools.unread_workflows or tools.unread_runs or not tools.all_runs_listed
+        is_whole = self.snapshot.files.complete and not unread
         permission = tools.runs.missing_permission
         return {
             "place": "security-tools",

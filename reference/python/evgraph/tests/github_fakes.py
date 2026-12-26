@@ -28,7 +28,8 @@ class FakeClient:
     "<sha>:docs/a.md", is keyed by "object:<expression>". The commits of one path have the key
     "/repos/o/r/commits?path=<path>", with "&sha=<sha>" added where that route is given. A branch or tag
     asked for by its full name has the key "ref:refs/heads/<branch>" or "ref:refs/tags/<tag>". A read that
-    asks for one type of attestation has the key "<path>?predicate_type=<type>".
+    asks for one type of attestation has the key "<path>?predicate_type=<type>". A list that is asked for page
+    by page is cut into pages, and ends at 1,000 entries as GitHub's lists of workflow runs do.
     """
 
     def __init__(self, routes: dict) -> None:
@@ -47,6 +48,14 @@ class FakeClient:
         return answer
 
     def get(self, path, params=None):
+        if "page" in (params or {}):
+            self.params[path] = params
+            start = (params["page"] - 1) * params["per_page"]
+            end = min(start + params["per_page"], 1000)
+            answer = self._answer(path)
+            if not isinstance(answer, dict):
+                return answer
+            return {key: value[start:end] if isinstance(value, list) else value for key, value in answer.items()}
         if "path" not in (params or {}):
             return self._answer(path)
         route = f"{path}?path={params['path']}"

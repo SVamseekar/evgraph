@@ -397,7 +397,7 @@ def test_workflow_runs_are_asked_last_for_the_released_commit_under_the_real_nam
     routes["/repos/O/R"] = routes["/repos/o/r"]
     client = FakeClient(routes)
     GitHubReleaseAdapter().scan(client, GitHubReleaseSource("O/R", extended=True))
-    assert client.params[RUNS] == {"head_sha": sha("new")}
+    assert client.params[RUNS] == {"head_sha": sha("new"), "per_page": 100, "page": 1}
     assert client.requests[-1] == RUNS
 
 

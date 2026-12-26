@@ -61,7 +61,7 @@ _MANIFESTS = frozenset(
     }
 )
 _REQUIREMENTS = re.compile(r"requirements[^/]*\.(?:txt|in)")
-_WORKFLOW = re.compile(r"\.github/workflows/[^/]+\.ya?ml")
+WORKFLOW_PATH = re.compile(r"\.github/workflows/[^/]+\.ya?ml")
 
 
 def busiest_branch(bases: Iterable[str], default: str) -> str:
@@ -304,7 +304,7 @@ def update_kinds(paths: Iterable[str]) -> set[str]:
     kinds = set()
     for path in paths:
         name = path.rpartition("/")[2]
-        if _WORKFLOW.fullmatch(path) or name in ("action.yml", "action.yaml"):
+        if WORKFLOW_PATH.fullmatch(path) or name in ("action.yml", "action.yaml"):
             kinds.add("workflows")
         elif name in _MANIFESTS or _REQUIREMENTS.fullmatch(name):
             kinds.add("components")

@@ -9,12 +9,13 @@ raises GitHubError.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
+from evgraph.adapters._github_client import GitHubError
 from evgraph.adapters._github_release_data import (
     PARALLEL_REQUESTS,
     OptionalRead,
@@ -25,7 +26,7 @@ from evgraph.adapters._github_release_data import (
 from evgraph.adapters._security_tools import CODE, Use, may_name_tool, table_of, text_of
 from evgraph.adapters._workflows import (
     MAX_LENGTH,
-    job_fits,
+    JobNames,
     load_workflow,
     osv_callers,
     osv_result,
@@ -38,13 +39,19 @@ MAX_RUNS = 10  # of one workflow
 # Of the workflow files of one repository that are parsed, together. A text that aliases repeat counts each time.
 MAX_CHARACTERS = 1_000_000
 _JOBS_PER_PAGE = 30  # each job comes with all of its steps
+_RUNS_PER_PAGE = 100
+# GitHub sends no more runs for one commit, but still says how many there are:
+# https://docs.github.com/en/rest/actions/workflow-runs
+_MAX_LISTED_RUNS = 1_000
 _PERMISSION = "actions: read"
 
 # A run for one of these events checks out the commit that GitHub names for it.
 _EVENTS_OF_THE_COMMIT = frozenset({"push", "schedule", "workflow_dispatch", "release", "merge_group", "create"})
 # "scan.yml@refs/heads/main". The name of a file can hold an "@" too.
 _TAKEN_FROM = re.compile(r"(\.ya?ml|^dynamic/[^@]*)@.*", re.DOTALL)
+_COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _OSV_JOB = "osv-scan"  # the only job of OSV-Scanner's reusable workflows
+_OSV_STEP = "Run scanner"
 
 
 @dataclass(frozen=True)
@@ -71,7 +78,8 @@ class NamedTool:
     tool: str
     kind: str
     workflow: str
-    run_listed: bool | None  # whether GitHub lists a run of the file for the commit; None if it showed no runs
+    # Whether GitHub lists a run of the file for the commit. None if it showed no runs, or not all of them.
+    run_listed: bool | None
     callable: bool  # whether other workflows can call the file, whose runs then do not name it
 
 
@@ -82,6 +90,7 @@ class ToolsRead:
     named: tuple[NamedTool, ...]
     unread_workflows: int  # files that did not come whole, or that name a tool and could not be parsed
     unread_runs: int  # runs of workflows with a tool whose jobs were not read
+    all_runs_listed: bool = True  # False if there are more runs than GitHub lists
 
 
 @dataclass(frozen=True)
@@ -92,6 +101,9 @@ class WorkflowFile:
     content: dict
     uses: dict[str, list[tuple[int, Use]]]  # see tools_in_workflow
     callers: dict[str, Use]  # see osv_callers
+    names: JobNames = field(compare=False, repr=False)
+    # The answers of _find_steps, because the jobs of a matrix mostly have equal steps.
+    matches: dict[tuple, tuple[str, list[int]] | None] = field(default_factory=dict, compare=False, repr=False)
 
     @property
     def tools(self) -> list[tuple[str, str]]:
@@ -106,7 +118,7 @@ class WorkflowFile:
 
 
 def _workflow_file(path: str, content: dict) -> WorkflowFile:
-    return WorkflowFile(path, content, tools_in_workflow(content), osv_callers(content))
+    return WorkflowFile(path, content, tools_in_workflow(content), osv_callers(content), JobNames(content["jobs"]))
 
 
 def read_workflow(path: str, text: str) -> WorkflowFile | None:
@@ -163,62 +175,90 @@ def _once(uses: Iterable[Use]) -> list[Use]:
     return list(found.values())
 
 
-def _osv_steps(file: WorkflowFile, job: dict) -> list[tuple[Use, dict | None]]:
-    """The scan in a job of OSV-Scanner's reusable workflow, if a job of this file called it."""
-    caller, _, called = job["name"].rpartition(" / ")
-    if called != _OSV_JOB:
+def _find_steps(file: WorkflowFile, repo: str, keys: list[object], job: dict) -> tuple[str, list[int]] | None:
+    """The one of these jobs that has the recorded steps, and the place of each of its steps in the record."""
+    names = tuple(step["name"] for step in job["steps"])
+    question = (tuple(keys), names)
+    if question not in file.matches:
+        jobs = file.content["jobs"]
+        numbered = [{"name": name, "at": at} for at, name in enumerate(names)]
+        found = recorded_steps({"jobs": {key: jobs[key] for key in keys}}, repo, job["name"], numbered)
+        file.matches[question] = None if found is None else (found[0], [step["at"] for step in found[1]])
+    return file.matches[question]
+
+
+@dataclass(frozen=True)
+class _Recorded:
+    """A use in a recorded job."""
+
+    use: Use
+    step: dict | None  # its record; None if that was not found
+    certain: bool = True  # False if the recorded job can be one that does not name the tool
+
+
+def _recorded_uses(file: WorkflowFile, repo: str, job: dict) -> list[_Recorded]:
+    fitting = file.names.fitting(job["name"])
+    ids = [text_of(key) for key, _ in fitting]
+    if not any(job_id in file.uses or job_id in file.callers for job_id in ids):
         return []
-    uses = _of_job(file, file.callers, caller)
-    if not uses:
-        return []
+    matched = _find_steps(file, repo, [key for key, _ in fitting], job) if job["steps"] else None
+    if matched is not None:
+        job_id, places = matched
+        by_step: dict[int, list[Use]] = {}
+        for number, use in file.uses.get(job_id, []):
+            by_step.setdefault(number, []).append(use)
+        return [
+            _Recorded(use, job["steps"][places[number]]) for number, uses in by_step.items() for use in _once(uses)
+        ]
+
+    if any(kind == "exact" for _, kind in fitting):
+        ids = [text_of(key) for key, kind in fitting if kind != "expression"]
+    scan = _osv_scan(file, ids, job)
+    if scan is not None:
+        return [scan]
+    uses_of = [[*(use for _, use in file.uses.get(job_id, [])), *_caller(file, job_id)] for job_id in ids]
+    return [
+        _Recorded(use, None, all(any(_is_same(use, other) for other in uses) for uses in uses_of))
+        for use in _once(use for uses in uses_of for use in uses)
+    ]
+
+
+def _is_same(use: Use, other: Use) -> bool:
+    return (use.tool, use.kind) == (other.tool, other.kind)
+
+
+def _caller(file: WorkflowFile, job_id: str) -> list[Use]:
+    return [file.callers[job_id]] if job_id in file.callers else []
+
+
+def _osv_scan(file: WorkflowFile, ids: list[str], job: dict) -> _Recorded | None:
+    """The scan in a job of OSV-Scanner's reusable workflow, if only that can be the recorded job."""
+    uses = [use for job_id in ids for use in _caller(file, job_id)]
+    has_scan = any(step["name"] == _OSV_STEP for step in job["steps"])
+    if not has_scan or len(uses) < len(ids) or job["name"].rpartition(" / ")[2] != _OSV_JOB:
+        return None
     conclusion, is_clear = osv_result(job["steps"])
     # If several jobs can have called it, it counts as the one that proves least.
-    use = replace(
-        uses[0], clear=is_clear and all(use.clear for use in uses), other_code=any(use.other_code for use in uses)
-    )
-    has_scan = any(step["name"] == "Run scanner" for step in job["steps"])
-    return [(use, {"conclusion": conclusion} if has_scan else None)]
+    is_clear = is_clear and all(use.clear for use in uses)
+    use = replace(uses[0], clear=is_clear, other_code=any(use.other_code for use in uses))
+    return _Recorded(use, {"conclusion": conclusion})
 
 
-def _of_job(file: WorkflowFile, named: dict[str, Any], recorded: str) -> list[Any]:
-    """What `named` holds for each job of the file that GitHub can have recorded under this name."""
-    jobs = ((text_of(key), job) for key, job in file.content["jobs"].items())
-    return [named[job_id] for job_id, job in jobs if job_id in named and job_fits(job_id, job, recorded)]
-
-
-def _recorded_uses(file: WorkflowFile, repo: str, job: dict) -> list[tuple[Use, dict | None]]:
-    """The uses in a recorded job, each with the record of its step, or None if that was not found."""
-    osv = _osv_steps(file, job)
-    if osv:
-        return osv
-    fitting = _of_job(file, file.uses, job["name"])
-    callers = _of_job(file, file.callers, job["name"])  # a call that has not started, or never did
-    if not fitting and not callers:
-        return []
-    matched = recorded_steps(file.content, repo, job["name"], job["steps"]) if job["steps"] else None
-    if matched is None:
-        uses = [*(use for steps in fitting for _, use in steps), *callers]
-        return [(use, None) for use in _once(uses)]
-    job_id, records = matched
-    by_step: dict[int, list[Use]] = {}
-    for number, use in file.uses.get(job_id, []):
-        by_step.setdefault(number, []).append(use)
-    return [(use, records[number]) for number, uses in by_step.items() for use in _once(uses)]
-
-
-def _result(job: dict, step: dict | None, use: Use, event: str) -> str:
+def _result(job: dict, recorded: _Recorded, event: str) -> str:
+    if not recorded.certain:
+        return "unclear"
     if job["conclusion"] in ("skipped", "cancelled"):
         return "not-run"
-    if step is None:
+    if recorded.step is None:
         if job["conclusion"] is None:
             return "running"
         return "unclear" if job["steps"] else "steps-deleted"
-    result = _BY_CONCLUSION.get(step["conclusion"], "unclear")
+    result = _BY_CONCLUSION.get(recorded.step["conclusion"], "unclear")
     if result != "finished":
         return result
-    if use.other_code or event not in _EVENTS_OF_THE_COMMIT:
-        return "other-code"
-    return "finished" if use.clear else "unclear"
+    if not recorded.use.clear:  # first, because a scheduled run of other code still counts for something
+        return "unclear"
+    return "other-code" if recorded.use.other_code or event not in _EVENTS_OF_THE_COMMIT else "finished"
 
 
 _BY_CONCLUSION = {
@@ -248,28 +288,73 @@ def _tool_run(use: Use, result: str, path: str, run: dict, job: dict) -> ToolRun
 
 
 def judge_run(file: WorkflowFile, repo: str, run: dict, jobs: list[dict]) -> list[ToolRun]:
-    """The tools in the recorded jobs of a run. `file` is the workflow as it was at the commit of the run."""
+    """The tools in the recorded jobs of a run. `file` is the workflow as it was at the commit of the run.
+
+    `run` has passed checked_run, and `jobs` come from read_jobs.
+    """
     return [
-        _tool_run(use, _result(job, step, use, run["event"]), file.path, run, job)
-        for job in ({**job, "steps": job.get("steps") or []} for job in jobs)
-        for use, step in _recorded_uses(file, repo, job)
+        _tool_run(recorded.use, _result(job, recorded, run["event"]), file.path, run, job)
+        for job in jobs
+        for recorded in _recorded_uses(file, repo, job)
     ]
 
 
 def _judge_default_setup(run: dict, jobs: list[dict]) -> list[ToolRun]:
     """GitHub writes the steps of these runs itself, so the conclusion of the job says enough."""
     use = Use("CodeQL", CODE, clear=True)
-    return [
-        _tool_run(use, _BY_CONCLUSION.get(job["conclusion"], "unclear"), DEFAULT_SETUP, run, job) for job in jobs
-    ]
+    # The event is "dynamic" for all of them. Only the branch tells that a pull request started one.
+    for_pull = (run["head_branch"] or "").startswith("refs/pull/")
+    found = []
+    for job in jobs:
+        result = _BY_CONCLUSION.get(job["conclusion"], "unclear")
+        if result == "finished" and for_pull:
+            result = "other-code"
+        found.append(_tool_run(use, result, DEFAULT_SETUP, run, job))
+    return found
 
 
 # --- all runs of the released commit ---
 
 
-def path_of(run: dict) -> str:
-    """The path of the workflow file. GitHub can add the branch or tag that it was taken from."""
-    return _TAKEN_FROM.sub(r"\1", run["path"])
+def _check(is_expected: bool, what: str) -> None:
+    if not is_expected:
+        raise TypeError(f"unexpected form of {what}")
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def checked_run(run: dict) -> dict:
+    """The run, if what evgraph takes from it has the form that GitHub documents."""
+    _check(_is_number(run["id"]), "the id of a run")
+    _check(all(isinstance(run[name], str) for name in ("path", "event", "head_sha")), "a run")
+    _check(_COMMIT_ID.fullmatch(run["head_sha"]) is not None, "the commit of a run")
+    _check(run["head_branch"] is None or isinstance(run["head_branch"], str), "the branch of a run")
+    return run
+
+
+def _checked_job(job: dict) -> dict:
+    """The same for a job, always with a list of steps."""
+    steps = job.get("steps")
+    _check(_is_number(job["id"]) and isinstance(job["name"], str), "a job")
+    _check(steps is None or isinstance(steps, list), "the steps of a job")
+    _check(all(isinstance(step["name"], str) for step in steps or ()), "a step")
+    for each in (job, *(steps or ())):
+        _check(each["conclusion"] is None or isinstance(each["conclusion"], str), "a conclusion")
+    return {**job, "steps": steps or []}
+
+
+def path_of(run: dict, files: Collection[str] = ()) -> str:
+    """The path of the workflow file. GitHub can add the branch or tag that it was taken from.
+
+    `files` are the paths of known files, because the name of a file can look like one with a branch.
+    """
+    path = run["path"]
+    for at in (len(path), *(found.start() for found in reversed(list(re.finditer("@", path))))):
+        if path[:at] in files:
+            return path[:at]
+    return _TAKEN_FROM.sub(r"\1", path)
 
 
 def _newest(runs: list[dict]) -> list[dict]:
@@ -280,19 +365,46 @@ def _newest(runs: list[dict]) -> list[dict]:
 
 def read_jobs(client: Any, repo: str, run: dict) -> OptionalRead:
     path = f"/repos/{repo}/actions/runs/{run['id']}/jobs"
-    return read_optional(lambda: client.get_all(path, {"per_page": _JOBS_PER_PAGE}, key="jobs"), _PERMISSION)
+    params = {"per_page": _JOBS_PER_PAGE}
+    return read_optional(
+        lambda: [_checked_job(job) for job in client.get_all(path, params, key="jobs")], _PERMISSION
+    )
+
+
+def _listed_runs(client: Any, repo: str, commit: str) -> tuple[int, list[dict]]:
+    """How many runs the commit has, and those that GitHub lists, which are the newest 1,000.
+
+    The pages are asked for by number: the last one links to a next page, which then says that there are 0 runs.
+    """
+    path = f"/repos/{repo}/actions/runs"
+    runs: list[dict] = []
+    page = 0
+    while True:
+        page += 1
+        answer = client.get(path, {"head_sha": commit, "per_page": _RUNS_PER_PAGE, "page": page})
+        total, listed = answer["total_count"], answer["workflow_runs"]
+        _check(_is_number(total) and isinstance(listed, list), "a list of runs")
+        runs += map(checked_run, listed)
+        expected = min(total, _MAX_LISTED_RUNS)
+        if not listed or len(runs) >= expected:
+            break
+    if len(runs) != expected:
+        raise GitHubError(f"GitHub sent {len(runs)} of {expected} workflow runs. Run the command again.")
+    _check(all(run["head_sha"] == commit for run in runs), "a list of runs of one commit")
+    return total, runs
 
 
 def read_tools(client: Any, snapshot: ReleaseSnapshot) -> ToolsRead:
     """The known tools in the workflows at the release, and in the runs that GitHub lists for its commit."""
     repo, commit = snapshot.repo, snapshot.range.release.commit_sha
     files, unread_workflows = _workflow_files(snapshot.files.workflows)
-    listed = read_optional(
-        lambda: client.get_all(f"/repos/{repo}/actions/runs", {"head_sha": commit}, key="workflow_runs"), _PERMISSION
-    )
+    listed = read_optional(lambda: _listed_runs(client, repo, commit), _PERMISSION)
+    total, runs = listed.answer or (None, [])
+    all_listed = listed.allowed and total == len(runs)
+    paths = {path for path, _ in snapshot.files.workflows}
     runs_of: dict[str, list[dict]] = {}
-    for run in listed.answer or ():
-        runs_of.setdefault(path_of(run), []).append(run)
+    for run in runs:
+        runs_of.setdefault(path_of(run, paths), []).append(run)
 
     by_path: dict[str, WorkflowFile | None] = {file.path: file for file in files}
     by_path[DEFAULT_SETUP] = None
@@ -314,13 +426,14 @@ def read_tools(client: Any, snapshot: ReleaseSnapshot) -> ToolsRead:
         else:
             found += judge_run(file, repo, run, jobs.answer)
     return ToolsRead(
-        runs=replace(listed, answer=len(listed.answer)) if listed.allowed else listed,
+        runs=replace(listed, answer=total),
         found=tuple(found),
         named=tuple(
-            NamedTool(tool, kind, file.path, file.path in runs_of if listed.allowed else None, file.is_callable)
+            NamedTool(tool, kind, file.path, file.path in runs_of or (False if all_listed else None), file.is_callable)
             for file in files
             for tool, kind in file.tools
         ),
         unread_workflows=unread_workflows,
         unread_runs=unread_runs,
+        all_runs_listed=all_listed or not listed.allowed,
     )

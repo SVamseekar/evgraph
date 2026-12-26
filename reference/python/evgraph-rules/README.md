@@ -49,7 +49,7 @@ by convention.
   name, entirely independent of any one adapter's implementation — so it
   applies unmodified to any future adapter (a different model registry, for
   example) that produces the same shape.
-- **36 rules about a GitHub release** — *not yet released.* They read the graph
+- **43 rules about a GitHub release** — *not yet released.* They read the graph
   of `evgraph release` and stay silent about everything else. Seven are about its
   history, changes and checks:
 
@@ -93,7 +93,7 @@ by convention.
   there" is said only when nothing stood in the way of seeing the file; otherwise
   the finding is inconclusive.
 
-  The last ten are about settings and signatures, and also answer only when a
+  Ten more are about settings and signatures, and also answer only when a
   framework is used. The
   [main README](https://github.com/SVamseekar/evgraph#settings-and-signatures) says
   what to know about their answers.
@@ -111,16 +111,37 @@ by convention.
   | `attestation-listed-for-release-files` | GitHub lists an attestation, of any type, for at least one file on the release |
   | `provenance-or-sbom-attestation-listed` | GitHub lists a provenance or SBOM attestation for at least one file on the release |
 
+  The last seven are about advisories, handled alerts and dependency updates, and
+  also answer only when a framework is used. The
+  [main README](https://github.com/SVamseekar/evgraph#vulnerabilities-and-updates)
+  says what to know about their answers.
+
+  | Rule | What it expects |
+  | --- | --- |
+  | `advisory-published` | The repository has a published security advisory with a severity |
+  | `advisory-agrees-with-database` | GitHub's reviewed database has the same severity as a published advisory and, where one is named, a fixed version in common. A second finding names the advisories that it does not match |
+  | `fixed-version-released` | A release on GitHub has the number of a fixed version that a published advisory names |
+  | `dependabot-alerts-handled` | GitHub records at least one Dependabot alert as fixed or dismissed |
+  | `dependabot-alerts-fixed` | GitHub records at least one Dependabot alert as fixed |
+  | `dependency-update-merged` | A merged pull request of the release by Dependabot or Renovate changed a file that names components |
+  | `build-tool-update-merged` | A merged pull request of the release by Dependabot or Renovate changed a workflow or an action |
+
+  The rules about alerts never say whether there are open ones. If evgraph recognizes
+  no update, the two rules about updates are inconclusive, never "not met".
+
   The first six rules always answer for a release. When evidence is missing, the
   finding has a `reason`, such as `NOT_THERE` for a release without changes or
   `MAY_BE_DELETED` when GitHub shows no checks. When the evidence is there but
   unclear, the finding is inconclusive and has no reason, for example when the
   only approval is by an account that no longer exists.
 - **Evidence strength** — *not yet released.* The release rules declare an
-  `evidence_strength`. The seven rules in the first table, the ten in the last and
-  `design-document-change-reviewed` have `EvidenceStrength.RECORDED_BY_PLATFORM`:
-  they read what GitHub itself recorded. The other 18 have
-  `EvidenceStrength.FOUND_ONLY`: nothing else confirms what they found. The field
+  `evidence_strength`. The seven rules in the first table, the ten about settings and
+  signatures, `design-document-change-reviewed`, `fixed-version-released` and the
+  four about alerts and updates have `EvidenceStrength.RECORDED_BY_PLATFORM`: they
+  read what GitHub itself recorded. `advisory-agrees-with-database` has
+  `EvidenceStrength.CROSS_CHECKED`: it compares two records, which are not always
+  independent. The other 19 have `EvidenceStrength.FOUND_ONLY`: nothing else confirms
+  what they found. The field
   is optional, but only a rule that has it can be linked from a framework pack.
   Such a rule should return one finding per change, because reports by framework
   count findings.

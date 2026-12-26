@@ -56,7 +56,23 @@ form `vX.Y.Z`.
     vulnerability reporting is switched on.
 
   Settings are those of the day of the report. Who may bypass a rule is not visible.
-- 36 rules about a release. Seven are about its history, changes and checks:
+- **Vulnerabilities and updates.** With a framework, `evgraph release` also reports:
+  - the published security advisories of the repository, and whether GitHub's reviewed
+    database agrees with them on severity and, where one is named, on a fixed version.
+    The database is asked by package, and its record is often made from the project's
+    own advisory. No published advisory does not mean that there were no
+    vulnerabilities.
+  - whether a release has the number of a fixed version that an advisory names. Only
+    the numbers are compared.
+  - how many Dependabot alerts were fixed or dismissed, and the date of the last one.
+    Open alerts are never asked for, recorded or shown. When evgraph could read the
+    handled ones, the report says so, whether or not there are any open ones.
+  - merged pull requests of the release in which Dependabot or Renovate updated
+    components, workflows or actions. Evgraph knows the bots by their usual accounts
+    and the updates by common file names. Other updates are not recognized.
+
+  Advisories and alerts are those of the day of the report.
+- 43 rules about a release. Seven are about its history, changes and checks:
   `release-history-continuous`, `change-has-pull-request`,
   `change-reviewed-by-second-person`, `approval-covers-merged-code`,
   `checks-passed-before-merge`, `release-checks-passed` and
@@ -78,17 +94,31 @@ form `vX.Y.Z`.
     `signature-file-on-release` and `sbom-file-on-release`.
   - `design-document-change-reviewed`, about the change that gave a threat model
     its released text.
-- The last 10 are about settings and signatures, and also speak only in a report by
+- 10 more are about settings and signatures, and also speak only in a report by
   framework: `approval-required-by-branch-rule`,
   `code-owner-review-required-by-branch-rule`, `branch-rule-limits-changes`,
   `tag-rule-limits-changes`, `environment-has-protection-rules`,
   `private-reporting-enabled`, `code-signed-by-person`, `release-immutable`,
   `attestation-listed-for-release-files` and
   `provenance-or-sbom-attestation-listed`.
+- The last 7 are about advisories, handled alerts and updates, and also speak only in
+  a report by framework: `advisory-published`, `advisory-agrees-with-database`,
+  `fixed-version-released`, `dependabot-alerts-handled`, `dependabot-alerts-fixed`,
+  `dependency-update-merged` and `build-tool-update-merged`.
 - **With a framework, plain `--gate` now also fails when a document or file was not
-  found, or when a rule about settings and signatures is not met**, which is so for
-  nearly every release. Leave rules out with `--ignore RULE`, or use
-  `--framework none`.
+  found, or when a rule about settings, signatures, advisories or alerts is not
+  met**, which is so for nearly every release. Leave rules out with `--ignore RULE`,
+  or use `--framework none`. The rules about advisories and alerts are:
+  - `advisory-published`, `advisory-agrees-with-database` and
+    `fixed-version-released`. All three are not met for a project without a published
+    advisory. The second is also not met when the database does not match an advisory,
+    or when GitHub showed the database but no advisory could be compared with it. The
+    third can also be not met when no release has the number of a fixed version.
+  - `dependabot-alerts-handled` and `dependabot-alerts-fixed`, when GitHub shows the
+    handled alerts and there is none of that kind.
+
+  The two rules about updates never fail plain `--gate`. If evgraph recognizes no
+  update, they answer "could not tell".
 - **The first six rules always answer for a release**, so silence never hides
   missing evidence. Two effects on the gate:
   - A release without any changes fails `--gate`. The four rules about changes
@@ -98,12 +128,14 @@ form `vX.Y.Z`.
   - A first release fails `--gate --strict`, because
     `release-history-continuous` has no earlier release to compare with. With a
     framework, plain `--gate` also fails when a document or file was not found, or
-    a rule about settings and signatures is not met, as described above.
+    a rule about settings, signatures, advisories or alerts is not met, as described
+    above.
 - **`evgraph-ssdf`**, a fifth package: NIST SSDF 1.1 as a framework pack. It
   holds data only. With it installed, `evgraph release` reports by the 42 tasks
-  of the SSDF. Rules are linked to 22 tasks. For 10 of these the report can show
-  something that GitHub itself recorded; the others can only say "Found only". For
-  8 other tasks the report says that evgraph does not check them yet, and for the
+  of the SSDF. Rules are linked to 26 tasks. For 14 of these the report can show
+  something that GitHub itself recorded, and for RV.2.1 that GitHub's reviewed
+  database agrees with an advisory; the others can only say "Found only". For
+  4 other tasks the report says that evgraph does not check them yet, and for the
   last 12 that they cannot be seen in a repository.
   For PW.7.2 the report also shows approvals that do not cover the last commit
   of a pull request, as a related line that does not change the status. NIST did
@@ -113,7 +145,9 @@ form `vX.Y.Z`.
   workflow runs of the released commit and the deployment environments, and the
   second to show attestations. If GitHub refuses, the report is still made. When
   GitHub says that the token lacks a permission, the first lines of the report name
-  it.
+  it. The report also goes on without the optional `vulnerability-alerts: read`,
+  which GitHub needs to show Dependabot alerts. The tasks about alerts then name it,
+  not the first lines.
 - **`--framework NAME`**, `NAME@VERSION` or `none` for `evgraph release`, and
   `framework=` for `scan_release()`. Without it, evgraph uses the installed
   framework, if there is one. A report by framework is text only. `--gate` counts

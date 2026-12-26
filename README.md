@@ -186,7 +186,8 @@ does not let them read checks.
   the gate, and a first release does not pass `--gate --strict`, because there
   is no earlier release to compare it with. With a framework, plain `--gate` now
   also fails when a document or file was not found, or when a rule about
-  [settings and signatures](#settings-and-signatures) is not met, which is so for
+  [settings and signatures](#settings-and-signatures) or about
+  [advisories or alerts](#vulnerabilities-and-updates) is not met, which is so for
   nearly every release. Leave rules out with `--ignore RULE`, or use
   `--framework none`.
 - If you work alone, nobody else can approve your changes, so add
@@ -199,8 +200,9 @@ does not let them read checks.
 first lines of commit messages, and check names. With a framework, it also shows
 file names, headings, the hosts of links, versions of languages and build tools,
 compiler options, the names of files on the release, who signed the commits, the
-rules of a branch, and the names of deployment environments. Treat it like the
-repository itself. Email addresses are never recorded.
+rules of a branch, the names of deployment environments, the ids of published
+advisories, and how many Dependabot alerts were handled. Treat it like the
+repository itself. Email addresses and open alerts are never recorded.
 
 ### By framework (not yet released)
 
@@ -271,9 +273,17 @@ What happens when someone finds a vulnerability?
   RV.1.3  Security policy: SECURITY.md.
           Found only. Does not show that anyone answers.
   Not visible from here:
-  RV.1.1  Private vulnerability reporting is switched off (as of today, not at the release).
+  RV.1.1  GitHub did not show evgraph the Dependabot alerts (as of today, not at the release).
+          Private vulnerability reporting is switched off (as of today, not at the release).
+          Reason: not there; not allowed to look.
+  RV.2.1  There is no published advisory to compare (as of today, not at the release).
+          No published advisory. This does not say whether there were vulnerabilities (as of today,
+          not at the release).
           Reason: not there.
-  RV.1.2, RV.2.1, RV.2.2  Did not look: evgraph does not check this yet.
+  RV.2.2  No published advisory (as of today, not at the release).
+          GitHub did not show evgraph the Dependabot alerts (as of today, not at the release).
+          Reason: not there; not allowed to look.
+  RV.1.2  Did not look: evgraph does not check this yet.
 
 ...
 
@@ -285,17 +295,18 @@ This reports what evgraph could see. It is not a compliance verdict.
 
 A task with evidence shows the strongest that was found, which changes it covers
 and what it does not show. "Recorded by GitHub" means that GitHub itself recorded
-it, "Found and cross-checked" that something was found and an independent record
-agrees with it, and "Found only" that nothing else confirms it. A task without
-evidence says why.
+it, "Found and cross-checked" that something was found and another record agrees
+with it, and "Found only" that nothing else confirms it. A task without evidence
+says why.
 
-- **22 of the 42 tasks have rules.** For 10 of them the report can show something
+- **26 of the 42 tasks have rules.** For 14 of them the report can show something
   that GitHub itself recorded, such as an approval, a signature or a branch rule.
-  The other 12 can only say "Found only". 8 more tasks are not checked yet, and 12
-  cannot be seen in a repository at all. Evgraph does not look for code analysis
-  tools yet.
+  For RV.2.1 it can compare advisories with GitHub's reviewed database. The other 11
+  can only say "Found only". 4 more tasks are not checked yet, and 12 cannot be seen
+  in a repository at all. Evgraph does not look for code analysis tools yet.
 - "As of today, not at the release" marks what may have changed since the
-  release, such as the files attached to it and the settings of the repository.
+  release, such as the files attached to it, the settings of the repository, and its
+  advisories and alerts.
 - NIST did not make or endorse the pack, and no expert has reviewed the mapping.
 - There is no score. A report does not say whether a project follows the SSDF.
 
@@ -312,8 +323,9 @@ With a framework, only text output is available. `--gate` still counts the
 findings of every rule, also of rules that the framework report does not show.
 When the gate fails, evgraph prints up to five reasons to stderr.
 `--framework none --format json` lists the findings of every rule except
-`code-analysis-ran-on-release` and the rules about documents, files, settings and
-signatures, which speak only when a framework is used.
+`code-analysis-ran-on-release` and the rules about documents, files, settings,
+signatures, advisories, alerts and updates, which speak only when a framework is
+used.
 
 **With a framework, `--gate --strict` fails for every release for now.** Evgraph
 does not look for code analysis tools yet, so `code-analysis-ran-on-release`
@@ -321,9 +333,10 @@ always answers "could not tell". To leave that rule out, add
 `--ignore code-analysis-ran-on-release` or use `--framework none`.
 
 **Plain `--gate` now also fails when a document or file was not found, or when a
-rule about settings and signatures is not met**, which is so for nearly every
-release. Leave rules out with `--ignore RULE`, or use `--framework none`. The ids
-of the rules are in the
+rule about settings, signatures, advisories or alerts is not met**, which is so for
+nearly every release. A project without a published advisory is such a case. Leave
+rules out with `--ignore RULE`, or use `--framework none`. The ids of the rules are
+in the
 [list of rules](reference/python/evgraph-rules/README.md#main-features).
 
 #### Documents and files
@@ -436,6 +449,46 @@ What to know about the answers:
   gave an answer for some files only, the report says how many have none.
 - **Protection rules by GitHub Apps are not seen** in the deployment environments.
 
+#### Vulnerabilities and updates
+
+Only for a report by framework, evgraph also asks GitHub for these:
+
+| What | What evgraph looks for |
+| --- | --- |
+| Published security advisories of the repository | Whether there are any, and whether they have a severity |
+| GitHub's reviewed database, the [GitHub Advisory Database](https://github.com/advisories) | Whether its record of the same advisory has the same severity and, where one is named, a fixed version in common |
+| Fixed versions | Whether a release on GitHub has the number of a fixed version that an advisory names |
+| Dependabot alerts that were handled | How many are fixed and how many dismissed, and the date of the last one |
+| Dependency updates | Whether Dependabot or Renovate updated components, workflows or actions in a merged pull request of the release |
+
+What to know about the answers:
+
+- **Open alerts are never asked for, recorded or shown.** An open alert can tell an
+  attacker where to look. When evgraph could read the handled alerts, the report
+  says that it does not show open ones. It says so whether or not there are any.
+- **Handled alerts are only counted.** The report gives their number and the date of
+  the last one, not the package or the vulnerability. It does not show that a
+  dismissal was right.
+- **What GitHub does not show is "could not tell", not "none".** This is also the
+  answer about alerts when Dependabot alerts are switched off.
+- **No published advisory does not mean that there were no vulnerabilities.** It
+  means only that the repository has published none on GitHub.
+- **The database is asked by package.** Evgraph asks for the records of the packages
+  that the advisories name, and compares those with the same id. If an advisory has no
+  record there, the report says so.
+- **The database is not always a second opinion.** Its record is often made from the
+  project's own advisory. That the two agree does not show that either is right.
+- **Fixed versions are compared with releases by number only.** This does not show
+  that the release holds the fix. In a repository with several packages, the release
+  can be one of another package. Only numbers of two or more parts are compared, such
+  as `1.2`.
+- **Only updates by Dependabot and Renovate are recognized**, and only under their
+  usual accounts, `dependabot[bot]` and `renovate[bot]`. Evgraph goes by common file
+  names, such as `package.json`, `uv.lock` or a workflow in `.github/workflows/`, and
+  reads the first 100 files of each pull request. If it recognizes no update, the
+  answer is "could not tell", because someone may have made one in another way.
+- **Advisories and alerts are those of today**, not of the day of the release.
+
 #### Permissions in GitHub Actions
 
 ```yaml
@@ -444,18 +497,24 @@ permissions:
   pull-requests: read
   checks: read
   statuses: read
-  actions: read        # optional, asked for only in a report by framework
-  attestations: read   # optional, asked for only in a report by framework
+  actions: read                # optional, asked for only in a report by framework
+  attestations: read           # optional, asked for only in a report by framework
+  vulnerability-alerts: read   # optional, asked for only in a report by framework
 env:
   GH_TOKEN: ${{ github.token }}
 ```
 
 These keys belong to the job. On a private repository evgraph stops without the first four. The last
-two are optional. On a private repository, GitHub does not show the deployment environments and
+three are optional. On a private repository, GitHub does not show the deployment environments and
 workflow runs without `actions: read`, and does not show the attestations without
 `attestations: read`. The report by framework is still made, and its first lines name a missing
-permission that evgraph needed. If your job needs other permissions, list them too: GitHub sets every
-permission that is not listed to `none`.
+permission that evgraph needed.
+
+Without `vulnerability-alerts: read`, GitHub does not show the handled Dependabot alerts. The report
+is still made. The tasks about alerts then name this permission; the first lines of the report do not.
+
+If your job needs other permissions, list them too: GitHub sets every permission that is not listed
+to `none`.
 
 ### CI Promotion Gate
 

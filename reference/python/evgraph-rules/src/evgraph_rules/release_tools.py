@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from evgraph_core import EvidenceGraph, EvidenceLevel, EvidenceNode, EvidenceStrength, Finding, Outcome, Reason
+from evgraph_core import EvidenceGraph, EvidenceLevel, EvidenceNode, EvidenceStrength, Finding, Reason
 
 from evgraph_rules._release_graph import (
     MAX_LISTED,
@@ -178,25 +178,18 @@ def _first_unsettled(
 
 
 def answer_on_release(
-    release: ReleaseGraph,
-    lookup: EvidenceNode,
-    is_wanted: Callable[[dict], bool],
-    what: str,
-    required_by: Callable[[list[str]], str] = lambda tools: "",
+    release: ReleaseGraph, lookup: EvidenceNode, is_wanted: Callable[[dict], bool], what: str
 ) -> Cited:
     """Whether a wanted tool ran on the released commit. `lookup` is that of "security-tools".
 
     `is_wanted` gets the attributes of a ToolRun or an entry of "named"; both have "tool" and "kind". `what` names
-    the wanted tools where evgraph recognized none, such as "a code analysis tool" or "CodeQL". `required_by` gets
-    the names of the tools that finished, and returns what to say about them right after these names.
+    the wanted tools where evgraph recognized none, such as "a code analysis tool" or "CodeQL".
     """
     runs = [run for run in release.linked(release.target.id, "HAS_TOOL_RUN") if is_wanted(run.attributes)]
     if finished := _with_result(runs, "finished"):
         failed = _with_result(runs, "failed")
         published_at = release.target.attributes["published_at"]
-        insert = required_by(_tools(_attributes(finished)))
-        statement = _finished(_attributes(finished), _attributes(failed), published_at, insert)
-        return met(statement), [*finished, *failed]
+        return met(_finished(_attributes(finished), _attributes(failed), published_at)), [*finished, *failed]
     if unsettled := _first_unsettled(runs, lookup, _at_the_release):
         return unsettled
     named = [entry for entry in lookup.attributes["named"] if is_wanted(entry)]
@@ -204,8 +197,8 @@ def answer_on_release(
     return _not_recognized(lookup.attributes, named, checks, what), [lookup]
 
 
-def _finished(finished: list[dict], failed: list[dict], published_at: str, insert: str) -> str:
-    statement = f"{listed(_tools(finished))}{insert} ran and finished on {_THE_COMMIT}"
+def _finished(finished: list[dict], failed: list[dict], published_at: str) -> str:
+    statement = f"{listed(_tools(finished))} ran and finished on {_THE_COMMIT}"
     published = parse_time(published_at)
     starts = [parse_time(run["started_at"]) for run in finished]
     if all(start is not None and start > published for start in starts):
@@ -454,22 +447,30 @@ class _RequiredCheck:
     def of_kinds(self, kinds: frozenset[str]) -> list[EvidenceNode]:
         return [run for run in self.runs if run.attributes["kind"] in kinds]
 
-    def is_undecided(self, kinds: frozenset[str]) -> bool:
-        """Whether it may run a tool of these kinds, as far as evgraph could tell."""
-        if self.of_kinds(kinds):
-            return False
+    def may_run(self, kinds: frozenset[str]) -> bool:
+        """Whether evgraph could not tell if it runs a tool of these kinds. For a check without a known one."""
         return not self.runs or any(run.attributes["kind"] in kinds for run in self.unsure)
 
 
-def _required_checks(release: ReleaseGraph, names: list[str]) -> list[_RequiredCheck]:
-    runs = release.linked(release.target.id, "HAS_TOOL_RUN")
-    checks = release.linked(release.target.id, "CHECKED_BY")
+def _by(nodes: list[EvidenceNode], attribute: str) -> dict[str, list[EvidenceNode]]:
+    found: dict[str, list[EvidenceNode]] = {}
+    for node in nodes:
+        found.setdefault(node.attributes[attribute], []).append(node)
+    return found
+
+
+def _required_checks(release: ReleaseGraph, lookup: dict) -> list[_RequiredCheck]:
+    """Each required check once. A name that a job without a known tool can have too says nothing about a tool."""
+    runs = _by(release.linked(release.target.id, "HAS_TOOL_RUN"), "job")
+    checks = _by(release.linked(release.target.id, "CHECKED_BY"), "name")
+    shared = set(lookup["other_jobs"])
     found = []
-    for name in names:
-        of_name = [run for run in runs if run.attributes["job"] == name]
-        same_name = [check for check in checks if check.attributes["name"] == name]
-        identifying = _with_result(of_name, *_IDENTIFYING) if _are_tool_jobs(same_name, of_name) else []
-        found.append(_RequiredCheck(name, identifying, [run for run in of_name if run not in identifying]))
+    for name in dict.fromkeys(lookup["checks"]):
+        of_name = runs.get(name, [])
+        is_tool = name not in shared and _are_tool_jobs(checks.get(name, []), of_name)
+        identifying = _with_result(of_name, *_IDENTIFYING) if is_tool else []
+        ids = {run.id for run in identifying}
+        found.append(_RequiredCheck(name, identifying, [run for run in of_name if run.id not in ids]))
     return found
 
 
@@ -482,11 +483,10 @@ def _are_tool_jobs(checks: list[EvidenceNode], runs: list[EvidenceNode]) -> bool
     """
     ids = {f"check_{run.attributes['job_id']}" for run in _with_result(runs, *_NAMING_THE_TOOL)}
     unclear = {f"check_{run.attributes['job_id']}" for run in runs} - ids
-    newest_copy = {
-        run_key(check): run_number(check)
-        for check in checks
-        if check.id in ids and check.attributes["completed_at"] and check.attributes["conclusion"] != "skipped"
-    }
+    newest_copy: dict[tuple, int] = {}
+    for check in checks:
+        if check.id in ids and check.attributes["completed_at"] and check.attributes["conclusion"] != "skipped":
+            newest_copy[run_key(check)] = max(run_number(check), newest_copy.get(run_key(check), 0))
     return all(
         check.id in ids or (check.id not in unclear and run_number(check) < newest_copy.get(run_key(check), 0))
         for check in checks
@@ -498,35 +498,51 @@ def _requires(branch: str, is_one: bool) -> str:
     return f"A rule on the branch {branch} requires" if is_one else f"The branch {branch} requires"
 
 
-def _what_they_run(runs: list[dict]) -> tuple[bool, tuple[str, ...]]:
-    """Whether each tool of a check finished in one of its jobs, and the tools."""
-    tools = _tools(runs)
-    return set(tools) == set(_tools([run for run in runs if run["result"] == "finished"])), tuple(tools)
+def _requirement(
+    branch: str, checks: list[tuple[str, list[EvidenceNode]]], results: list[str], *, only_names: bool = False
+) -> str:
+    """What is required: checks, each with runs that show its tools, and results of code scanning.
+
+    The rules are those of today, but the tools of a check are known from the released commit, so each half says its
+    own time. `only_names` leaves open whether a tool ran.
+    """
+    names = [name for name, _ in checks]
+    things = [f"the {'check' if len(names) == 1 else 'checks'} {listed(names)}"] if names else []
+    things += [f"results of {listed(results)}"] if results else []
+    both = (", and " if len(names) > 1 else " and ").join(things)
+    rule = f"{_requires(branch, len(names) + len(results) == 1)} {both}"
+    if not checks:
+        return rule
+    return f"Today, {rule[0].lower()}{rule[1:]}; on {_THE_COMMIT}, {_what_the_jobs_did(checks, only_names)}"
 
 
-def _requirement(branch: str, checks: list[tuple[str, list[EvidenceNode]]], results: list[str]) -> str:
-    """What is required: checks, each with runs that show its tools, and results of code scanning."""
+def _what_the_jobs_did(checks: list[tuple[str, list[EvidenceNode]]], only_names: bool) -> str:
+    """Which tools the jobs of these names ran, or only name if not each of these steps finished."""
     groups: dict[tuple[bool, tuple[str, ...]], list[str]] = {}
     jobs: dict[tuple[bool, tuple[str, ...]], set[int]] = {}
     for name, nodes in checks:
         runs = _attributes(nodes)
-        key = _what_they_run(runs)
+        key = not only_names and all(run["result"] == "finished" for run in runs), tuple(_tools(runs))
         groups.setdefault(key, []).append(name)
         jobs.setdefault(key, set()).update(run["job_id"] for run in runs)
     parts = []
-    for (finished, tools), names in list(groups.items())[:MAX_LISTED]:
-        is_one = len(names) == 1
-        if finished:
-            which = "which runs" if is_one else "which run"
+    for (ran, tools), names in list(groups.items())[:MAX_LISTED]:
+        is_one = len(jobs[ran, tools]) == 1
+        if len(groups) > 1:
+            which = f"named {listed(names)}"
         else:
-            which = "whose job names" if len(jobs[finished, tools]) == 1 else "whose jobs name"
-        parts.append(f"the {'check' if is_one else 'checks'} {listed(names)}, {which} {listed(list(tools))}")
+            which = "of that name" if len(names) == 1 else "of these names"
+        verb = "ran" if ran else "names" if is_one else "name"
+        parts.append(f"the {'job' if is_one else 'jobs'} {which} {verb} {listed(list(tools))}")
     if more := sum(len(names) for names in list(groups.values())[MAX_LISTED:]):
-        parts.append(_count(more, "more check"))
-    if results:
-        parts.append(f"results of {listed(results)}")
-    things = parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])}, and {parts[-1]}"
-    return f"{_requires(branch, len(checks) + len(results) == 1)} {things}"
+        parts.append(f"the jobs of {_count(more, 'more check')} name known tools")
+    return parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])}, and {parts[-1]}"
+
+
+def _rest_on(lookup: EvidenceNode, checks: list[tuple[str, list[EvidenceNode]]]) -> list[EvidenceNode]:
+    """What a sentence about requirements cites. A report calls everything of today if the rules are cited, which is
+    wrong for the jobs of the released commit. With them, the sentence says itself what is of today."""
+    return [run for _, runs in checks for run in runs] or [lookup]
 
 
 class _RequiredByBranchRule(_ToolRule):
@@ -544,21 +560,25 @@ class _RequiredByBranchRule(_ToolRule):
 
     def _answer(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
         found = lookup.attributes
-        branch, scanning = found["branch"], found["code_scanning_tools"]
-        checks = _required_checks(release, found["checks"])
+        branch, scanning = found["branch"], list(dict.fromkeys(found["code_scanning_tools"]))
+        checks = _required_checks(release, found)
         if required := self._required(checks, scanning):
-            of_kinds, results = required
-            runs = [run for _, nodes in of_kinds for run in nodes]
-            return met(_requirement(branch, of_kinds, results)), [lookup, *runs]
+            return met(_requirement(branch, *required)), _rest_on(lookup, required[0])
         if found["result"] == "not-allowed":
             return rules_not_all_shown(branch, self.question), [lookup]
+        open_ends = self._open_ends(branch, checks, scanning)
+        if found["result"] == "unclear":
+            open_ends.append(
+                f"{_requires(branch, True)} checks, workflows or results of code scanning, "
+                "but evgraph could not tell which"
+            )
+        if open_ends:
+            return left_open(". ".join(open_ends)), [lookup]
         if not checks and not scanning:
             return not_there(_nothing_required(branch)), [lookup]
-        if open_ends := self._open_ends(branch, checks, scanning):
-            return left_open(". ".join(open_ends)), [lookup]
-        statement = _requirement(branch, [(check.name, check.runs) for check in checks], scanning)
-        runs = [run for check in checks for run in check.runs]
-        return not_there(f"{statement}, but no known {self.what.partition(' ')[2]}"), [lookup, *runs]
+        others = [(check.name, check.runs) for check in checks]
+        statement = f"{_requirement(branch, others, scanning)}, but no known {self.what.partition(' ')[2]}"
+        return not_there(statement), _rest_on(lookup, others)
 
     def _required(
         self, checks: list[_RequiredCheck], scanning: list[str]
@@ -571,7 +591,7 @@ class _RequiredByBranchRule(_ToolRule):
     def _open_ends(self, branch: str, checks: list[_RequiredCheck], scanning: list[str]) -> list[str]:
         """What is required that evgraph could not judge, in sentences."""
         sentences = []
-        undecided = [check.name for check in checks if check.is_undecided(self.kinds)]
+        undecided = [check.name for check in checks if check.may_run(self.kinds)]
         if undecided and len(checks) == 1:
             sentences.append(
                 f"{_requires(branch, True)} a check named {undecided[0]}; "
@@ -638,32 +658,33 @@ class RequiredSecurityCheckRanOnReleaseRule(SecurityCheckRequiredByBranchRule):
 
     def _answer(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
         found = lookup.attributes
-        checks = _required_checks(release, found["checks"])
-        required = self._required(checks, found["code_scanning_tools"])
+        checks, scanning = _required_checks(release, found), list(dict.fromkeys(found["code_scanning_tools"]))
+        required = self._required(checks, scanning)
         if required is None:
             (outcome, statement, reason), cited = super()._answer(release, lookup)
             if reason is Reason.NOT_THERE:
                 statement += ", so there are no results to look for"
             return (outcome, statement, reason), cited
-        branch, names, results = found["branch"], {name for name, _ in required[0]}, required[1]
+        names, results = {name for name, _ in required[0]}, required[1]
 
         def is_wanted(found: dict) -> bool:
             # An entry of "named" has no job. A required check has runs, so only code scanning needs these entries.
             return found["tool"] in results or found.get("job") in names
 
-        def required_by(tools: list[str]) -> str:
-            return f", which {'a rule on the branch' if len(tools) == 1 else 'the branch'} {branch} requires today,"
-
-        tools = release.lookup("security-tools")
-        (outcome, statement, reason), cited = answer_on_release(
-            release, tools, is_wanted, listed(results), required_by
-        )
-        if outcome is not Outcome.EXPECTATION_MET:
-            requirement = _requirement(branch, *required)
-            statement = f"Today, {requirement[0].lower()}{requirement[1:]}. {statement}"
-        # The lookup of the rules is not cited, because a report would then call the runs those of today. The
-        # statement says itself what is of today.
-        return (outcome, statement, reason), cited
+        answer, cited = answer_on_release(release, release.lookup("security-tools"), is_wanted, listed(results))
+        outcome, statement, reason = answer
+        statement = f"{_requirement(found['branch'], *required, only_names=True)}. {statement}"
+        if not required[0]:  # the lookup of the rules is not cited, for the reason that _rest_on gives
+            statement = f"Today, {statement[0].lower()}{statement[1:]}"
+        if reason is not Reason.NOT_THERE:
+            return (outcome, statement, reason), cited
+        if found["result"] == "not-allowed":
+            return not_shown(f"{statement}. GitHub did not show evgraph all rules of the branch"), cited
+        is_all_known = all(check.runs for check in checks) and _CODE_SCANNING.keys() >= set(scanning)
+        if found["result"] == "looked" and is_all_known:
+            return not_there(statement), cited
+        more = "Something else is required today too, and evgraph could not tell whether it is a security check"
+        return left_open(f"{statement}. {more}"), cited
 
 
 # --- in the files of the release ---
@@ -713,4 +734,6 @@ class TestFolderFoundRule(_ToolRule):
             return met(f"The top folder has {what} named {listed(folders)}"), [lookup]
         if lookup.attributes["result"] == "incomplete":
             return did_not_look(f"Test folder: could not tell, because {PARTIAL_LISTING}"), [lookup]
+        if hidden := lookup.attributes.get("test_folders_not_followed"):
+            return did_not_look(f"Test folder: could not tell, because {not_followed(hidden)}"), [lookup]
         return not_there("No test folder that evgraph knows by its name in the top folder"), [lookup]

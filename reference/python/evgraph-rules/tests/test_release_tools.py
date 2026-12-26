@@ -1,5 +1,8 @@
 import re
+import sys
 from importlib.metadata import entry_points
+from itertools import permutations
+from pathlib import Path
 
 import pytest
 from evgraph_core import EvidenceLevel, EvidenceStrength, Outcome, Reason, rule_strength
@@ -17,6 +20,9 @@ from evgraph_rules import (
     TestFolderFoundRule,
 )
 from release_graphs import MERGED, check, pull, release_graph
+
+sys.path.append(str(Path(__file__).parents[2] / "evgraph" / "tests"))
+import growth  # noqa: E402
 
 MET, NOT_MET, UNKNOWN = Outcome.EXPECTATION_MET, Outcome.EXPECTATION_NOT_MET, Outcome.INCONCLUSIVE
 NOT_THERE, NOT_SHOWN, DELETED = Reason.NOT_THERE, Reason.NOT_ALLOWED_TO_LOOK, Reason.MAY_BE_DELETED
@@ -418,7 +424,13 @@ BRANCH = "The branch main requires"
 NOTHING = "No rule on the branch main requires a status check or results of code scanning"
 NOT_ALL = "Branch main: GitHub did not show evgraph all rules, so it could not tell whether"
 WHICH_TOOL = "evgraph could not tell which tool it runs"
-TODAY_CODEQL = "Today, a rule on the branch main requires results of CodeQL. "
+TODAY = "Today, a rule on the branch main requires"
+TODAY_BRANCH = "Today, the branch main requires"
+THERE = "; on the released commit, the job of that name"
+TODAY_CODEQL = f"{TODAY} results of CodeQL. "
+UNREADABLE = f"{RULE} checks, workflows or results of code scanning, but evgraph could not tell which"
+MORE = ". Something else is required today too, and evgraph could not tell whether it is a security check"
+NO_CODEQL = "Evgraph did not recognize CodeQL in the workflow runs of the released commit"
 UNKNOWN_NAME = "evgraph does not know what that name stands for"
 
 
@@ -432,7 +444,7 @@ def check_of(name, number, conclusion="success", at=BEFORE, **more):
     return {**check(name, conclusion, at, **more), "id": number}
 
 
-def required(*names, runs=(), checks=None, scanning=(), result="looked", entries=(), release_checks=(), **lookup):
+def required(*names, runs=(), checks=None, scanning=(), result="looked", entries=(), other_jobs=(), **lookup):
     """Without `checks`, each job has its own check, as GitHub records it."""
     if checks is None:
         checks = [check_of(name, number) for name, number in dict.fromkeys((r["job"], r["job_id"]) for r in runs)]
@@ -442,48 +454,71 @@ def required(*names, runs=(), checks=None, scanning=(), result="looked", entries
     }
     rules = {
         "result": result, "branch": "main", "checks": list(names), "code_scanning_tools": list(scanning),
-        "as_of": "scan",
+        "other_jobs": list(other_jobs), "as_of": "scan",
     }
-    return release_graph(
-        [pull()],
-        lookups={"required-checks": rules, "security-tools": tools},
-        tool_runs=runs,
-        release_checks=[*checks, *release_checks],
-    )
+    lookups = {"required-checks": rules, "security-tools": tools}
+    return release_graph([pull()], lookups=lookups, tool_runs=runs, release_checks=checks)
+
+
+def jobs_of(tools):
+    """One finished job for each name, with its tool."""
+    return [job(name, tool, number=number) for number, (name, tool) in enumerate(tools.items(), start=1)]
 
 
 REQUIRED = [
     # a check that runs a tool
-    (SECURITY, required("Analyze", runs=[job("Analyze")]), MET, None, f"{RULE} the check Analyze, which runs CodeQL"),
+    (SECURITY, required("Analyze", runs=[job("Analyze")]), MET, None, f"{TODAY} the check Analyze{THERE} ran CodeQL"),
     (SECURITY, required("lint", "Analyze", runs=[job("Analyze")]), MET, None,
-     f"{RULE} the check Analyze, which runs CodeQL"),
+     f"{TODAY} the check Analyze{THERE} ran CodeQL"),
     (SECURITY, required("a (go)", "a (js)", runs=[job("a (go)"), job("a (js)", number=2)]), MET, None,
-     f"{BRANCH} the checks a (go) and a (js), which run CodeQL"),
+     f"{TODAY_BRANCH} the checks a (go) and a (js); on the released commit, the jobs of these names ran CodeQL"),
     (SECURITY, required("scan", runs=[job("scan"), job("scan", "gosec")]), MET, None,
-     f"{RULE} the check scan, which runs CodeQL and gosec"),
+     f"{TODAY} the check scan{THERE} ran CodeQL and gosec"),
     (SECURITY, required("scan", runs=[job("scan"), job("scan", "gosec", number=2)]), MET, None,
-     f"{RULE} the check scan, which runs CodeQL and gosec"),
-    (SECURITY, required("a", "b", runs=[job("a"), job("b", "gosec", number=2)]), MET, None,
-     f"{BRANCH} the check a, which runs CodeQL, and the check b, which runs gosec"),
-    (SECURITY, required(
-        *"abcde", runs=[job(n, t, number=i) for i, (n, t) in enumerate(zip("abcde", KINDS), start=1)]), MET, None,
-     f"{BRANCH} the check a, which runs CodeQL, the check b, which runs Semgrep, the check c, which runs gosec, "
-     "and 2 more checks"),
-    # no finished run shows that it runs the tool, only that the job names it
+     f"{TODAY} the check scan; on the released commit, the jobs of that name ran CodeQL and gosec"),
+    (SECURITY, required("a", "b", runs=jobs_of({"a": "CodeQL", "b": "gosec"})), MET, None,
+     f"{TODAY_BRANCH} the checks a and b; on the released commit, the job named a ran CodeQL, "
+     "and the job named b ran gosec"),
+    (SECURITY, required("a", "b", "c", runs=jobs_of({"a": "CodeQL", "b": "gosec", "c": "gosec"})), MET, None,
+     f"{TODAY_BRANCH} the checks a, b and c; on the released commit, the job named a ran CodeQL, "
+     "and the jobs named b and c ran gosec"),
+    (SECURITY, required(*"abcdef", runs=jobs_of(
+        {"a": "CodeQL", "b": "Semgrep", "c": "gosec", "d": "Bandit", "e": "Bandit", "f": "Bandit"})), MET, None,
+     f"{TODAY_BRANCH} the checks a, b, c and 3 more; on the released commit, the job named a ran CodeQL, the job "
+     "named b ran Semgrep, the job named c ran gosec, and the jobs of 3 more checks name known tools"),
+    (SECURITY, required(*"abcd", runs=jobs_of({"a": "CodeQL", "b": "Semgrep", "c": "gosec", "d": "Bandit"})), MET, None,
+     f"{TODAY_BRANCH} the checks a, b, c and 1 more; on the released commit, the job named a ran CodeQL, the job "
+     "named b ran Semgrep, the job named c ran gosec, and the jobs of 1 more check name known tools"),
+    # no finished run shows that it ran the tool, only that the job names it
     *((SECURITY, required("scan", runs=[job("scan", "gosec", result)]), MET, None,
-       f"{RULE} the check scan, whose job names gosec") for result in ("failed", "running", "not-run")),
+       f"{TODAY} the check scan{THERE} names gosec") for result in ("failed", "running", "not-run")),
     (SECURITY, required("scan", runs=[job("scan", "gosec", "failed"), job("scan", number=2)]), MET, None,
-     f"{RULE} the check scan, whose jobs name gosec and CodeQL"),
-    (SECURITY, required("a", "b", runs=[job("a", "gosec", "failed"), job("b", "gosec", "not-run", number=2)]), MET,
-     None, f"{BRANCH} the checks a and b, whose jobs name gosec"),
+     f"{TODAY} the check scan; on the released commit, the jobs of that name name gosec and CodeQL"),
+    (SECURITY, required("a", "b", runs=[job("a", "gosec", "failed"), job("b", "gosec", number=2)]), MET, None,
+     f"{TODAY_BRANCH} the checks a and b; on the released commit, the job named a names gosec, "
+     "and the job named b ran gosec"),
     (SECURITY, required("scan", runs=[job("scan", "gosec", "failed"), job("scan", "gosec", number=2)]), MET, None,
-     f"{RULE} the check scan, which runs gosec"),
+     f"{TODAY} the check scan; on the released commit, the jobs of that name name gosec"),
     # results of code scanning
     (SECURITY, required(scanning=["CodeQL"]), MET, None, f"{RULE} results of CodeQL"),
     (SECURITY, required("lint", scanning=["CodeQL", "Trivy"], result="not-allowed"), MET, None,
      f"{RULE} results of CodeQL"),
+    (SECURITY, required(scanning=["CodeQL"], result="unclear"), MET, None, f"{RULE} results of CodeQL"),
     (SECURITY, required("a", runs=[job("a", "gosec")], scanning=["CodeQL"]), MET, None,
-     f"{BRANCH} the check a, which runs gosec, and results of CodeQL"),
+     f"{TODAY_BRANCH} the check a and results of CodeQL{THERE} ran gosec"),
+    (SECURITY, required("a", "b", runs=jobs_of({"a": "gosec", "b": "gosec"}), scanning=["CodeQL"]), MET, None,
+     f"{TODAY_BRANCH} the checks a and b, and results of CodeQL; on the released commit, "
+     "the jobs of these names ran gosec"),
+    # GitHub or the adapter names something twice
+    (SECURITY, required("a", "a", runs=[job("a")]), MET, None, f"{TODAY} the check a{THERE} ran CodeQL"),
+    (SECURITY, required("a", "a"), UNKNOWN, None, f"{RULE} a check named a; {WHICH_TOOL}"),
+    (SECURITY, required(scanning=["CodeQL", "CodeQL"]), MET, None, f"{RULE} results of CodeQL"),
+    (SECURITY, required(scanning=["Trivy", "Trivy"]), UNKNOWN, None, f"{RULE} results of Trivy; {UNKNOWN_NAME}"),
+    # another job in the workflow files can have the name too
+    (SECURITY, required("build", runs=[job("build", "gosec")], other_jobs=["build"]), UNKNOWN, None,
+     f"{RULE} a check named build; {WHICH_TOOL}"),
+    (SECURITY, required("build", "scan", runs=jobs_of({"build": "gosec", "scan": "CodeQL"}), other_jobs=["build"]),
+     MET, None, f"{TODAY} the check scan{THERE} ran CodeQL"),
     # not identified
     (SECURITY, required("check"), UNKNOWN, None, f"{RULE} a check named check; {WHICH_TOOL}"),
     *((SECURITY, required("Analyze", runs=[job("Analyze", result=result)]), UNKNOWN, None,
@@ -494,25 +529,29 @@ REQUIRED = [
     (SECURITY, required(scanning=["Trivy"]), UNKNOWN, None, f"{RULE} results of Trivy; {UNKNOWN_NAME}"),
     (SECURITY, required("check", scanning=["Trivy", "codeql"], result="unclear"), UNKNOWN, None,
      f"{RULE} a check named check; {WHICH_TOOL}. {BRANCH} results of Trivy and codeql; "
-     "evgraph does not know what these names stand for"),
+     f"evgraph does not know what these names stand for. {UNREADABLE}"),
+    # a rule whose content evgraph could not read
+    (SECURITY, required(result="unclear"), UNKNOWN, None, UNREADABLE),
+    (ANALYSIS, required("a", runs=[job("a", "govulncheck")], result="unclear"), UNKNOWN, None, UNREADABLE),
+    (SECURITY, required("a", runs=[job("a")], result="unclear"), MET, None, f"{TODAY} the check a{THERE} ran CodeQL"),
     # nothing required, or not all rules shown
     (SECURITY, required(runs=[job("Analyze")]), NOT_MET, NOT_THERE, NOTHING),
-    (SECURITY, required(result="unclear"), NOT_MET, NOT_THERE, NOTHING),
     (SECURITY, required(result="not-allowed"), UNKNOWN, NOT_SHOWN, f"{NOT_ALL} a security check is required"),
     (SECURITY, required("check", result="not-allowed"), UNKNOWN, NOT_SHOWN, f"{NOT_ALL} a security check is required"),
     # of one kind
     (ANALYSIS, required("a", "b", runs=[job("a"), job("a", "govulncheck"), job("b", "govulncheck", number=2)]), MET,
-     None, f"{RULE} the check a, which runs CodeQL"),
+     None, f"{TODAY} the check a{THERE} ran CodeQL"),
     (ANALYSIS, required(scanning=["CodeQL"]), MET, None, f"{RULE} results of CodeQL"),
     (TEST, required("fuzz", runs=[job("fuzz", "ClusterFuzzLite")]), MET, None,
-     f"{RULE} the check fuzz, which runs ClusterFuzzLite"),
+     f"{TODAY} the check fuzz{THERE} ran ClusterFuzzLite"),
     (ANALYSIS, required("scan", runs=[job("scan", "govulncheck")]), NOT_MET, NOT_THERE,
-     f"{RULE} the check scan, which runs govulncheck, but no known code analysis tool"),
+     f"{TODAY} the check scan{THERE} ran govulncheck, but no known code analysis tool"),
     (ANALYSIS, required("a", "b", runs=[job("a", "govulncheck"), job("b", "OSV-Scanner", "failed", number=2)]),
-     NOT_MET, NOT_THERE, f"{BRANCH} the check a, which runs govulncheck, and the check b, whose job names OSV-Scanner, "
-     "but no known code analysis tool"),
+     NOT_MET, NOT_THERE, f"{TODAY_BRANCH} the checks a and b; on the released commit, the job named a ran govulncheck, "
+     "and the job named b names OSV-Scanner, but no known code analysis tool"),
     (TEST, required("a", runs=[job("a", "gosec")], scanning=["CodeQL"]), NOT_MET, NOT_THERE,
-     f"{BRANCH} the check a, which runs gosec, and results of CodeQL, but no known fuzzing or dynamic testing tool"),
+     f"{TODAY_BRANCH} the check a and results of CodeQL{THERE} ran gosec, "
+     "but no known fuzzing or dynamic testing tool"),
     (TEST, required(scanning=["CodeQL"]), NOT_MET, NOT_THERE,
      f"{RULE} results of CodeQL, but no known fuzzing or dynamic testing tool"),
     (ANALYSIS, required("scan", runs=[job("scan", "govulncheck")], result="not-allowed"), UNKNOWN, NOT_SHOWN,
@@ -529,37 +568,42 @@ REQUIRED = [
     (ANALYSIS, required(), NOT_MET, NOT_THERE, NOTHING),
     # a required check on the released commit
     (REQUIRED_RAN, required("Analyze", runs=[job("Analyze")]), MET, None,
-     "CodeQL, which a rule on the branch main requires today, ran and finished on the released commit"),
+     f"{TODAY} the check Analyze{THERE} names CodeQL. CodeQL ran and finished on the released commit"),
     (REQUIRED_RAN, required("scan", runs=[job("scan"), job("scan", "gosec")]), MET, None,
-     "CodeQL and gosec, which the branch main requires today, ran and finished on the released commit"),
+     f"{TODAY} the check scan{THERE} names CodeQL and gosec. CodeQL and gosec ran and finished on the released commit"),
     (REQUIRED_RAN, required("a", "b", runs=[job("a", at=AFTER), job("b", "gosec", "failed", number=2)]), MET, None,
-     "CodeQL, which a rule on the branch main requires today, ran and finished on the released commit, "
-     "after the release was published; a step that names gosec failed in a workflow for this commit"),
+     f"{TODAY_BRANCH} the checks a and b; on the released commit, the job named a names CodeQL, and the job named b "
+     "names gosec. CodeQL ran and finished on the released commit, after the release was published; "
+     "a step that names gosec failed in a workflow for this commit"),
     (REQUIRED_RAN, required(runs=[job("any")], scanning=["CodeQL"]), MET, None,
-     "CodeQL, which a rule on the branch main requires today, ran and finished on the released commit"),
+     TODAY_CODEQL + "CodeQL ran and finished on the released commit"),
     (REQUIRED_RAN, required("Analyze", runs=[job("Analyze")], result="not-allowed"), MET, None,
-     "CodeQL, which a rule on the branch main requires today, ran and finished on the released commit"),
+     f"{TODAY} the check Analyze{THERE} names CodeQL. CodeQL ran and finished on the released commit"),
     # another run of the same tool, and another tool, do not count
     (REQUIRED_RAN, required("a", runs=[job("a", result="failed"), job("b", number=2)]), UNKNOWN, None,
-     "Today, a rule on the branch main requires the check a, whose job names CodeQL. "
+     f"{TODAY} the check a{THERE} names CodeQL. "
      f"A step that names CodeQL failed in a workflow for the released commit{CANNOT_TELL}"),
     (REQUIRED_RAN, required("a", runs=[job("a", "gosec", "not-run"), job("b", number=2)]), UNKNOWN, None,
-     "Today, a rule on the branch main requires the check a, whose job names gosec. "
+     f"{TODAY} the check a{THERE} names gosec. "
      "The step or job of gosec was skipped or cancelled in a workflow for the released commit"),
     (REQUIRED_RAN, required("a", runs=[job("a", "gosec", "running")]), UNKNOWN, None,
-     "Today, a rule on the branch main requires the check a, whose job names gosec. "
+     f"{TODAY} the check a{THERE} names gosec. "
      "The step or job of gosec had not finished in a workflow for the released commit"),
-    (REQUIRED_RAN, required("a", "b", runs=[job("a", "gosec", "failed"), job("b", "Bandit", "running", number=2)]),
-     UNKNOWN, None, "Today, the branch main requires the check a, whose job names gosec, and the check b, whose job "
-     f"names Bandit. A step that names gosec failed in a workflow for the released commit{CANNOT_TELL}"),
     # results of CodeQL, without a run of it
     (REQUIRED_RAN, required(runs=[job("a", "gosec")], scanning=["CodeQL"]), NOT_MET, NOT_THERE,
-     TODAY_CODEQL + NONE.replace("a code analysis tool", "CodeQL") + ". 1 other check ran: a"),
+     f"{TODAY_CODEQL}{NO_CODEQL}. 1 other check ran: a"),
     (REQUIRED_RAN, required(scanning=["CodeQL"], entries=[named("gosec", "b.yml", True), named()]), NOT_MET, NOT_THERE,
-     TODAY_CODEQL + NONE.replace("a code analysis tool", "CodeQL")
-     + ". codeql.yml names CodeQL, but GitHub lists no run of it for this commit"),
+     f"{TODAY_CODEQL}{NO_CODEQL}. codeql.yml names CodeQL, but GitHub lists no run of it for this commit"),
     (REQUIRED_RAN, required(runs=[job("a", result="steps-deleted")], scanning=["CodeQL"]), UNKNOWN, DELETED,
      TODAY_CODEQL + "A workflow for the released commit names CodeQL, but GitHub shows no steps of its job"),
+    # the same, but something else can be a security check that ran
+    (REQUIRED_RAN, required("lint", scanning=["CodeQL"]), UNKNOWN, None, TODAY_CODEQL + NO_CODEQL + MORE),
+    (REQUIRED_RAN, required(scanning=["CodeQL", "Trivy"]), UNKNOWN, None, TODAY_CODEQL + NO_CODEQL + MORE),
+    (REQUIRED_RAN, required(scanning=["CodeQL"], result="unclear"), UNKNOWN, None, TODAY_CODEQL + NO_CODEQL + MORE),
+    (REQUIRED_RAN, required("a", runs=[job("a", "gosec")], scanning=["CodeQL"], other_jobs=["a"]), UNKNOWN, None,
+     f"{TODAY_CODEQL}{NO_CODEQL}. 1 other check ran: a{MORE}"),
+    (REQUIRED_RAN, required("lint", scanning=["CodeQL"], result="not-allowed"), UNKNOWN, NOT_SHOWN,
+     f"{TODAY_CODEQL}{NO_CODEQL}. GitHub did not show evgraph all rules of the branch"),
     # no required tool
     (REQUIRED_RAN, required("check", runs=[job("Analyze")]), UNKNOWN, None,
      f"{RULE} a check named check; {WHICH_TOOL}"),
@@ -567,6 +611,7 @@ REQUIRED = [
      f"{BRANCH} 2 checks, for example a; evgraph could not tell that one of them runs a security tool"),
     (REQUIRED_RAN, required(runs=[job("Analyze")]), NOT_MET, NOT_THERE,
      f"{NOTHING}, so there are no results to look for"),
+    (REQUIRED_RAN, required(result="unclear"), UNKNOWN, None, UNREADABLE),
     (REQUIRED_RAN, required(result="not-allowed"), UNKNOWN, NOT_SHOWN, f"{NOT_ALL} a security check is required"),
 ]
 
@@ -624,21 +669,46 @@ def test_a_copy_of_the_job_from_before_a_rerun_is_the_same_job():
     # Two jobs that were skipped have the same times too.
     skipped = [check_of("scan", number, "skipped") for number in (3, 5)]
     assert not is_identified(required("scan", runs=[job("scan", result="not-run", number=5)], checks=skipped))
+    # So can two jobs that have not finished.
+    unfinished = [check_of("scan", number, None, None) for number in (3, 5)]
+    graph = required("scan", runs=[job("scan", result="running", number=5)], checks=unfinished)
+    assert only(SECURITY, graph).outcome is UNKNOWN
+
+
+def test_the_order_of_the_checks_makes_no_difference():
+    runs = [job("scan", number=5), job("scan", number=9)]
+    copies = [check_of("scan", number) for number in (5, 7, 9)]
+    for order in permutations(copies):
+        assert is_identified(required("scan", runs=runs, checks=order))
+
+
+def test_many_jobs_of_one_name_are_judged_fast():
+    sizes = (2_000, 8_000)
+    graphs = {
+        size: required("scan", *map(str, range(size)), runs=[job("scan", number=n + 1) for n in range(size)])
+        for size in sizes
+    }
+
+    def judge(size):
+        assert only(SECURITY, graphs[size]).outcome is MET
+
+    growth.read_fast(judge, sizes[1])
 
 
 def test_rules_that_are_not_all_shown_still_show_a_tool():
     graph = required("Analyze", runs=[job("Analyze")], result="not-allowed")
-    assert answer(only(SECURITY, graph)) == (MET, None, f"{RULE} the check Analyze, which runs CodeQL")
+    assert answer(only(SECURITY, graph)) == (MET, None, f"{TODAY} the check Analyze{THERE} ran CodeQL")
 
 
 def test_a_finding_about_required_checks_cites_what_it_rests_on():
     rules, tools = "lookup_required-checks", "lookup_security-tools"
     graph = required("a", "b", runs=[job("a", "govulncheck"), job("b", number=2)])
-    assert cited(SECURITY, graph) == [rules, "toolrun_1_1", "toolrun_2_1"]
-    assert cited(ANALYSIS, graph) == [rules, "toolrun_2_1"]
     # The report marks a finding that cites the rules as one of today, which is wrong for a run at the release.
+    assert cited(SECURITY, graph) == ["toolrun_1_1", "toolrun_2_1"]
+    assert cited(ANALYSIS, graph) == ["toolrun_2_1"]
     assert cited(REQUIRED_RAN, graph) == ["toolrun_1_1", "toolrun_2_1"]
-    assert cited(ANALYSIS, required("a", runs=[job("a", "govulncheck")])) == [rules, "toolrun_1_1"]
+    assert cited(ANALYSIS, required("a", runs=[job("a", "govulncheck")])) == ["toolrun_1_1"]
+    assert cited(SECURITY, required(scanning=["CodeQL"])) == cited(TEST, required(scanning=["CodeQL"])) == [rules]
     assert cited(REQUIRED_RAN, required(scanning=["CodeQL"])) == [tools]
     for rule in (SECURITY, ANALYSIS, TEST, REQUIRED_RAN):
         assert cited(rule, required()) == cited(rule, required("check")) == [rules]
@@ -651,12 +721,13 @@ NOT_LOOKED = Reason.DID_NOT_LOOK
 PART = "GitHub sent only part of the list of files"
 
 
-def in_files(*entries, listing="looked", places=(), folders=(), **lookup):
+def in_files(*entries, listing="looked", places=(), folders=(), not_followed=(), **lookup):
     tools = {
         "result": "looked", "runs": 5, "named": list(entries), "unread_workflows": 0, "unread_runs": 0,
         "list_version": "2026-12-26", "older_than_90_days": False, **lookup,
     }
-    files = {"result": listing, "unread_places": list(places), "test_folders": list(folders)}
+    files = {"result": listing, "unread_places": list(places), "test_folders": list(folders),
+             "test_folders_not_followed": list(not_followed)}
     return release_graph([pull()], lookups={"security-tools": tools, "files": files})
 
 
@@ -677,8 +748,9 @@ def in_files(*entries, listing="looked", places=(), folders=(), **lookup):
     (in_files(result="incomplete", unread_workflows=1), UNKNOWN, NOT_LOOKED,
      f"{NONE_NAMED}, but it did not read 1 workflow file"),
     (in_files(result="not-allowed", runs=None, listing="incomplete"), UNKNOWN, NOT_LOOKED, f"{NONE_NAMED}, but {PART}"),
-    (in_files(places=[".github"]), UNKNOWN, NOT_LOOKED,
-     f"{NONE_NAMED}, but .github is a link or submodule that evgraph did not follow"),
+    *((in_files(places=["docs", place]), UNKNOWN, NOT_LOOKED,
+       f"{NONE_NAMED}, but {place} is a link or submodule that evgraph did not follow")
+      for place in (".github", ".GitHub")),
 ])
 def test_a_tool_named_in_a_workflow_file(graph, outcome, reason, statement):
     assert answer(only(SecurityToolNamedInWorkflowRule, graph)) == (outcome, reason, statement)
@@ -689,6 +761,11 @@ def test_a_tool_named_in_a_workflow_file(graph, outcome, reason, statement):
     (in_files(folders=["spec", "test"], listing="incomplete"), MET, None,
      "The top folder has folders named spec and test"),
     (in_files(), NOT_MET, NOT_THERE, "No test folder that evgraph knows by its name in the top folder"),
+    (in_files(folders=["test"], not_followed=["tests"]), MET, None, "The top folder has a folder named test"),
+    (in_files(not_followed=["tests"]), UNKNOWN, NOT_LOOKED,
+     "Test folder: could not tell, because tests is a link or submodule that evgraph did not follow"),
+    (in_files(not_followed=["spec", "tests"]), UNKNOWN, NOT_LOOKED,
+     "Test folder: could not tell, because spec and tests are links or submodules that evgraph did not follow"),
     (in_files(listing="incomplete"), UNKNOWN, NOT_LOOKED, f"Test folder: could not tell, because {PART}"),
 ])
 def test_a_test_folder(graph, outcome, reason, statement):
@@ -727,7 +804,7 @@ def test_the_rules_about_settings_and_files_state_what_they_are(rule, names):
 
 
 def test_rules_that_need_two_lookups_are_silent_without_the_second():
-    only_rules = {"result": "looked", "branch": "main", "checks": [], "code_scanning_tools": [], "as_of": "scan"}
+    only_rules = {"result": "looked", "branch": "main", "checks": [], "code_scanning_tools": []}
     assert REQUIRED_RAN().evaluate(release_graph([pull()], lookups={"required-checks": only_rules})) == []
     assert SecurityToolNamedInWorkflowRule().evaluate(on_commit(entries=[named()])) == []
 

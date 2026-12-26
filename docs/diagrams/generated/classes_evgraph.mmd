@@ -1,4 +1,22 @@
 classDiagram
+  class AttestationsRead {
+    asked : int
+    files : int
+    listed : int
+    missing_permission : str | None
+    refused : int
+    types : tuple[tuple[str, int], ...]
+  }
+  class BranchRules {
+    approval_in_some_cases : bool
+    approvals : int
+    blocks_deletion : bool
+    blocks_force_push : bool
+    code_owners : bool
+    complete : bool
+    pull_request : bool | None
+    unclear : bool
+  }
   class CheckInfo {
     completed_at : datetime | None
     conclusion : str | None
@@ -33,6 +51,7 @@ classDiagram
   }
   class FilesRead {
     complete : bool
+    digests : tuple[tuple[str, str | None], ...]
     found : tuple[FoundFile, ...]
     has_c_files : bool
     owner_policy : str | None
@@ -160,10 +179,11 @@ classDiagram
   class ReleaseInfo {
     commit_sha : str
     id : int | None
-    immutable : bool
+    immutable : bool | None
     prerelease : bool
     published_at : datetime | None
     tag : str
+    tag_signature : str | None
   }
   class ReleaseSnapshot {
     design_changes : tuple[TextChange, ...]
@@ -175,6 +195,7 @@ classDiagram
     range
     release_checks : tuple[CheckInfo, ...]
     repo : str
+    settings : SettingsRead | None
     workflow_runs : OptionalRead | None
   }
   class Report {
@@ -228,6 +249,16 @@ classDiagram
     heading : str
     text : str
   }
+  class SettingsRead {
+    attestations
+    branch : str
+    environments
+    private_reporting
+    rules
+    signatures : tuple[tuple[str, str | None], ...]
+    tag_rules : tuple[str, ...] | None
+    tag_rules_shown : bool
+  }
   class Task {
     changed_on : date | None
     does_not_show : str | None
@@ -273,8 +304,12 @@ classDiagram
   class _Problem {
   }
   GitHubRefused --|> GitHubError
+  SettingsRead --> AttestationsRead : attestations
   ReleaseSnapshot --> CommitRange : range
+  SettingsRead --> OptionalRead : environments
+  SettingsRead --> OptionalRead : private_reporting
   CommitRange --> ReleaseInfo : release
+  SettingsRead --> BranchRules : rules
   FrameworkResult --> Pack : pack
   RuleResult --> RuleLink : link
   TaskResult --> Task : task

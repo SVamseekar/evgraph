@@ -12,8 +12,10 @@ from evgraph.packs import check_rules, read_pack, task_fingerprint
 from evgraph.reporters.framework_text_reporter import _entry
 from evgraph_core import EvidenceLevel, EvidenceNode, EvidenceStrength, Finding, Outcome, Reason
 from github_fakes import (
+    BY_INTEGRATION,
     POLICY,
     FakeClient,
+    add_attestations,
     add_checks,
     add_files,
     add_history,
@@ -24,7 +26,9 @@ from github_fakes import (
     not_found,
     owner_repo,
     range_routes,
+    refused,
     review,
+    sha,
     small_routes,
 )
 from pack_files import catalog, raw, rule, task
@@ -590,3 +594,37 @@ def test_report_of_documents_files_and_a_reviewed_threat_model():
         "PW.5.1 No secure coding standard found under the English names evgraph knows, in the top folder, .github/ "
         "or docs/. Related: Style guide: docs/style-guide.md. Reason: not there."
     )
+
+
+def test_a_setting_is_marked_as_of_today():
+    text = flat(framework_report(range_routes([commit("a")]), only("private-reporting-enabled")))
+    assert f"Private vulnerability reporting is switched off{TODAY}." in text
+
+
+def test_missing_permissions_are_named_in_the_first_lines():
+    routes = range_routes([commit("a")])
+    add_release_files(routes, "a.zip")
+    routes[f"/repos/o/r/attestations/sha256:{sha('a.zip')}"] = refused(BY_INTEGRATION)
+    routes["/repos/o/r/environments"] = refused(BY_INTEGRATION)
+    head, body = flat(framework_report(routes, only("attestation-listed-for-release-files"))).split("Who looked?")
+    assert "Missing permissions: `actions: read`, `attestations: read`." in head
+    assert f"GitHub did not show evgraph the attestations of the release files{TODAY}. Reason: not allowed" in body
+
+
+def test_a_release_attestation_is_never_called_provenance():
+    routes = range_routes([commit("a")])
+    add_release_files(routes, "a.zip")
+    add_attestations(routes, "a.zip", "release")
+    text = flat(framework_report(routes, only("provenance-or-sbom-attestation-listed")))
+    assert "but no provenance and no SBOM" in text and "Recorded by GitHub" not in text
+    listed = flat(framework_report(routes, only("attestation-listed-for-release-files")))
+    assert f"but only release attestations, which are not build provenance{TODAY}. Recorded by GitHub." in listed
+
+
+def test_signatures_and_immutability_are_not_marked_as_of_today():
+    routes = range_routes([commit("a")])
+    routes["/repos/o/r/releases/latest"]["immutable"] = True
+    text = flat(framework_report(routes, catalog(task("D.1", rule("code-signed-by-person"), rule("release-immutable")))))
+    assert "D.1 The only commit has no signature that GitHub verified. GitHub marks the release as immutable" in text
+    assert "The release can still be deleted. Recorded by GitHub." in text
+    assert "as of today" not in text

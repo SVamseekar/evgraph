@@ -30,26 +30,49 @@ from evgraph_rules.release_files import (
     SignatureFileOnReleaseRule,
 )
 from evgraph_rules.release_history import ReleaseHistoryContinuousRule
+from evgraph_rules.release_integrity import (
+    AttestationListedForReleaseFilesRule,
+    CodeSignedByPersonRule,
+    ProvenanceOrSbomAttestationListedRule,
+    ReleaseImmutableRule,
+)
 from evgraph_rules.release_reviews import ApprovalCoversMergedCodeRule, ChangeReviewedBySecondPersonRule
+from evgraph_rules.release_settings import (
+    ApprovalRequiredByBranchRule,
+    BranchRuleLimitsChangesRule,
+    CodeOwnerReviewRequiredByBranchRule,
+    EnvironmentHasProtectionRulesRule,
+    PrivateReportingEnabledRule,
+    TagRuleLimitsChangesRule,
+)
 
 __all__ = [
     "ApprovalCoversMergedCodeRule",
     "ApprovalPrecedesDeploymentRule",
+    "ApprovalRequiredByBranchRule",
+    "AttestationListedForReleaseFilesRule",
+    "BranchRuleLimitsChangesRule",
     "ChangeHasPullRequestRule",
     "ChangeReviewedBySecondPersonRule",
     "ChecksPassedBeforeMergeRule",
     "ChecksumFileOnReleaseRule",
     "CodeAnalysisRanOnReleaseRule",
+    "CodeOwnerReviewRequiredByBranchRule",
     "CodeOwnersFileFoundRule",
     "CodeReviewRuleFoundRule",
+    "CodeSignedByPersonRule",
     "CompilerSafetyOptionFoundRule",
     "DatasetManifestCompleteRule",
     "DesignDocumentChangeReviewedRule",
+    "EnvironmentHasProtectionRulesRule",
     "ExactBuildToolVersionFoundRule",
     "LockfileFoundRule",
     "ModelVersionHasTrainingProvenanceRule",
+    "PrivateReportingEnabledRule",
+    "ProvenanceOrSbomAttestationListedRule",
     "ReleaseChecksPassedRule",
     "ReleaseHistoryContinuousRule",
+    "ReleaseImmutableRule",
     "SbomFileOnReleaseRule",
     "SecureCodingStandardFoundRule",
     "SecureSettingsFoundRule",
@@ -61,5 +84,6 @@ __all__ = [
     "SecurityToolListFoundRule",
     "SignatureFileOnReleaseRule",
     "StyleGuideFoundRule",
+    "TagRuleLimitsChangesRule",
     "ThreatModelFoundRule",
 ]

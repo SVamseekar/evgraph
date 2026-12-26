@@ -336,6 +336,22 @@ def _rules_about_files():
     return [*found_only, "design-document-change-reviewed"]
 
 
+# The repository of these tests has no rules, environments or private reporting, and its release has no
+# signature, no files and can be changed, so these are not met.
+SETTINGS_RULES = [
+    "approval-required-by-branch-rule",
+    "attestation-listed-for-release-files",
+    "branch-rule-limits-changes",
+    "code-owner-review-required-by-branch-rule",
+    "code-signed-by-person",
+    "environment-has-protection-rules",
+    "private-reporting-enabled",
+    "provenance-or-sbom-attestation-listed",
+    "release-immutable",
+    "tag-rule-limits-changes",
+]
+
+
 def _ignore(rule_ids):
     return [argument for rule_id in rule_ids for argument in ("--ignore", rule_id)]
 
@@ -356,7 +372,8 @@ NOT_LOOKED = f"evgraph: gate: {ANALYSIS}: INCONCLUSIVE: Evgraph did not look for
 def test_gate_of_a_clean_release(demo_pack, clean_release, capsys, arguments, code, reasons):
     """With any framework, evgraph says that it did not look for code analysis, and --strict fails on that."""
     # The release has no documents, so the rules that look for one, or for its review, are left out.
-    assert main(["release", "--repo", "o/r", "--gate", *arguments, *_ignore(_rules_about_files())]) == code
+    ignored = _ignore([*_rules_about_files(), *SETTINGS_RULES])
+    assert main(["release", "--repo", "o/r", "--gate", *arguments, *ignored]) == code
     assert [line for line in capsys.readouterr().err.splitlines() if ": gate: " in line] == reasons
 
 
@@ -366,9 +383,18 @@ def test_gate_fails_for_a_release_without_documents_only_with_a_framework(demo_p
     assert main(["release", "--repo", "o/r", "--gate"]) == 1
     capsys.readouterr()
     # The gate names only the first reasons, so the other rules about files are left out to see this one.
-    others = [rule_id for rule_id in _rules_about_files() if rule_id != "threat-model-found"]
+    others = [rule_id for rule_id in _rules_about_files() if rule_id != "threat-model-found"] + SETTINGS_RULES
     assert main(["release", "--repo", "o/r", "--gate", *_ignore(others)]) == 1
     assert "evgraph: gate: threat-model-found: EXPECTATION_NOT_MET: No threat model found" in capsys.readouterr().err
+
+
+def test_gate_fails_on_a_setting_that_is_not_met(demo_pack, clean_release, capsys):
+    others = [rule_id for rule_id in SETTINGS_RULES if rule_id != "private-reporting-enabled"]
+    ignored = _ignore([*_rules_about_files(), *others])
+    assert main(["release", "--repo", "o/r", "--gate", *ignored]) == 1
+    assert [line for line in capsys.readouterr().err.splitlines() if ": gate: " in line] == [
+        "evgraph: gate: private-reporting-enabled: EXPECTATION_NOT_MET: Private vulnerability reporting is switched off"
+    ]
 
 
 class _PrivateRepository:

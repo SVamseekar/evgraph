@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
+from urllib.parse import quote
 
 from evgraph.adapters._github_client import GitHubError, GitHubRefused
 
 _ALIAS = re.compile(
-    r'(\w+): (?:(object|pullRequest)\((?:oid|number): "?(\w+)"?\)|object\(expression: ("(?:[^"\\]|\\.)*")\))'
+    r'(\w+): (?:(object|pullRequest)\((?:oid|number): "?(\w+)"?\)'
+    r'|(object|ref)\((?:expression|qualifiedName): ("(?:[^"\\]|\\.)*")\))'
 )
 PUBLISHED = "2026-01-10T00:00:00Z"
 MERGED = "2026-01-05T00:00:00Z"
@@ -23,12 +26,16 @@ class FakeClient:
     REST routes are keyed by path. GraphQL routes are keyed by "object:<sha>" or "pullRequest:<number>",
     with ":after:<cursor>" added for a later page. An object asked for by expression, such as
     "<sha>:docs/a.md", is keyed by "object:<expression>". The commits of one path have the key
-    "/repos/o/r/commits?path=<path>", with "&sha=<sha>" added where that route is given.
+    "/repos/o/r/commits?path=<path>", with "&sha=<sha>" added where that route is given. A branch or tag
+    asked for by its full name has the key "ref:refs/heads/<branch>" or "ref:refs/tags/<tag>". A read that
+    asks for one type of attestation has the key "<path>?predicate_type=<type>".
     """
 
     def __init__(self, routes: dict) -> None:
         self.routes = routes
         self.requests: list[str] = []
+        self.params: dict[str, dict | None] = {}  # of the last read of all pages, by path
+        self.queries: list[str] = []
 
     def _answer(self, route: str):
         self.requests.append(route)
@@ -47,14 +54,17 @@ class FakeClient:
         return self._answer(from_commit if from_commit in self.routes else route)
 
     def get_all(self, path, params=None, key=None):
-        answer = self._answer(path)
+        self.params[path] = params
+        predicate = (params or {}).get("predicate_type")
+        answer = self._answer(path if predicate is None else f"{path}?predicate_type={predicate}")
         return list(answer[key] if key is not None else answer)
 
     def graphql(self, query, variables):
+        self.queries.append(query)
         suffix = f":after:{variables['after']}" if variables.get("after") else ""
         found = {
-            alias: self._answer(f"object:{json.loads(expression)}" if expression else f"{kind}:{name}{suffix}")
-            for alias, kind, name, expression in _ALIAS.findall(query)
+            alias: self._answer(f"{named}:{json.loads(text)}{suffix}" if named else f"{kind}:{name}{suffix}")
+            for alias, kind, name, named, text in _ALIAS.findall(query)
         }
         assert found, "query asks for no known object"
         return {"repository": found}
@@ -139,6 +149,7 @@ def land(routes, number, *names, onto="base") -> None:
             "oid": sha(name),
             "parents": {"totalCount": 1, "nodes": [{"oid": sha(parent)}]},
             "associatedPullRequests": {"nodes": [{"number": by}]},
+            "signature": None,
         }
         for name, parent, by in zip((onto, *names), parents, through)
     ]
@@ -157,6 +168,7 @@ def pull(number, *, author="alice", kind="User", merged=MERGED, merged_by="alice
         "author": actor(author, kind),
         "mergedAt": merged,
         "mergedBy": actor(merged_by),
+        "baseRefName": "main",
         "baseRefOid": sha("base"),
         "headRefOid": sha(head),
         "reviews": reviews if isinstance(reviews, dict) else page(reviews or []),
@@ -193,7 +205,10 @@ def add_tag(routes, tag, name) -> None:
 def add_pull(routes, number, brought, *, runs=(), statuses=(), merged=MERGED, **details) -> None:
     """One merged pull request that `brought` in these commits, with the checks of its last commit."""
     for name in brought:
-        routes[f"object:{sha(name)}"] = {"associatedPullRequests": page([association(number, merged)])}
+        routes[f"object:{sha(name)}"] = {
+            "associatedPullRequests": page([association(number, merged)]),
+            "signature": None,
+        }
     routes[f"pullRequest:{number}"] = pull(number, merged=merged, **details)
     add_checks(routes, details.get("head") or f"head{number}", runs, statuses)
 
@@ -241,7 +256,7 @@ def add_history(routes, path, *versions, parents=None, start=None) -> None:
         for at, content in ((name, text), *([] if parent is None else [parent])):
             answer = {"text": content, "isTruncated": False} if isinstance(content, str) else content
             routes[f"object:{sha(at)}:{path}"] = answer
-        routes.setdefault(f"object:{sha(name)}", {"associatedPullRequests": page([])})
+        routes.setdefault(f"object:{sha(name)}", {"associatedPullRequests": page([]), "signature": None})
     # What a pull request brings unless a test says otherwise: "merge" puts the newest text on "base".
     routes.setdefault(f"object:{sha('base')}:{path}", {"text": "before", "isTruncated": False})
     routes.setdefault(f"object:{sha('merge')}:{path}", routes[f"object:{sha(versions[0][0])}:{path}"])
@@ -249,7 +264,51 @@ def add_history(routes, path, *versions, parents=None, start=None) -> None:
 
 
 def add_release_files(routes, *names, size=10) -> None:
-    routes["/repos/o/r/releases/1/assets"] = [{"name": name, "size": size, "state": "uploaded"} for name in names]
+    """The files of the release. GitHub lists no attestation for any of them; see add_attestations."""
+    routes["/repos/o/r/releases/1/assets"] = [
+        {"name": name, "size": size, "state": "uploaded", "digest": f"sha256:{sha(name)}"} for name in names
+    ]
+    for name in names:
+        routes[f"/repos/o/r/attestations/sha256:{sha(name)}"] = not_found()
+
+
+_PREDICATES = {
+    "provenance": "https://slsa.dev/provenance/v1",
+    "sbom": "https://spdx.dev/Document/v2.3",
+    "release": "https://in-toto.io/attestation/release/v0.2",
+    "other": "https://example.org/other",
+}
+
+
+def attestation(kind, *, bundle=True) -> dict:
+    """One attestation as GitHub lists it. Its bundle can be null, and then its type cannot be read."""
+    if not bundle:
+        return {"bundle": None}
+    payload = base64.b64encode(json.dumps({"predicateType": _PREDICATES[kind]}).encode()).decode()
+    return {"bundle": {"dsseEnvelope": {"payload": payload}}}
+
+
+def add_attestations(routes, name, *types, bundles=True) -> None:
+    """The attestations of one release file, one for each type. Without bundles GitHub tells types by filter only."""
+    path = f"/repos/o/r/attestations/sha256:{sha(name)}"
+    routes[path] = {"attestations": [attestation(kind, bundle=bundles) for kind in types]}
+    if not bundles:
+        for asked in ("provenance", "sbom", "release"):
+            matching = [attestation(kind, bundle=False) for kind in types if kind == asked]
+            routes[f"{path}?predicate_type={asked}"] = {"attestations": matching}
+
+
+def signature(login="alice", github=False, valid=True, state="VALID") -> dict:
+    signer = None if login is None else {"login": login}
+    return {"isValid": valid, "state": state, "wasSignedByGitHub": github, "signer": signer}
+
+
+def add_branch(routes, name, *, rules=(), protected=False, update_rule=None) -> None:
+    """A branch with the rules of its rulesets, and its classic protection as REST and GraphQL show it."""
+    quoted = quote(name, safe="")
+    routes[f"/repos/o/r/rules/branches/{quoted}"] = list(rules)
+    routes[f"/repos/o/r/branches/{quoted}"] = {"name": name, "protection": {"enabled": protected}}
+    routes[f"ref:refs/heads/{name}"] = {"refUpdateRule": update_rule}
 
 
 def owner_repo(tree, private=False, name="o/.github"):
@@ -274,8 +333,12 @@ POLICY = policy("SECURITY.md")
 def range_routes(new, old=(), *, status="ahead", tag="v1.1.0", previous="v1.0.0") -> dict:
     """Two releases of o/r with `new` commits between them, and `old` ones only in the previous."""
     routes = {
-        "/repos/o/r": {"full_name": "o/r"},
+        "/repos/o/r": {"full_name": "o/r", "default_branch": "main"},
         "/repos/o/r/actions/runs": {"total_count": 0},
+        "/repos/o/r/rulesets": [],
+        "/repos/o/r/environments": {"total_count": 0, "environments": []},
+        "/repos/o/r/private-vulnerability-reporting": {"enabled": False},
+        f"ref:refs/tags/{tag}": {"rules": page([])},
         "/repos/o/r/releases/latest": release(tag),
         "/repos/o/r/releases": [release(tag), release(previous, "2026-01-01T00:00:00Z")],
         f"/repos/o/r/releases/tags/{tag}": release(tag),
@@ -295,11 +358,12 @@ def range_routes(new, old=(), *, status="ahead", tag="v1.1.0", previous="v1.0.0"
     add_tag(routes, tag, "new")
     add_tag(routes, previous, "old")
     add_checks(routes, "new")
+    add_branch(routes, "main")
     add_files(routes, {})
     add_release_files(routes)
     routes["/repos/o/.github"] = not_found()
     for item in new:
-        routes.setdefault(f"object:{item['sha']}", {"associatedPullRequests": page([])})
+        routes.setdefault(f"object:{item['sha']}", {"associatedPullRequests": page([]), "signature": None})
     return routes
 
 

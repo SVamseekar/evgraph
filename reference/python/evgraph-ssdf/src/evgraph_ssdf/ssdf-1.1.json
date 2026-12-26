@@ -3,7 +3,7 @@
   "uuid": "0b6f8c1e-6f0c-4c39-9a53-3f5b1c7d2e10",
   "metadata": {
    "title": "NIST SSDF 1.1, evgraph pack",
-   "last-modified": "2026-12-25T00:00:00Z",
+   "last-modified": "2026-12-25T12:52:00Z",
    "version": "0.1.0",
    "oscal-version": "1.2.3",
    "props": [
@@ -295,7 +295,7 @@
            {
             "name": "rule-id",
             "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
-            "value": "code-owners-file-found"
+            "value": "code-owner-review-required-by-branch-rule"
            },
            {
             "name": "use",
@@ -314,6 +314,42 @@
           "parts": [
            {
             "id": "PO.2.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A rule on the branch that asks for a review by a code owner"
+           }
+          ]
+         },
+         {
+          "id": "PO.2.1_ev2",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "code-owners-file-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PO.2.1.7",
+            "text": "Based on NIST example PO.2.1.7"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PO.2.1_ev2_obj",
             "name": "assessment-objects",
             "prose": "A code owners file that names an owner"
            }
@@ -789,6 +825,39 @@
           "prose": "Separate and protect each environment involved in software development."
          },
          {
+          "id": "PO.5.1_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "environment-has-protection-rules"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "protection rules limit what can reach an environment"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PO.5.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A deployment environment on GitHub that has protection rules"
+           }
+          ]
+         },
+         {
           "id": "PO.5.1_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
@@ -889,6 +958,141 @@
           "prose": "Store all forms of code – including source code, executable code, and configuration-as-code – based on the principle of least privilege so that only authorized personnel, tools, services, etc. have access."
          },
          {
+          "id": "PS.1.1_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "change-reviewed-by-second-person"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "an approval by a second person limits who can change the code alone"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PS.1.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A second person's approval before merge"
+           }
+          ]
+         },
+         {
+          "id": "PS.1.1_ev2",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "code-signed-by-person"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PS.1.1.3",
+            "text": "Based on NIST example PS.1.1.3"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PS.1.1_ev2_obj",
+            "name": "assessment-objects",
+            "prose": "A signature by a person that GitHub verified, on a commit or the tag"
+           }
+          ]
+         },
+         {
+          "id": "PS.1.1_ev3",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "branch-rule-limits-changes"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "a branch rule limits who can change the code"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PS.1.1_ev3_obj",
+            "name": "assessment-objects",
+            "prose": "A rule on the branch that limits how it can be changed"
+           }
+          ]
+         },
+         {
+          "id": "PS.1.1_ev4",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "tag-rule-limits-changes"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "a tag rule limits who can change what was released"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PS.1.1_ev4_obj",
+            "name": "assessment-objects",
+            "prose": "A rule on the release tag that limits how it can be changed"
+           }
+          ]
+         },
+         {
           "id": "PS.1.1_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
@@ -958,6 +1162,72 @@
            {
             "name": "rule-id",
             "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "attestation-listed-for-release-files"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "an attestation lets users check where a file comes from"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PS.2.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "An attestation that GitHub lists for a file on the release"
+           }
+          ]
+         },
+         {
+          "id": "PS.2.1_ev2",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "release-immutable"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "files that cannot be changed stay the ones that were released"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PS.2.1_ev2_obj",
+            "name": "assessment-objects",
+            "prose": "A release that GitHub marks as immutable"
+           }
+          ]
+         },
+         {
+          "id": "PS.2.1_ev3",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
             "value": "checksum-file-on-release"
            },
            {
@@ -976,14 +1246,14 @@
           ],
           "parts": [
            {
-            "id": "PS.2.1_ev1_obj",
+            "id": "PS.2.1_ev3_obj",
             "name": "assessment-objects",
             "prose": "A file on the release that is named like a checksum file"
            }
           ]
          },
          {
-          "id": "PS.2.1_ev2",
+          "id": "PS.2.1_ev4",
           "name": "assessment-method",
           "props": [
            {
@@ -1009,7 +1279,7 @@
           ],
           "parts": [
            {
-            "id": "PS.2.1_ev2_obj",
+            "id": "PS.2.1_ev4_obj",
             "name": "assessment-objects",
             "prose": "A file on the release that is named like a signature"
            }
@@ -1074,6 +1344,42 @@
           "prose": "Securely archive the necessary files and supporting data (e.g., integrity verification information, provenance data) to be retained for each software release."
          },
          {
+          "id": "PS.3.1_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "release-immutable"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PS.3.1.1",
+            "text": "Based on NIST example PS.3.1.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PS.3.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A release that GitHub marks as immutable"
+           }
+          ]
+         },
+         {
           "id": "PS.3.1_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
@@ -1136,7 +1442,7 @@
            {
             "name": "rule-id",
             "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
-            "value": "sbom-file-on-release"
+            "value": "provenance-or-sbom-attestation-listed"
            },
            {
             "name": "use",
@@ -1155,6 +1461,42 @@
           "parts": [
            {
             "id": "PS.3.2_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A provenance or SBOM attestation that GitHub lists for a file on the release"
+           }
+          ]
+         },
+         {
+          "id": "PS.3.2_ev2",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "sbom-file-on-release"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PS.3.2.1",
+            "text": "Based on NIST example PS.3.2.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PS.3.2_ev2_obj",
             "name": "assessment-objects",
             "prose": "A file on the release that is named like an SBOM"
            }
@@ -2158,7 +2500,7 @@
            {
             "name": "rule-id",
             "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
-            "value": "code-review-rule-found"
+            "value": "approval-required-by-branch-rule"
            },
            {
             "name": "use",
@@ -2177,6 +2519,42 @@
           "parts": [
            {
             "id": "PW.7.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A rule on the branch that asks for an approval before a merge"
+           }
+          ]
+         },
+         {
+          "id": "PW.7.1_ev2",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "code-review-rule-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PW.7.1.1",
+            "text": "Based on NIST example PW.7.1.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.7.1_ev2_obj",
             "name": "assessment-objects",
             "prose": "A written rule for code review"
            }
@@ -2676,6 +3054,39 @@
           "id": "RV.1.1_smt",
           "name": "statement",
           "prose": "Gather information from software acquirers, users, and public sources on potential vulnerabilities in the software and third-party components that the software uses, and investigate all credible reports."
+         },
+         {
+          "id": "RV.1.1_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "private-reporting-enabled"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "a private channel lets users report a vulnerability"
+           }
+          ],
+          "parts": [
+           {
+            "id": "RV.1.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "Private vulnerability reporting that is switched on"
+           }
+          ]
          },
          {
           "id": "RV.1.1_limit",

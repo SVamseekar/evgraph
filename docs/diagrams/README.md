@@ -211,7 +211,11 @@ classDiagram
   }
   class release_history {
   }
+  class release_integrity {
+  }
   class release_reviews {
+  }
+  class release_settings {
   }
   evgraph_rules --> approval_precedes_deployment
   evgraph_rules --> dataset_manifest_complete
@@ -223,7 +227,9 @@ classDiagram
   evgraph_rules --> release_documents
   evgraph_rules --> release_files
   evgraph_rules --> release_history
+  evgraph_rules --> release_integrity
   evgraph_rules --> release_reviews
+  evgraph_rules --> release_settings
   release_changes --> _release_graph
   release_checks --> _release_graph
   release_code_analysis --> _release_graph
@@ -233,7 +239,9 @@ classDiagram
   release_documents --> _release_graph
   release_files --> _release_graph
   release_history --> _release_graph
+  release_integrity --> _release_graph
   release_reviews --> _release_graph
+  release_settings --> _release_graph
 ```
 
 ### Classes
@@ -252,6 +260,20 @@ classDiagram
     name : str
     reasoning_class : CONSISTENCY
     evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class ApprovalRequiredByBranchRule {
+    id : str
+    name : str
+    place : str
+  }
+  class AttestationListedForReleaseFilesRule {
+    id : str
+    name : str
+  }
+  class BranchRuleLimitsChangesRule {
+    id : str
+    name : str
+    place : str
   }
   class ChangeHasPullRequestRule {
     evidence_strength : RECORDED_BY_PLATFORM
@@ -288,6 +310,11 @@ classDiagram
     reasoning_class : CONSISTENCY
     evaluate(graph: EvidenceGraph) list[Finding]
   }
+  class CodeOwnerReviewRequiredByBranchRule {
+    id : str
+    name : str
+    place : str
+  }
   class CodeOwnersFileFoundRule {
     absent : str
     id : str
@@ -300,6 +327,11 @@ classDiagram
     kind : str
     label : str
     name : str
+  }
+  class CodeSignedByPersonRule {
+    id : str
+    name : str
+    place : str
   }
   class CompilerSafetyOptionFoundRule {
     absent : str
@@ -331,6 +363,11 @@ classDiagram
     reasoning_class : HEURISTIC
     evaluate(graph: EvidenceGraph) list[Finding]
   }
+  class EnvironmentHasProtectionRulesRule {
+    id : str
+    name : str
+    place : str
+  }
   class ExactBuildToolVersionFoundRule {
     absent : str
     id : str
@@ -345,11 +382,27 @@ classDiagram
     label : str
     name : str
   }
+  class LookupRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    place : str
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
   class ModelVersionHasTrainingProvenanceRule {
     id : str
     name : str
     reasoning_class : STRUCTURAL
     evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class PrivateReportingEnabledRule {
+    id : str
+    name : str
+    place : str
+  }
+  class ProvenanceOrSbomAttestationListedRule {
+    id : str
+    name : str
   }
   class ReleaseChecksPassedRule {
     evidence_strength : RECORDED_BY_PLATFORM
@@ -378,6 +431,13 @@ classDiagram
     with_lookup(cited: list[EvidenceNode], place: str) list[EvidenceNode]
   }
   class ReleaseHistoryContinuousRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    name : str
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class ReleaseImmutableRule {
     evidence_strength : RECORDED_BY_PLATFORM
     id : str
     name : str
@@ -452,11 +512,19 @@ classDiagram
     label : str
     name : str
   }
+  class TagRuleLimitsChangesRule {
+    id : str
+    name : str
+    place : str
+  }
   class ThreatModelFoundRule {
     id : str
     kind : str
     label : str
     name : str
+  }
+  class _AttestationRule {
+    place : str
   }
   class _FileRule {
     evidence_strength : FOUND_ONLY
@@ -498,6 +566,16 @@ classDiagram
   SignatureFileOnReleaseRule --|> _ReleaseFileRule
   _ReleaseFileRule --|> _FileRule
   _RepositoryFileRule --|> _FileRule
+  AttestationListedForReleaseFilesRule --|> _AttestationRule
+  CodeSignedByPersonRule --|> LookupRule
+  ProvenanceOrSbomAttestationListedRule --|> _AttestationRule
+  _AttestationRule --|> LookupRule
+  ApprovalRequiredByBranchRule --|> LookupRule
+  BranchRuleLimitsChangesRule --|> LookupRule
+  CodeOwnerReviewRequiredByBranchRule --|> LookupRule
+  EnvironmentHasProtectionRulesRule --|> LookupRule
+  PrivateReportingEnabledRule --|> LookupRule
+  TagRuleLimitsChangesRule --|> LookupRule
 ```
 
 ## `evgraph`
@@ -518,9 +596,13 @@ classDiagram
   }
   class _github_files {
   }
+  class _github_records {
+  }
   class _github_release_data {
   }
   class _project_files {
+  }
+  class _records {
   }
   class dataset_manifest {
   }
@@ -572,10 +654,16 @@ classDiagram
   _github_files --> _github_client
   _github_files --> _github_release_data
   _github_files --> _project_files
+  _github_records --> _github_client
+  _github_records --> _github_release_data
+  _github_records --> _records
   _github_release_data --> _github_client
   _github_release_data --> _github_files
+  _github_release_data --> _github_records
+  _github_release_data --> _records
   github_release --> _github_client
   github_release --> _github_files
+  github_release --> _github_records
   github_release --> _github_release_data
   framework --> model
   gate --> report
@@ -616,6 +704,24 @@ classDiagram
 
 ```mermaid
 classDiagram
+  class AttestationsRead {
+    asked : int
+    files : int
+    listed : int
+    missing_permission : str | None
+    refused : int
+    types : tuple[tuple[str, int], ...]
+  }
+  class BranchRules {
+    approval_in_some_cases : bool
+    approvals : int
+    blocks_deletion : bool
+    blocks_force_push : bool
+    code_owners : bool
+    complete : bool
+    pull_request : bool | None
+    unclear : bool
+  }
   class CheckInfo {
     completed_at : datetime | None
     conclusion : str | None
@@ -650,6 +756,7 @@ classDiagram
   }
   class FilesRead {
     complete : bool
+    digests : tuple[tuple[str, str | None], ...]
     found : tuple[FoundFile, ...]
     has_c_files : bool
     owner_policy : str | None
@@ -777,10 +884,11 @@ classDiagram
   class ReleaseInfo {
     commit_sha : str
     id : int | None
-    immutable : bool
+    immutable : bool | None
     prerelease : bool
     published_at : datetime | None
     tag : str
+    tag_signature : str | None
   }
   class ReleaseSnapshot {
     design_changes : tuple[TextChange, ...]
@@ -792,6 +900,7 @@ classDiagram
     range
     release_checks : tuple[CheckInfo, ...]
     repo : str
+    settings : SettingsRead | None
     workflow_runs : OptionalRead | None
   }
   class Report {
@@ -845,6 +954,16 @@ classDiagram
     heading : str
     text : str
   }
+  class SettingsRead {
+    attestations
+    branch : str
+    environments
+    private_reporting
+    rules
+    signatures : tuple[tuple[str, str | None], ...]
+    tag_rules : tuple[str, ...] | None
+    tag_rules_shown : bool
+  }
   class Task {
     changed_on : date | None
     does_not_show : str | None
@@ -890,8 +1009,12 @@ classDiagram
   class _Problem {
   }
   GitHubRefused --|> GitHubError
+  SettingsRead --> AttestationsRead : attestations
   ReleaseSnapshot --> CommitRange : range
+  SettingsRead --> OptionalRead : environments
+  SettingsRead --> OptionalRead : private_reporting
   CommitRange --> ReleaseInfo : release
+  SettingsRead --> BranchRules : rules
   FrameworkResult --> Pack : pack
   RuleResult --> RuleLink : link
   TaskResult --> Task : task

@@ -185,8 +185,10 @@ does not let them read checks.
   also when evgraph could not tell. A release without any changes does not pass
   the gate, and a first release does not pass `--gate --strict`, because there
   is no earlier release to compare it with. With a framework, plain `--gate` now
-  also fails when a document or file was not found, which is so for nearly every
-  release. Leave rules out with `--ignore RULE`, or use `--framework none`.
+  also fails when a document or file was not found, or when a rule about
+  [settings and signatures](#settings-and-signatures) is not met, which is so for
+  nearly every release. Leave rules out with `--ignore RULE`, or use
+  `--framework none`.
 - If you work alone, nobody else can approve your changes, so add
   `--ignore change-reviewed-by-second-person --ignore approval-covers-merged-code`.
   The findings stay in the report. Without `--strict`, the gate lets "could not
@@ -196,7 +198,8 @@ does not let them read checks.
 **A report on a private repository contains private information**: usernames,
 first lines of commit messages, and check names. With a framework, it also shows
 file names, headings, the hosts of links, versions of languages and build tools,
-compiler options, and the names of files on the release. Treat it like the
+compiler options, the names of files on the release, who signed the commits, the
+rules of a branch, and the names of deployment environments. Treat it like the
 repository itself. Email addresses are never recorded.
 
 ### By framework (not yet released)
@@ -210,7 +213,7 @@ for secure software development. This is a part of a report; `...` marks the
 questions that are left out here:
 
 ```bash
-evgraph release v0.2.0 --repo SVamseekar/evgraph
+evgraph release v0.2.0 --repo SVamseekar/evgraph --framework ssdf
 ```
 
 ```text
@@ -219,30 +222,48 @@ Compared with v0.1.3
 NIST SSDF 1.1. The mapping was not reviewed by an expert.
 
 Who changed the code, and did someone else look?
+  PS.1.1  No second person who can push approved any of 3 changes before merge: #10, #11, #12.
+          3 of 3 commits are signed by GitHub itself, which signs changes made on its website. This
+          does not show who made them.
+          No rule on the branch main asks for an approval, or blocks a force push or deletion (as of
+          today, not at the release).
+          No rule on tags in this repository (as of today, not at the release).
+          Reason: not there.
   Not visible from here:
   PW.7.2  No second person who can push approved any of 3 changes before merge: #10, #11, #12.
           Evgraph did not look for a code analysis tool.
           Reason: not there; did not look.
-  PW.7.1  No code review rule found under the English names evgraph knows, in the top folder,
+  PW.7.1  No rule on the branch main asks for an approval before a merge (as of today, not at the
+          release).
+          No code review rule found under the English names evgraph knows, in the top folder,
           .github/ or docs/.
           Reason: not there.
-  PO.2.1  No CODEOWNERS file in .github/, the top folder or docs/.
+  PO.2.1  No rule on the branch main asks for a review by a code owner (as of today, not at the
+          release).
+          No CODEOWNERS file in .github/, the top folder or docs/.
           Reason: not there.
-  PS.1.1  Did not look: evgraph does not check this yet.
 
 ...
 
 Can users check what they download?
   Not visible from here:
-  PS.2.1  None of the 8 files on the release is named like a checksum file (as of today, not at the
+  PS.2.1  GitHub listed no attestation for the release files that evgraph asked about, and its
+          answer does not say whether there are none or whether it did not show them (as of today,
+          not at the release).
+          The release is not immutable: its files can still be changed.
+          None of the 8 files on the release is named like a checksum file (as of today, not at the
           release).
           None of the 8 files on the release is named like a signature (as of today, not at the
           release).
+          Reason: not there; not allowed to look.
+  PS.3.1  The release is not immutable: its files can still be changed.
           Reason: not there.
-  PS.3.2  None of the 8 files on the release is named like an SBOM (as of today, not at the
+  PS.3.2  GitHub listed no attestation for the release files that evgraph asked about, and its
+          answer does not say whether there are none or whether it did not show them (as of today,
+          not at the release).
+          None of the 8 files on the release is named like an SBOM (as of today, not at the
           release).
-          Reason: not there.
-  PS.3.1  Did not look: evgraph does not check this yet.
+          Reason: not there; not allowed to look.
 
 ...
 
@@ -250,7 +271,9 @@ What happens when someone finds a vulnerability?
   RV.1.3  Security policy: SECURITY.md.
           Found only. Does not show that anyone answers.
   Not visible from here:
-  RV.1.1, RV.1.2, RV.2.1, RV.2.2  Did not look: evgraph does not check this yet.
+  RV.1.1  Private vulnerability reporting is switched off (as of today, not at the release).
+          Reason: not there.
+  RV.1.2, RV.2.1, RV.2.2  Did not look: evgraph does not check this yet.
 
 ...
 
@@ -266,12 +289,13 @@ it, "Found and cross-checked" that something was found and an independent record
 agrees with it, and "Found only" that nothing else confirms it. A task without
 evidence says why.
 
-- **18 of the 42 tasks have rules, and most of them can only say "Found only"
-  yet.** The exceptions are PW.7.2 and PW.2.1, which can show approvals that GitHub
-  recorded. 12 more tasks are not checked yet, and 12 cannot be seen in a
-  repository at all. Evgraph does not look for code analysis tools yet.
+- **22 of the 42 tasks have rules.** For 10 of them the report can show something
+  that GitHub itself recorded, such as an approval, a signature or a branch rule.
+  The other 12 can only say "Found only". 8 more tasks are not checked yet, and 12
+  cannot be seen in a repository at all. Evgraph does not look for code analysis
+  tools yet.
 - "As of today, not at the release" marks what may have changed since the
-  release, such as the files attached to it.
+  release, such as the files attached to it and the settings of the repository.
 - NIST did not make or endorse the pack, and no expert has reviewed the mapping.
 - There is no score. A report does not say whether a project follows the SSDF.
 
@@ -288,17 +312,18 @@ With a framework, only text output is available. `--gate` still counts the
 findings of every rule, also of rules that the framework report does not show.
 When the gate fails, evgraph prints up to five reasons to stderr.
 `--framework none --format json` lists the findings of every rule except
-`code-analysis-ran-on-release` and the rules about documents and files, which
-speak only when a framework is used.
+`code-analysis-ran-on-release` and the rules about documents, files, settings and
+signatures, which speak only when a framework is used.
 
 **With a framework, `--gate --strict` fails for every release for now.** Evgraph
 does not look for code analysis tools yet, so `code-analysis-ran-on-release`
 always answers "could not tell". To leave that rule out, add
 `--ignore code-analysis-ran-on-release` or use `--framework none`.
 
-**Plain `--gate` now also fails when a document or file was not found**, which is
-so for nearly every release. Leave rules out with `--ignore RULE`, or use
-`--framework none`. The ids of the rules are in the
+**Plain `--gate` now also fails when a document or file was not found, or when a
+rule about settings and signatures is not met**, which is so for nearly every
+release. Leave rules out with `--ignore RULE`, or use `--framework none`. The ids
+of the rules are in the
 [list of rules](reference/python/evgraph-rules/README.md#main-features).
 
 #### Documents and files
@@ -374,6 +399,43 @@ released one, and only if the pull request behind it did not leave the text as i
 was. Otherwise it says that it could not tell, for example when the file was only
 moved.
 
+#### Settings and signatures
+
+Only for a report by framework, evgraph also asks GitHub for these:
+
+| What | What evgraph looks for |
+| --- | --- |
+| Rules of the branch | Whether they ask for an approval or a review by a code owner, and whether they block a force push or deletion. From rulesets and classic branch protection together |
+| Rules of the release tag | Whether they block its update, its deletion or a force push |
+| Signatures | Whether GitHub verified a signature by a person on a commit of the release, or the signature of its tag |
+| Immutable release | Whether GitHub marks the release as immutable |
+| Attestations | Whether GitHub lists attestations for the files on the release, and of which type |
+| Deployment environments | Whether one has required reviewers, a wait timer or a limit on branches or tags |
+| Private vulnerability reporting | Whether it is switched on |
+
+What to know about the answers:
+
+- **One branch is judged**: the one that most pull requests of the release were
+  merged into. Without pull requests it is the default branch. The report names
+  it.
+- **Settings are of today**, not of the day of the release. So is the list of
+  attestations.
+- **Who may bypass a rule is not visible.** A rule that asks for an approval does
+  not show that every change had one.
+- **A rule that GitHub does not show is "could not tell", not "no rule".** For
+  example, GitHub can say that a branch is protected without showing this token
+  how.
+- **GitHub signs changes made on its website**, such as a merge with the merge
+  button. Such a signature does not show who made the change, so evgraph does not
+  count it as one by a person.
+- **A release attestation is not build provenance.** GitHub makes one for each file
+  of an immutable release. It says nothing about how the file was built.
+- **Evgraph verifies no attestation.** It reports what GitHub lists. To check
+  one yourself, use `gh attestation verify`.
+- **Evgraph asks about at most 100 files of a release.** If GitHub
+  gave an answer for some files only, the report says how many have none.
+- **Protection rules by GitHub Apps are not seen** in the deployment environments.
+
 #### Permissions in GitHub Actions
 
 ```yaml
@@ -382,15 +444,17 @@ permissions:
   pull-requests: read
   checks: read
   statuses: read
-  actions: read   # optional, asked for only in a report by framework
+  actions: read        # optional, asked for only in a report by framework
+  attestations: read   # optional, asked for only in a report by framework
 env:
   GH_TOKEN: ${{ github.token }}
 ```
 
-These keys belong to the job. On a private repository evgraph stops without the first four. On a
-private repository without `actions: read`, the report by framework is still made, and its first
-lines name the missing permission. Evgraph does not look for code analysis tools yet, so adding this permission does not
-bring more evidence today. If your job needs other permissions, list them too: GitHub sets every
+These keys belong to the job. On a private repository evgraph stops without the first four. The last
+two are optional. On a private repository, GitHub does not show the deployment environments and
+workflow runs without `actions: read`, and does not show the attestations without
+`attestations: read`. The report by framework is still made, and its first lines name a missing
+permission that evgraph needed. If your job needs other permissions, list them too: GitHub sets every
 permission that is not listed to `none`.
 
 ### CI Promotion Gate

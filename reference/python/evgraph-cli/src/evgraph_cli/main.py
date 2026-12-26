@@ -99,8 +99,9 @@ def _add_release_parser(subparsers) -> None:
     )
     _add_gate_arguments(
         release_parser,
-        " With a framework, it also fails when a document or file was not found, which is so for nearly every "
-        "release: leave rules out with --ignore RULE_ID, or use --framework none.",
+        " With a framework, it also fails when a document or file was not found, or when a rule about settings, "
+        "signatures or attestations is not met, which is so for nearly every release: leave rules out "
+        "with --ignore RULE_ID, or use --framework none.",
     )
     release_parser.add_argument(
         "--ignore",

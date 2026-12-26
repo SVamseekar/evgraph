@@ -49,7 +49,7 @@ by convention.
   name, entirely independent of any one adapter's implementation — so it
   applies unmodified to any future adapter (a different model registry, for
   example) that produces the same shape.
-- **26 rules about a GitHub release** — *not yet released.* They read the graph
+- **36 rules about a GitHub release** — *not yet released.* They read the graph
   of `evgraph release` and stay silent about everything else. Seven are about its
   history, changes and checks:
 
@@ -63,7 +63,7 @@ by convention.
   | `release-checks-passed` | Every check on the released commit that finished before the release had passed by then |
   | `code-analysis-ran-on-release` | Code analysis ran on the released commit. For now it only says that evgraph did not look for a tool, or that GitHub did not show evgraph the workflow runs, and only when a framework is used |
 
-  The other 19 are about documents and files, and answer only when a framework is
+  19 more are about documents and files, and answer only when a framework is
   used. The [main README](https://github.com/SVamseekar/evgraph#documents-and-files)
   says where evgraph looks and which names it knows.
 
@@ -93,19 +93,37 @@ by convention.
   there" is said only when nothing stood in the way of seeing the file; otherwise
   the finding is inconclusive.
 
+  The last ten are about settings and signatures, and also answer only when a
+  framework is used. The
+  [main README](https://github.com/SVamseekar/evgraph#settings-and-signatures) says
+  what to know about their answers.
+
+  | Rule | What it expects |
+  | --- | --- |
+  | `approval-required-by-branch-rule` | A rule of the branch asks for an approval before a merge |
+  | `code-owner-review-required-by-branch-rule` | A rule of the branch asks for a review by a code owner |
+  | `branch-rule-limits-changes` | Rules of the branch ask for an approval, a pull request or a review by a code owner, or block a force push or deletion |
+  | `tag-rule-limits-changes` | Rules of the release tag block its update, its deletion or a force push |
+  | `environment-has-protection-rules` | A deployment environment has required reviewers, a wait timer or a limit on branches or tags |
+  | `private-reporting-enabled` | Private vulnerability reporting is switched on |
+  | `code-signed-by-person` | GitHub verified a signature by a person on a commit of the release, or the signature of its tag |
+  | `release-immutable` | GitHub marks the release as immutable |
+  | `attestation-listed-for-release-files` | GitHub lists an attestation, of any type, for at least one file on the release |
+  | `provenance-or-sbom-attestation-listed` | GitHub lists a provenance or SBOM attestation for at least one file on the release |
+
   The first six rules always answer for a release. When evidence is missing, the
   finding has a `reason`, such as `NOT_THERE` for a release without changes or
   `MAY_BE_DELETED` when GitHub shows no checks. When the evidence is there but
   unclear, the finding is inconclusive and has no reason, for example when the
   only approval is by an account that no longer exists.
 - **Evidence strength** — *not yet released.* The release rules declare an
-  `evidence_strength`. The seven rules in the first table and
-  `design-document-change-reviewed` have
-  `EvidenceStrength.RECORDED_BY_PLATFORM`: they read what GitHub itself
-  recorded. The other 18 have `EvidenceStrength.FOUND_ONLY`: nothing else
-  confirms what they found. The field is optional, but only a rule that has it
-  can be linked from a framework pack. Such a rule should return one finding per
-  change, because reports by framework count findings.
+  `evidence_strength`. The seven rules in the first table, the ten in the last and
+  `design-document-change-reviewed` have `EvidenceStrength.RECORDED_BY_PLATFORM`:
+  they read what GitHub itself recorded. The other 18 have
+  `EvidenceStrength.FOUND_ONLY`: nothing else confirms what they found. The field
+  is optional, but only a rule that has it can be linked from a framework pack.
+  Such a rule should return one finding per change, because reports by framework
+  count findings.
 - **Entry-point registration** — all of these rules register under
   `evgraph.rules` in this package's `pyproject.toml`. Installing a
   third-party rule pack the same way makes `scan()` pick it up automatically;

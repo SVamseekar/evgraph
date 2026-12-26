@@ -16,9 +16,11 @@ from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import quote
 
 from evgraph.adapters._github_client import GitHubError, GitHubRefused, required_read_message
+from evgraph.adapters._records import tag_signature_kind
 
 if TYPE_CHECKING:
     from evgraph.adapters._github_files import FilesRead, TextChange
+    from evgraph.adapters._github_records import SettingsRead
 
 MAX_COMMITS = 1000
 
@@ -36,7 +38,8 @@ class ReleaseInfo:
     published_at: datetime | None  # None only for a --since tag that has no release
     prerelease: bool
     id: int | None = None
-    immutable: bool = False  # True means that GitHub lets nobody replace its files
+    immutable: bool | None = None  # True means that GitHub lets nobody replace its files; None: not said
+    tag_signature: str | None = None  # see tag_signature_kind; None for a tag that is not annotated
 
 
 @dataclass(frozen=True)
@@ -94,6 +97,10 @@ def choose_previous(target: ReleaseInfo, releases: list[ReleaseInfo]) -> Release
     return None
 
 
+def _bool_or_none(value: Any) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
 def _release_info(data: dict) -> ReleaseInfo:
     return ReleaseInfo(
         tag=data["tag_name"],
@@ -101,7 +108,7 @@ def _release_info(data: dict) -> ReleaseInfo:
         published_at=parse_github_time(data["published_at"]),
         prerelease=bool(data["prerelease"]),
         id=data.get("id"),
-        immutable=data.get("immutable") is True,
+        immutable=_bool_or_none(data.get("immutable")),
     )
 
 
@@ -122,21 +129,28 @@ def _read_release(client: Any, repo: str, tag: str | None) -> ReleaseInfo:
     return _release_info(data)
 
 
-def _resolve_tag(client: Any, repo: str, tag: str) -> str:
-    """The commit a tag names. Read by full ref, because a branch can have the same name."""
+def _resolve_tag(client: Any, repo: str, tag: str) -> tuple[str, str | None]:
+    """The commit a tag names, and what GitHub's check of its signature shows, if it is annotated.
+
+    Read by full ref, because a branch can have the same name.
+    """
+    signature = None
     try:
         target = client.get(f"/repos/{repo}/git/ref/tags/{quote(tag)}")["object"]
-        for _ in range(5):
+        for step in range(5):
             if target["type"] != "tag":
                 break
-            target = client.get(f"/repos/{repo}/git/tags/{target['sha']}")["object"]
+            annotated = client.get(f"/repos/{repo}/git/tags/{target['sha']}")
+            if step == 0:  # a tag can name another tag, whose signature is not that of this one
+                signature = tag_signature_kind(annotated.get("verification"))
+            target = annotated["object"]
     except GitHubError as exc:
         if exc.status != 404:
             raise
         raise GitHubError(f"{repo} has no git tag named {tag}. Check the tag name.", status=404) from exc
     if target["type"] != "commit":
         raise GitHubError(f"the tag {tag} does not point to a commit. Choose another tag.")
-    return target["sha"]
+    return target["sha"], signature
 
 
 def _find_previous(client: Any, repo: str, target: ReleaseInfo, since: str | None) -> ReleaseInfo | None:
@@ -158,7 +172,7 @@ def _find_previous(client: Any, repo: str, target: ReleaseInfo, since: str | Non
             previous = ReleaseInfo(tag=since, commit_sha="", published_at=None, prerelease=False)
     if previous is None:
         return None
-    return replace(previous, commit_sha=_resolve_tag(client, repo, previous.tag))
+    return replace(previous, commit_sha=_resolve_tag(client, repo, previous.tag)[0])
 
 
 def _commit_info(data: dict) -> CommitInfo:
@@ -228,7 +242,8 @@ def _match_content(new: tuple[CommitInfo, ...], old: tuple[CommitInfo, ...]) -> 
 def fetch_range(client: Any, repo: str, tag: str | None, since: str | None) -> CommitRange:
     """The release, the one it is compared with, and the commits between them, oldest first."""
     release = _read_release(client, repo, tag)
-    release = replace(release, commit_sha=_resolve_tag(client, repo, release.tag))
+    commit_sha, signature = _resolve_tag(client, repo, release.tag)
+    release = replace(release, commit_sha=commit_sha, tag_signature=signature)
     previous = _find_previous(client, repo, release, since)
     if previous is None:
         return CommitRange(release, None, "first", _whole_history(client, repo, release), {})
@@ -334,6 +349,7 @@ class ReleaseSnapshot:
     release_checks: tuple[CheckInfo, ...]
     workflow_runs: OptionalRead | None = None  # None means that evgraph did not ask
     files: FilesRead | None = None  # the same
+    settings: SettingsRead | None = None  # the same
     design_changes: tuple[TextChange, ...] = ()  # the last change to each threat model that was looked at
     # What is known of those commits only because they changed a threat model. The release did not bring it.
     design_pulls: tuple[PullInfo, ...] = ()
@@ -575,10 +591,14 @@ def fetch_release(
         # GitHub answers to an old or differently cased name; its records carry the real one.
         snapshot = _read_snapshot(client, record["full_name"], tag, since)
         if extended:
-            from evgraph.adapters._github_files import read_files  # that module imports this one
+            # these modules import this one
+            from evgraph.adapters._github_files import read_files
+            from evgraph.adapters._github_records import read_settings
 
             snapshot = replace(snapshot, files=read_files(client, snapshot.repo, snapshot.range.release))
             snapshot = _with_design_changes(client, snapshot)
+            # The last of these, because only its signatures are required.
+            snapshot = replace(snapshot, settings=read_settings(client, snapshot, record["default_branch"]))
     except GitHubRefused as exc:
         raise GitHubError(required_read_message(exc, private=private), status=exc.status) from exc
     if not extended:

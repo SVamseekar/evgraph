@@ -102,6 +102,8 @@ Six built-in rules are about a release: `release-history-continuous`, `change-ha
 
 The subject of the rules about documents and files is the adapter's record that it listed the files of the repository at the release, or the files attached to the release. The adapter makes these records only for a report by framework. Without such a record these rules are silent. With one, each of them answers, also when nothing was found. `design-document-change-reviewed` rests on the record about the repository as well.
 
+The rules about settings, signatures, attestations and immutable releases answer when the graph holds the adapter's record of that setting, of the signatures or of the attestations, or, for `release-immutable`, the release's `immutable` attribute. The adapter makes these only for a report by framework, and without them these rules are silent.
+
 ---
 
 ## 4. Finding Model
@@ -161,7 +163,7 @@ A reason explains a missing piece of evidence. It does not replace the outcome:
 - `NOT_THERE` MUST be used only where absence is certain. A platform that refuses access, or that may have deleted the record, does not show absence.
 - The last row is for evidence that exists but is unclear. Two examples from the release rules: `approval-covers-merged-code` when the only approval is by an account that no longer exists, and `release-history-continuous` when GitHub answers a comparison with a result the rule does not know. When there is no earlier release to compare with, `release-history-continuous` has the reason `DID_NOT_LOOK`.
 - A rule that gives no reason stays valid. A consumer MUST NOT guess one from the `statement`.
-- Two built-in rules use `NOT_ALLOWED_TO_LOOK`: `code-analysis-ran-on-release` when GitHub did not show the workflow runs, and `security-policy-found` when it did not show whether the owner has a policy for all repositories.
+- Built-in rules use `NOT_ALLOWED_TO_LOOK` in these cases: `code-analysis-ran-on-release` when GitHub did not show the workflow runs, `security-policy-found` when it did not show whether the owner has a policy for all repositories, and the rules about settings, attestations and immutable releases when it did not show what they rest on.
 
 ### 4.3 Confidence-Inheritance Invariant (Finding.level)
 

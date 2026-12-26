@@ -500,7 +500,7 @@ def test_the_owners_repository_does_not_inherit_from_itself():
         for path, answer in range_routes([commit("a")]).items()
         if path != OWNER
     }
-    routes[OWNER] = {"full_name": "o/.github"}
+    routes[OWNER] = {"full_name": "o/.github", "default_branch": "main"}
     client = FakeClient(routes)
     graph = GitHubReleaseAdapter().scan(client, GitHubReleaseSource("o/.github", extended=True))
     assert place(graph, "owner-security-policy") is None
@@ -535,7 +535,9 @@ def test_no_email_address_from_files():
 def test_release_files():
     def change(routes):
         routes["/repos/o/r/releases/1/assets"] += [
-            {"name": "a.sig", "size": 0, "state": "uploaded"}, {"name": "b.sig", "size": 0, "state": "starter"}]
+            {"name": "a.sig", "size": 0, "state": "uploaded", "digest": None},
+            {"name": "b.sig", "size": 0, "state": "starter", "digest": None},
+        ]
 
     graph, _ = scanned(release_files=["app.zip", "sbom.json"], change=change)
     assert files_of(graph) == {("sbom-file", "sbom.json", "found"), ("signature-file", "a.sig", "empty")}
@@ -1031,14 +1033,14 @@ def test_a_commit_that_is_also_in_the_release(has_pull):
     found, graph, client = changed(("a", model("x")), brought="a" if has_pull else None)
     assert found == commit_ids("a") == targets(graph, "INCLUDES")
     assert targets(graph, "MERGED_THROUGH") == (["pull_70"] if has_pull else [])
-    assert client.requests.count("pullRequest:70") == 2 * has_pull  # once for its merge commit
-    assert client.requests.count(f"object:{sha('a')}") == 1
+    assert client.requests.count("pullRequest:70") == 3 * has_pull  # also for its merge commit and its branch
+    assert client.requests.count(f"object:{sha('a')}") == 2  # once for its signature
 
 
 def test_another_commit_of_a_pull_request_of_the_release():
     _, graph, client = changed(("c1", model("x")), more=lambda routes: add_pull(routes, 7, ["a", "c1"]))
     assert targets(graph, "MERGED_THROUGH") == ["pull_7", "pull_7"]
-    assert client.requests.count("pullRequest:7") == 2  # once for its merge commit
+    assert client.requests.count("pullRequest:7") == 3  # also for its merge commit and its branch
 
 
 def with_earlier_copy(*versions, parents=None, change=None):

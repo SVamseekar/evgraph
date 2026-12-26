@@ -23,7 +23,11 @@ classDiagram
   }
   class release_history {
   }
+  class release_integrity {
+  }
   class release_reviews {
+  }
+  class release_settings {
   }
   evgraph_rules --> approval_precedes_deployment
   evgraph_rules --> dataset_manifest_complete
@@ -35,7 +39,9 @@ classDiagram
   evgraph_rules --> release_documents
   evgraph_rules --> release_files
   evgraph_rules --> release_history
+  evgraph_rules --> release_integrity
   evgraph_rules --> release_reviews
+  evgraph_rules --> release_settings
   release_changes --> _release_graph
   release_checks --> _release_graph
   release_code_analysis --> _release_graph
@@ -45,4 +51,6 @@ classDiagram
   release_documents --> _release_graph
   release_files --> _release_graph
   release_history --> _release_graph
+  release_integrity --> _release_graph
   release_reviews --> _release_graph
+  release_settings --> _release_graph

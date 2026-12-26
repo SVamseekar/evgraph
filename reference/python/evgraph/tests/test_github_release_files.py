@@ -85,6 +85,7 @@ def test_files_at_the_tag():
         "has_c_files": True,
         "unread_documents": 0,
         "unread_places": [],
+        "test_folders": [],
     }
     assert place(graph, "owner-security-policy") is None
 

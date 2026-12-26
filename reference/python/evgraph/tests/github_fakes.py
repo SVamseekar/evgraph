@@ -267,6 +267,44 @@ def add_history(routes, path, *versions, parents=None, start=None) -> None:
     routes[f"/repos/o/r/commits?path={path}" + (f"&sha={sha(start)}" if start else "")] = listed
 
 
+def add_workflow(routes, path, text) -> None:
+    """A workflow file at the release tag, beside the files that are there already."""
+    listing = routes[f"/repos/o/r/git/trees/{sha('new')}"]["tree"]
+    listing.append(tree_entry(path, size=len(text.encode()), blob=hashlib.sha1(path.encode()).hexdigest()))
+    routes[f"object:{listing[-1]['sha']}"] = {"text": text, "isTruncated": False}
+
+
+def job(number, name, *steps, conclusion="success") -> dict:
+    """GitHub's record of a job. A step is a name, or a pair of name and conclusion."""
+    pairs = [(step, "success") if isinstance(step, str) else step for step in steps]
+    if pairs:
+        pairs = [("Set up job", "success"), *pairs, ("Complete job", "success")]
+    return {
+        "id": number,
+        "name": name,
+        "conclusion": conclusion,
+        "started_at": "2026-01-09T00:01:00Z",
+        "steps": [{"name": step, "conclusion": result} for step, result in pairs],
+    }
+
+
+def add_run(
+    routes, number, path, *jobs, event="push", on="new", branch="main", at="2026-01-09T00:00:00Z"
+) -> None:
+    """A run of a workflow, with the record of its jobs."""
+    listed = routes["/repos/o/r/actions/runs"]
+    listed["workflow_runs"].append({
+        "id": number,
+        "path": path,
+        "event": event,
+        "head_sha": sha(on),
+        "head_branch": branch,
+        "created_at": at,
+    })
+    listed["total_count"] += 1
+    routes[f"/repos/o/r/actions/runs/{number}/jobs"] = {"total_count": len(jobs), "jobs": list(jobs)}
+
+
 def add_release_files(routes, *names, size=10) -> None:
     """The files of the release. GitHub lists no attestation for any of them; see add_attestations."""
     routes["/repos/o/r/releases/1/assets"] = [
@@ -338,7 +376,7 @@ def range_routes(new, old=(), *, status="ahead", tag="v1.1.0", previous="v1.0.0"
     """Two releases of o/r with `new` commits between them, and `old` ones only in the previous."""
     routes = {
         "/repos/o/r": {"full_name": "o/r", "default_branch": "main"},
-        "/repos/o/r/actions/runs": {"total_count": 0},
+        "/repos/o/r/actions/runs": {"total_count": 0, "workflow_runs": []},
         "/repos/o/r/rulesets": [],
         "/repos/o/r/environments": {"total_count": 0, "environments": []},
         "/repos/o/r/private-vulnerability-reporting": {"enabled": False},

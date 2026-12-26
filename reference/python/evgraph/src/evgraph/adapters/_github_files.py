@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import posixpath
+import re
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
@@ -58,6 +59,8 @@ _HEADING_ENDINGS = (".md", ".markdown", ".rst")
 _SYMBOLIC_LINK = "120000"
 _SUBMODULE = "160000"
 _POLICY = "security-policy"
+_WORKFLOW = re.compile(r"\.github/workflows/[^/]+\.ya?ml")
+_TEST_FOLDERS = frozenset({"test", "tests", "spec", "__tests__"})
 _PULLS_OF_LANDED = "associatedPullRequests(first: 10) { nodes { number } }"
 _POLICY_FOLDERS = (".github", "", "docs")  # GitHub uses the first of these
 
@@ -101,6 +104,9 @@ class FilesRead:
     release_file_count: int
     owner_policy: str | None  # looked or not-allowed; None if it was not needed
     digests: tuple[tuple[str, str | None], ...] = ()  # name and digest of each file of the release
+    # Path and text of each workflow file that is no link. The text is None if it did not come whole.
+    workflows: tuple[tuple[str, str | None], ...] = field(default=(), repr=False)
+    test_folders: tuple[str, ...] = ()  # those in the top folder
 
 
 def _is_link(entry: dict) -> bool:
@@ -310,7 +316,9 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
 
     documents = [entry for entry in entries if not _is_link(entry) and wants_text(entry["path"])]
     links = [entry for entry in entries if _is_link(entry) and is_searched(entry["path"])]
-    to_read = {entry["path"]: entry for entry in (*documents[:MAX_DOCUMENTS], *links[:MAX_DOCUMENTS])}
+    workflows = [entry for entry in entries if not _is_link(entry) and _WORKFLOW.fullmatch(entry["path"])]
+    wanted = (*documents[:MAX_DOCUMENTS], *links[:MAX_DOCUMENTS], *workflows[:MAX_DOCUMENTS])
+    to_read = {entry["path"]: entry for entry in wanted}
     for entry in entries:
         path = entry["path"]
         if path == owner_file or ("/" not in path and kinds.get(path) in ("version-file", "build-file")):
@@ -355,6 +363,8 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
         release_file_count=len(digests),
         owner_policy=owner_policy,
         digests=digests,
+        workflows=tuple((entry["path"], texts.get(entry["path"])) for entry in workflows),
+        test_folders=tuple(sorted(folders & _TEST_FOLDERS)),
     )
 
 

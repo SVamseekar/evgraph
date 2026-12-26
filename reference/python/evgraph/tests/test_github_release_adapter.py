@@ -134,6 +134,7 @@ def test_extended_scan_says_what_it_did_not_look_at():
         "reviews": "looked",
         "checks": "looked",
         "code-analysis": "did-not-look",
+        "security-tools": "looked",
         "files": "looked",
         "release-files": "looked",
         "owner-security-policy": "looked",
@@ -153,12 +154,13 @@ def test_lookups_hang_on_the_target_release():
     graph = scan(extended=True)
     looked_at = {(e.source_id, e.target_id) for e in graph.edges if e.type == "LOOKED_AT"}
     assert looked_at == {("release_v1.1.0", n.id) for n in graph.nodes if n.type == "Lookup"}
-    assert len(looked_at) == 16
+    assert len(looked_at) == 17
 
 
 def test_lookup_names_the_commits_page_of_the_target_release():
-    node = scan(extended=True).node("lookup_code-analysis")
-    assert node.source["url"] == f"https://github.com/o/r/commits/{sha('new')}"
+    graph = scan(extended=True)
+    for place in ("code-analysis", "security-tools"):
+        assert graph.node(f"lookup_{place}").source["url"] == f"https://github.com/o/r/commits/{sha('new')}"
 
 
 def test_check_shared_by_pull_and_release_is_one_node():
@@ -255,8 +257,10 @@ def test_a_commit_that_github_does_not_find_is_named():
 
 
 def test_adapter_declares_assumptions():
-    assert [a.id for a in GitHubReleaseAdapter.assumptions] == [f"GHR-00{number}" for number in range(1, 7)]
-    assert "or of the default branch if there are none" in GitHubReleaseAdapter.assumptions[-1].statement
+    assert [a.id for a in GitHubReleaseAdapter.assumptions] == [f"GHR-00{number}" for number in range(1, 8)]
+    statements = {a.id: a.statement for a in GitHubReleaseAdapter.assumptions}
+    assert "or of the default branch if there are none" in statements["GHR-006"]
+    assert "a tool outside evgraph's list is not recognized" in statements["GHR-007"]
 
 
 def test_graph_names_the_adapter_and_scan_time():
@@ -376,7 +380,7 @@ def test_other_refusals_name_no_permission(answer):
 
 
 def test_allowed_read_is_not_called_a_look():
-    assert code_analysis(scan_runs({"total_count": 3})[1]())["result"] == "did-not-look"
+    assert code_analysis(scan_runs({"total_count": 0, "workflow_runs": []})[1]())["result"] == "did-not-look"
 
 
 @pytest.mark.parametrize("answer", [
@@ -389,18 +393,11 @@ def test_other_errors_of_an_optional_read_stop_the_report(answer):
 
 
 def test_workflow_runs_are_asked_last_for_the_released_commit_under_the_real_name():
-    asked = []
-
-    class Client(FakeClient):
-        def get(self, path, params=None):
-            asked.append((path, params))
-            return super().get(path, params)
-
-    routes = {**range_routes([commit("a")]), RUNS: {"total_count": 0}}
+    routes = range_routes([commit("a")])
     routes["/repos/O/R"] = routes["/repos/o/r"]
-    client = Client(routes)
+    client = FakeClient(routes)
     GitHubReleaseAdapter().scan(client, GitHubReleaseSource("O/R", extended=True))
-    assert asked[-1] == (RUNS, {"head_sha": sha("new"), "per_page": 1})
+    assert client.params[RUNS] == {"head_sha": sha("new")}
     assert client.requests[-1] == RUNS
 
 
@@ -409,7 +406,7 @@ def test_plain_report_reads_nothing_extra():
     for path in ("/repos/o/r/releases/latest", "/repos/o/r/releases/tags/v1.1.0"):  # recorded answers may lack these
         del client.routes[path]["id"], client.routes[path]["immutable"]
     graph = scan()
-    assert "lookup_code-analysis" not in {n.id for n in graph.nodes}
+    assert not {"lookup_code-analysis", "lookup_security-tools"} & {n.id for n in graph.nodes}
     assert "File" not in {n.type for n in graph.nodes}
     tree = f"/repos/o/r/git/trees/{sha('new')}"
     settings = {route for route in client.routes if route.startswith((

@@ -62,6 +62,35 @@ A framework report also looks at these places:
   each has "update_by", and "update_kinds" with "components", "workflows", both or neither, by the names
   of its files. "update_files_incomplete" is true if evgraph did not see all of them, as it reads the
   first 100. A person's account with the name of such a bot does not count.
+- "security-tools": which tools of evgraph's list the workflow files at the release name, and what became of
+  them in the workflow runs that GitHub lists for the released commit. "runs" is the number of these runs, or
+  null if GitHub did not show them. "named" holds one entry for each file and tool: "tool", "kind", "workflow",
+  "run_listed" for whether GitHub lists a run of that file for the commit (null if it showed no runs), and
+  "callable" for whether other workflows can call the file, in which case its tool can have run without a run of
+  the file. "incomplete" means that the list of files was cut, or that something was not read:
+  "unread_workflows" counts files that evgraph could not read, and "unread_runs" the runs of a workflow with a
+  tool whose jobs it did not read. It reads the newest 10 of each workflow, scheduled ones after all others.
+  "list_version" is the date of the list. GitHub deletes old runs and their steps after some time, so
+  "older_than_90_days" says whether the release was published more than 90 days before the scan.
+
+The release is linked by HAS_TOOL_RUN to one ToolRun node per step that names such a tool, in a job that GitHub
+recorded for the released commit. If the recorded steps do not tell which job of the file it was, there is one
+node for each tool of the jobs that it can be. "kind" is "code-analysis", "dependency-scanning" or
+"security-testing", "started_at" is the start of the job, and "result" is one of these:
+
+- "finished": the step succeeded, and nothing in the file shows that a failure would be hidden or that other
+  code was checked out. It does not say whether the tool found something.
+- "failed": the step failed. That can be the tool, or something else in the same step.
+- "not-run": the step or its job was skipped or cancelled.
+- "running": GitHub had recorded no conclusion yet.
+- "other-code": the step succeeded, but the run was for an event such as a pull request, or the job checks out
+  another commit or repository, so that it may have looked at other code.
+- "unclear": the step succeeded, but the file may hide a failure, or the recorded steps did not match the file
+  in exactly one way, or GitHub gave the step another conclusion.
+- "steps-deleted": GitHub shows no steps of the job, although it ended and was not skipped or cancelled.
+
+GitHub's default setup of CodeQL has no file. Its jobs are judged by their own conclusion, and "workflow" is then
+"dynamic/github-code-scanning/codeql". It has no entry in "named".
 
 The release is linked by HAS_ADVISORY to one Advisory node per published advisory: "ghsa_id", "severity"
 (null if none is published), "published_at", "fixed_versions", "released" and "database". "fixed_versions"
@@ -87,7 +116,7 @@ import unicodedata
 import uuid
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote
 
@@ -95,6 +124,8 @@ from evgraph.adapters._github_client import GitHubError
 from evgraph.adapters._github_files import MAX_CHANGES, FilesRead, FoundFile
 from evgraph.adapters._github_records import SettingsRead, VulnerabilitiesRead
 from evgraph.adapters._github_release_data import CheckInfo, ReleaseInfo, ReleaseSnapshot, fetch_release
+from evgraph.adapters._github_tools import ToolRun
+from evgraph.adapters._security_tools import LIST_VERSION
 from evgraph_core import (
     AdapterError,
     AdapterInvocation,
@@ -150,7 +181,17 @@ ASSUMPTIONS = [
             "or of the default branch if there are none, at the time of the scan"
         ),
     ),
+    Assumption(
+        id="GHR-007",
+        statement=(
+            "a security tool is recognized by a known action or command in a workflow file, together with "
+            "GitHub's record of that step; a tool outside evgraph's list is not recognized"
+        ),
+    ),
 ]
+
+# GitHub deletes what it holds about old workflow runs after some time. For logs its default is 90 days.
+_RUNS_MAY_BE_DELETED = timedelta(days=90)
 
 # A character of a domain label: ASCII letters, digits, "_" and "-", and anything beyond ASCII except spaces
 # and general punctuation. "\w" alone misses the combining marks that many scripts are written with.
@@ -319,6 +360,8 @@ class _Builder:
             self._settings(target, self.snapshot.settings)
         if vulnerabilities is not None:
             self._vulnerabilities(target, vulnerabilities)
+        if self.snapshot.tools is not None:
+            self._tool_runs(target, self.snapshot.tools.found)
 
         return EvidenceGraph(
             graph_id=f"scan_{self.observed_at.isoformat()}_{uuid.uuid4().hex[:6]}",
@@ -372,7 +415,7 @@ class _Builder:
     def _lookups(self, release_id: str, sha: str) -> None:
         lookups = [{"place": place, "result": "looked"} for place in ("changes", "reviews", "checks")]
         if self.extended:
-            lookups.append(self._code_analysis())
+            lookups += [self._code_analysis(), self._security_tools()]
         for attributes in lookups:
             self._looked_at(release_id, f"commits/{sha}", attributes)
 
@@ -381,13 +424,60 @@ class _Builder:
         self._edge(release_id, "LOOKED_AT", node)
 
     def _code_analysis(self) -> dict:
-        runs = self.snapshot.workflow_runs
-        if runs.allowed:  # evgraph does not look for a code analysis tool yet
+        runs = self.snapshot.tools.runs
+        if runs.allowed:  # the rule that reads this place does not know the place "security-tools" yet
             return {"place": "code-analysis", "result": "did-not-look"}
         attributes = {"place": "code-analysis", "result": "not-allowed"}
         if runs.missing_permission is not None:
             attributes["missing_permission"] = runs.missing_permission
         return attributes
+
+    def _security_tools(self) -> dict:
+        tools = self.snapshot.tools
+        is_whole = self.snapshot.files.complete and not tools.unread_workflows and not tools.unread_runs
+        permission = tools.runs.missing_permission
+        return {
+            "place": "security-tools",
+            "result": "not-allowed" if not tools.runs.allowed else "looked" if is_whole else "incomplete",
+            "runs": tools.runs.answer,
+            "named": [
+                {
+                    "tool": named.tool,
+                    "kind": named.kind,
+                    "workflow": clean_text(named.workflow),
+                    "run_listed": named.run_listed,
+                    "callable": named.callable,
+                }
+                for named in tools.named
+            ],
+            "unread_workflows": tools.unread_workflows,
+            "unread_runs": tools.unread_runs,
+            "list_version": LIST_VERSION,
+            "older_than_90_days": self.observed_at - self.snapshot.range.release.published_at > _RUNS_MAY_BE_DELETED,
+            **({} if permission is None else {"missing_permission": permission}),
+        }
+
+    def _tool_runs(self, release_id: str, found: tuple[ToolRun, ...]) -> None:
+        numbers: Counter[int] = Counter()
+        for run in found:
+            numbers[run.job_id] += 1
+            page = f"actions/runs/{run.run_id}/job/{run.job_id}"
+            node = self._node(f"toolrun_{run.job_id}_{numbers[run.job_id]}", "ToolRun", page, {
+                "tool": run.tool,
+                "kind": run.kind,
+                "workflow": clean_text(run.workflow),
+                "job": clean_text(run.job),
+                "job_id": run.job_id,
+                "run_id": run.run_id,
+                "result": run.result,
+                "event": clean_text(run.event),
+                "branch": None if run.branch is None else clean_text(run.branch),
+                "commit_sha": run.commit_sha,
+                "started_at": _iso(run.started_at),
+                "scheduled": False,
+                "as_of": "release",
+            })
+            self._edge(release_id, "HAS_TOOL_RUN", node)
 
     def _files(self, release_id: str, files: FilesRead) -> None:
         release = self.snapshot.range.release
@@ -404,6 +494,7 @@ class _Builder:
             "has_c_files": files.has_c_files,
             "unread_documents": files.unread_documents,
             "unread_places": [clean_text(path) for path in files.unread_places],
+            "test_folders": list(files.test_folders),
         })
         looked_at("release-files", release_page, {
             "result": "looked", "count": files.release_file_count, "as_of": release_files_as_of})

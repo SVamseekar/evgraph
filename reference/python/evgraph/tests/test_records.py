@@ -223,6 +223,8 @@ def test_signature_of_a_tag(verification, expected):
         ("none", ()),
         ("5.x", ()),
         ("2.0.0.", ("2.0.0",)),
+        ("Fixed in 1.0.0-rc.1.", ("1.0.0-rc.1",)),
+        ("1.0.0-rc.1-, 1.0.0-rc.1+", ("1.0.0-rc.1",)),
         ("1.2.3 1.2.3", ("1.2.3",)),
         ("jo@1.2.3.4", ("1.2.3.4",)),
     ],
@@ -240,6 +242,8 @@ def test_versions_are_read_from_free_text(text, expected):
         ("curl-8_24_0", "8.24.0"),
         ("log4j-2.1", "2.1"),
         ("v1.0.0-rc.1", "1.0.0-rc.1"),
+        ("v1_2_3-rc.1", "1.2.3-rc.1"),
+        ("v1_2_3-rc_1", "1.2.3-rc_1"),
         ("nightly", None),
     ],
 )
@@ -251,8 +255,11 @@ def test_the_first_tag_of_a_version_is_kept():
     assert tag_versions(["v1.2.3", "1.2.3"]) == {"1.2.3": "v1.2.3"}
 
 
-def test_only_the_start_of_a_tag_is_read():
-    assert tag_versions(["a" * 300 + "-1.2.3"]) == {}
+def test_a_very_long_tag_is_skipped_and_not_cut():
+    longest = "a" * 292 + "-1.2.345"
+    assert len(longest) == 300
+    assert tag_versions([longest, f"a{longest}"]) == {"1.2.345": longest}
+    assert tag_versions([f"a{longest}"]) == {}
 
 
 def test_the_fixed_versions_of_all_packages_of_an_advisory():
@@ -264,6 +271,10 @@ def test_the_fixed_versions_of_all_packages_of_an_advisory():
 
 def advisory(severity="high", fixed="1.2.3", package={"name": "widget"}):
     return {"severity": severity, "vulnerabilities": [{"package": package, "patched_versions": fixed}]}
+
+
+def two_packages(*fixed):
+    return {"severity": "high", "vulnerabilities": [advisory(fixed=text)["vulnerabilities"][0] for text in fixed]}
 
 
 def entry(severity="high", fixed="1.2.3", withdrawn=None):
@@ -282,6 +293,15 @@ def entry(severity="high", fixed="1.2.3", withdrawn=None):
         (advisory(fixed=""), entry(fixed=None), "agrees"),  # both say that no version fixes it
         (advisory(None), entry(), "nothing"),  # no severity published: nothing to compare
         (advisory(fixed=""), entry(), "nothing"),  # the project names no version
+        (advisory(fixed=" "), entry(fixed=None), "agrees"),
+        (advisory(fixed=None), entry(fixed=None), "agrees"),
+        # The project names a fix that cannot be compared.
+        (advisory(fixed="5.x"), entry(), "nothing"),
+        (advisory(fixed="5.x"), entry(fixed=None), "nothing"),
+        (advisory("low", fixed="5.x"), entry(), "nothing"),
+        (advisory(fixed="5.x"), None, "nothing"),
+        (two_packages("1.2.3", "5.x"), entry(), "agrees"),
+        (two_packages("1.2.3", "5.x"), entry(fixed="5.1.0"), "nothing"),
         (advisory(), entry(fixed=None), "differs"),
         (advisory(), {**entry(), "vulnerabilities": None}, "differs"),
         # Without the name of a package, the database cannot be asked.
@@ -304,9 +324,17 @@ def test_handled_alerts_are_counted():
 SECRET = {"number": 4711, "security_advisory": {"ghsa_id": "GHSA-secret"}}
 
 
-@pytest.mark.parametrize("state", ["open", "auto_dismissed", "new", None, 4711, ["secret"], {"secret": "open"}])
+@pytest.mark.parametrize("state", ["open", "auto_dismissed", "new", "a secret", None, 4711])
 def test_other_alerts_are_refused_and_not_named(state):
-    with pytest.raises((TypeError, ValueError)) as error:
+    with pytest.raises(ValueError) as error:
+        handled([{"state": "fixed"}, {**SECRET, "state": state}])
+    assert str(error.value) == "GitHub sent alerts that were not asked for"
+    assert error.value.__cause__ is error.value.__context__ is None
+
+
+@pytest.mark.parametrize("state", [["secret"], {"secret": "open"}])
+def test_a_state_of_the_wrong_form_is_refused_and_not_named(state):
+    with pytest.raises(TypeError) as error:
         handled([{"state": "fixed"}, {**SECRET, "state": state}])
     said = f"{error.value} {error.value.__cause__} {error.value.__context__}"
     assert not any(word in said for word in ("open", "auto_dismissed", "new", "4711", "secret"))
@@ -360,6 +388,8 @@ def test_hostile_text_is_read_fast(piece):
 @pytest.mark.parametrize("piece", ["1.", "1_1", "-1.1", "a", "1.1-a.", "requirements"])
 def test_hostile_tags_and_paths_are_read_fast(piece):
     read_fast(lambda size: tag_versions([piece * (size // len(piece)) + "!"]))
+    longest = (piece * 300)[:299] + "!"  # the longest tag that is compared with the pattern
+    read_fast(lambda size: tag_versions([longest] * (size // len(longest))))
     read_fast(lambda size: update_kinds([piece * (size // len(piece)) + "!"]))
 
 

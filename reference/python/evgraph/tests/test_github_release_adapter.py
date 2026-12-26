@@ -1,9 +1,9 @@
 import json
 import re
-import time
 from datetime import datetime, timezone
 
 import pytest
+from growth import read_fast
 
 from evgraph.adapters._github_client import FINE_GRAINED_MESSAGE, WORKFLOW_MESSAGE, GitHubError
 from evgraph.adapters.github_release import GitHubReleaseAdapter, GitHubReleaseSource, clean_text
@@ -276,13 +276,14 @@ def test_invisible_characters_in_a_tag_are_spelled_out():
     assert graph.node("release_v1.1.0%E2%80%AE").attributes["tag"] == "v1.1.0%E2%80%AE"
 
 
-def test_a_very_long_first_line_is_cleaned_quickly():
-    started = time.perf_counter()
+def test_a_very_long_first_line_is_cleaned():
     assert clean_text("a" * 200_000) == "a" * 200_000
     assert clean_text("a.b@" * 50_000 + "c.de").endswith("[email removed]")
-    for part in ("a@[", "a@[x", "a@[1.", '"', '"@', "a@b."):
-        clean_text(part * 50_000)
-    assert time.perf_counter() - started < 2
+
+
+@pytest.mark.parametrize("piece", ["a", "a.b@", "a@[", "a@[x", "a@[1.", '"', '"@', "a@b."])
+def test_a_very_long_first_line_is_cleaned_fast(piece):
+    read_fast(lambda size: clean_text(piece * (size // len(piece)) + "c.de"))
 
 
 BY_PERSONAL = "Resource not accessible by personal access token"

@@ -414,7 +414,7 @@ def test_an_update_that_was_not_found_fails_the_gate_only_with_strict(demo_pack,
     assert main(["release", "--repo", "o/r", "--gate", "--strict", *ignored]) == 1
     reasons = [line for line in capsys.readouterr().err.splitlines() if ": gate: " in line]
     assert sorted(line.split(": ")[2] for line in reasons) == UPDATES
-    assert all(": INCONCLUSIVE: No merged pull request of this release by" in line for line in reasons)
+    assert all(": INCONCLUSIVE: Evgraph recognized no merged pull request of this release by" in line for line in reasons)
 
 
 def test_help_names_the_kinds_of_rules_that_can_fail_with_a_framework(monkeypatch, capsys):

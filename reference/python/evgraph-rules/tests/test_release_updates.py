@@ -4,7 +4,6 @@ from evgraph_rules import BuildToolUpdateMergedRule, DependencyUpdateMergedRule
 from release_graphs import pull, release_graph
 
 LOOKED = {"updates": "looked"}
-OTHER_WAYS = "Evgraph does not recognize updates made in other ways"
 RULES = [(DependencyUpdateMergedRule, "components"), (BuildToolUpdateMergedRule, "workflows")]
 
 
@@ -29,28 +28,34 @@ def only(rule_class, *pulls):
      "2 merged pull requests by Dependabot and Renovate update {}, by the names of their files: #1 and #2"),
 ])
 def test_merged_updates(rule_class, kind, bots, statement):
+    words = "workflows or actions" if kind == "workflows" else kind
     updates = [update(number, kind, by=bot) for number, bot in enumerate(bots, start=1)]
     other = "workflows" if kind == "components" else "components"
     found = only(rule_class, pull(90), update(91, other), update(92), *reversed(updates))
-    assert (found.outcome, found.reason, found.statement) == (Outcome.EXPECTATION_MET, None, statement.format(kind))
+    assert (found.outcome, found.reason, found.statement) == (
+        Outcome.EXPECTATION_MET, None, statement.format(words))
     assert found.cited_node_ids == ("release_v1.1.0", *(f"pull_{number}" for number in range(1, len(bots) + 1)))
 
 
-@pytest.mark.parametrize("rule_class, kind", RULES)
-@pytest.mark.parametrize("pulls, names, end, cited", [
-    ([], "its files", "", ["lookup_updates"]),
-    ([pull(1), update(2)], "its files", "", ["lookup_updates"]),
-    ([update(15, incomplete=True), update(2)], "the files that evgraph saw",
-     ". Evgraph did not see all files of #15", ["pull_15"]),
-    ([update(number, incomplete=True) for number in (1, 2, 3, 4)], "the files that evgraph saw",
-     ". Evgraph did not see all files of #1, #2, #3 and 1 more", ["pull_1", "pull_2", "pull_3", "pull_4"]),
+@pytest.mark.parametrize("rule_class, known", [
+    (DependencyUpdateMergedRule, "components. It knows the bots by their accounts and components by common file names"),
+    (BuildToolUpdateMergedRule,
+     "workflows or actions. It knows the bots by their accounts and workflows or actions by their file names"),
 ])
-def test_no_merged_update(rule_class, kind, pulls, names, end, cited):
+@pytest.mark.parametrize("pulls, end, cited", [
+    ([], "", ["lookup_updates"]),
+    # A bot changed files that evgraph does not know, such as App.csproj.
+    ([pull(1), update(2)], "", ["lookup_updates"]),
+    ([update(15, incomplete=True), update(2)], ". It did not see all files of #15", ["pull_15"]),
+    ([update(number, incomplete=True) for number in (1, 2, 3, 4)],
+     ". It did not see all files of #1, #2, #3 and 1 more", ["pull_1", "pull_2", "pull_3", "pull_4"]),
+])
+def test_no_recognized_update(rule_class, known, pulls, end, cited):
     found = only(rule_class, *pulls)
     assert (found.outcome, found.reason) == (Outcome.INCONCLUSIVE, Reason.DID_NOT_LOOK)
     assert found.statement == (
-        f"No merged pull request of this release by Dependabot or Renovate updates {kind}, by the names of {names}. "
-        f"{OTHER_WAYS}{end}"
+        f"Evgraph recognized no merged pull request of this release by Dependabot or Renovate that updates {known}, "
+        f"and does not recognize updates made in other ways{end}"
     )
     assert found.cited_node_ids == ("release_v1.1.0", *cited)
 

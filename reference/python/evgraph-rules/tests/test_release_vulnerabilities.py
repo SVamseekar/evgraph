@@ -16,12 +16,12 @@ ALL_REFUSED = "GitHub did not show evgraph the advisories"
 NO_OPEN = ". Evgraph does not show open alerts, whether or not there are any"
 
 
-def advisory(number, *, severity="high", database="agrees", released=()):
+def advisory(number, *, severity="high", database="agrees", released=(), fixed_versions=("1.2.0",)):
     return {
         "ghsa_id": f"GHSA-{number}",
         "severity": severity,
         "published_at": "2026-01-10T00:00:00Z",
-        "fixed_versions": [],
+        "fixed_versions": list(fixed_versions),
         "released": list(released),
         "database": database,
         "as_of": "scan",
@@ -89,9 +89,12 @@ UNCLEAR = "the package, the severity or a fixed version is missing or unclear"
     (["agrees", "differs"], [
         (MET, None, AGREES.format("1 of 2 published advisories")),
         (NOT_MET, None, DIFFERS.format("1 published advisory", "GHSA-2"))]),
-    (["differs", "absent"], [(NOT_MET, None, DIFFERS.format("1 published advisory", "GHSA-1"))]),
+    (["differs"], [(NOT_MET, None, DIFFERS.format("1 of 1 published advisory", "GHSA-1"))]),
+    (["absent", "differs", "absent", "nothing"], [
+        (NOT_MET, None, DIFFERS.format("1 of 4 published advisories", "GHSA-2")
+         + f". It lists no current record of 2 of them under their packages. For 1 of them, {UNCLEAR}")]),
     (["differs"] * 5, [
-        (NOT_MET, None, DIFFERS.format("5 published advisories", "GHSA-1, GHSA-2, GHSA-3 and 2 more"))]),
+        (NOT_MET, None, DIFFERS.format("5 of 5 published advisories", "GHSA-1, GHSA-2, GHSA-3 and 2 more"))]),
     (["absent"] * 3, [(NOT_MET, NOT_THERE, NOT_COMPARED.format(
         "any of the 3 published advisories", "It lists no current record of any of them under their packages"))]),
     (["absent"], [(NOT_MET, NOT_THERE, NOT_COMPARED.format(
@@ -123,23 +126,42 @@ def test_agreement_and_difference_cite_different_advisories():
     assert first.id != second.id
 
 
-NAME = "a fixed version whose number a release on GitHub has"
+def test_a_difference_without_an_agreement_cites_all_advisories():
+    found = only(AdvisoryAgreesWithDatabaseRule, with_advisories(advisories("database", "absent", "differs")))
+    assert found.cited_node_ids == ("release_v1.1.0", "advisory_GHSA-1", "advisory_GHSA-2")
+
+
+FOUND = "Evgraph found a release on GitHub with the number of a fixed version for {}"
+NONE = "Evgraph found no release on GitHub with the number of a fixed version for {}"
+READS = "Evgraph compares only numbers of two or more parts, such as 1.2"
 
 
 @pytest.mark.parametrize("released, outcome, reason, statement", [
     ([["v1.0.0"], ["v1.1.0"], ["v1.0.0", "v1.1.0"]], MET, None,
-     f"3 of 3 published advisories name {NAME}. v1.1.0 is one for GHSA-2 and GHSA-3"),
+     f"{FOUND.format('3 of 3 published advisories')}. v1.1.0 has that number for GHSA-2 and GHSA-3"),
     ([["v1.1.0"]] * 5, MET, None,
-     f"5 of 5 published advisories name {NAME}. v1.1.0 is one for GHSA-1, GHSA-2, GHSA-3 and 2 more"),
-    ([["v1.0.0"], []], MET, None, f"1 of 2 published advisories names {NAME}"),
-    ([["v1.1.0"]], MET, None, f"1 of 1 published advisory names {NAME}. v1.1.0 is one for GHSA-1"),
-    ([[], [], []], NOT_MET, NOT_THERE, f"None of the 3 published advisories names {NAME}"),
-    ([[]], NOT_MET, NOT_THERE, "The only published advisory names no fixed version whose number a release on GitHub has"),
+     f"{FOUND.format('5 of 5 published advisories')}. v1.1.0 has that number for GHSA-1, GHSA-2, GHSA-3 and 2 more"),
+    ([["v1.0.0"], []], MET, None, f"{FOUND.format('1 of 2 published advisories')}. {READS}"),
+    ([["v1.1.0"], []], MET, None,
+     f"{FOUND.format('1 of 2 published advisories')}. v1.1.0 has that number for GHSA-1. {READS}"),
+    ([["v1.1.0"]], MET, None, f"{FOUND.format('1 of 1 published advisory')}. v1.1.0 has that number for GHSA-1"),
+    ([[], [], []], NOT_MET, NOT_THERE, f"{NONE.format('any of the 3 published advisories')}. {READS}"),
+    ([[]], NOT_MET, NOT_THERE, f"{NONE.format('the only published advisory')}. {READS}"),
     ([], NOT_MET, NOT_THERE, "No published advisory"),
 ])
 def test_released_fixed_versions(released, outcome, reason, statement):
     found = only(FixedVersionReleasedRule, with_advisories(advisories("released", *released)))
     assert answer(found) == (outcome, reason, statement)
+
+
+@pytest.mark.parametrize("fixed, which", [
+    ([[]], "the only published advisory"),
+    ([[], ["1.2.0"]], "any of the 2 published advisories"),
+])
+def test_a_fixed_version_that_evgraph_could_not_read_leaves_it_open(fixed, which):
+    """A project that names "5" as fixed, and has the tag v5, did release it."""
+    found = only(FixedVersionReleasedRule, with_advisories(advisories("fixed_versions", *fixed)))
+    assert answer(found) == (UNKNOWN, None, f"{NONE.format(which)}. {READS}")
 
 
 ADVISORY_RULES = [AdvisoryPublishedRule, AdvisoryAgreesWithDatabaseRule, FixedVersionReleasedRule]

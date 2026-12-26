@@ -1,7 +1,8 @@
-"""Rules about pull requests of the release in which a bot updated components or workflows.
+"""Rules about pull requests of the release in which a bot updated components, workflows or actions.
 
 Each rule speaks only when the adapter recorded its lookup. What a pull request updates is judged by the names
-of its files. Updates by a person or another bot are not recognized, so their absence is never "not met".
+of its files. Evgraph does not know every such name, nor updates by a person or by a bot under another account,
+so an update that it did not recognize is never "not met".
 """
 
 from __future__ import annotations
@@ -33,6 +34,8 @@ class _UpdateRule:
     evidence_strength = EvidenceStrength.RECORDED_BY_PLATFORM
     id: str
     kind: str  # one of the "update_kinds" of a pull request
+    words: str  # how a statement names that kind
+    known_by: str
 
     def evaluate(self, graph: EvidenceGraph) -> list[Finding]:
         release = ReleaseGraph(graph)
@@ -49,19 +52,19 @@ class _UpdateRule:
     def _merged(self, updates: list[EvidenceNode]) -> Answer:
         bots = " and ".join(sorted({pull.attributes["update_by"] for pull in updates}))
         if len(updates) == 1:
-            what = f"1 merged pull request by {bots} updates {self.kind}, by the names of its files"
+            what = f"1 merged pull request by {bots} updates {self.words}, by the names of its files"
         else:
-            what = f"{len(updates)} merged pull requests by {bots} update {self.kind}, by the names of their files"
+            what = f"{len(updates)} merged pull requests by {bots} update {self.words}, by the names of their files"
         return met(f"{what}: {_numbers(updates)}")
 
     def _none(self, unseen: list[EvidenceNode]) -> Answer:
-        files = "the files that evgraph saw" if unseen else "its files"
         statement = (
-            f"No merged pull request of this release by Dependabot or Renovate updates {self.kind}, by the names "
-            f"of {files}. Evgraph does not recognize updates made in other ways"
+            "Evgraph recognized no merged pull request of this release by Dependabot or Renovate that updates "
+            f"{self.words}. It knows the bots by their accounts and {self.words} by {self.known_by}, "
+            "and does not recognize updates made in other ways"
         )
         if unseen:
-            statement += f". Evgraph did not see all files of {_numbers(unseen)}"
+            statement += f". It did not see all files of {_numbers(unseen)}"
         return did_not_look(statement)
 
 
@@ -73,7 +76,8 @@ class DependencyUpdateMergedRule(_UpdateRule):
 
     id = "dependency-update-merged"
     name = "Component update merged"
-    kind = "components"
+    kind = words = "components"
+    known_by = "common file names"
 
 
 class BuildToolUpdateMergedRule(_UpdateRule):
@@ -83,5 +87,7 @@ class BuildToolUpdateMergedRule(_UpdateRule):
     """
 
     id = "build-tool-update-merged"
-    name = "Workflow update merged"
-    kind = "workflows"
+    name = "Workflow or action update merged"
+    kind = "workflows"  # which holds actions too
+    words = "workflows or actions"
+    known_by = "their file names"

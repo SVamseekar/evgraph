@@ -24,13 +24,19 @@ from evgraph_rules._release_graph import (
     speaks_against,
 )
 
-_FIXED_VERSION = "fixed version whose number a release on GitHub has"
+_FIXED_NUMBER = "release on GitHub with the number of a fixed version for"
+# A fixed version "5" with the tag v5 is not recognized.
+_NUMBERS_COMPARED = "Evgraph compares only numbers of two or more parts, such as 1.2"
 # The same for no open alert as for many, so that it tells nobody whether there is one.
 _NO_OPEN_ALERTS = "Evgraph does not show open alerts, whether or not there are any"
 
 
 def _published(count: int) -> str:
     return f"{count} published advisor{'y' if count == 1 else 'ies'}"
+
+
+def _any_of(count: int) -> str:
+    return "the only published advisory" if count == 1 else f"any of the {_published(count)}"
 
 
 def _ids(advisories: list[EvidenceNode]) -> str:
@@ -122,17 +128,16 @@ class AdvisoryAgreesWithDatabaseRule(_AdvisoryRule):
             others = [advisory for advisory in advisories if advisory.attributes["database"] != "differs"]
             answers.append((met(". ".join([agrees, *rest])), others))
         if differ:
-            answers.append((
-                speaks_against(
-                    f"GitHub's reviewed database does not match {_published(len(differ))} "
-                    f"in severity or fixed version: {_ids(differ)}"
-                ),
-                differ,
-            ))
+            # Without an agreement, only this answer can say why the others were not compared.
+            count = _published(len(differ)) if agree else f"{len(differ)} of {_published(total)}"
+            differs = f"GitHub's reviewed database does not match {count} in severity or fixed version: {_ids(differ)}"
+            if agree:
+                answers.append((speaks_against(differs), differ))
+            else:
+                answers.append((speaks_against(". ".join([differs, *rest])), advisories))
         if not answers:
-            which = "the only published advisory" if total == 1 else f"any of the {_published(total)}"
             answer = not_shown if by_answer["not-allowed"] else not_there
-            statement = ". ".join([f"GitHub's reviewed database could not be compared with {which}", *rest])
+            statement = ". ".join([f"GitHub's reviewed database could not be compared with {_any_of(total)}", *rest])
             answers.append((answer(statement), advisories))
         return answers
 
@@ -174,14 +179,16 @@ class FixedVersionReleasedRule(_AdvisoryRule):
         total = len(advisories)
         released = [advisory for advisory in advisories if advisory.attributes["released"]]
         if not released:
-            if total == 1:
-                return [(not_there(f"The only published advisory names no {_FIXED_VERSION}"), advisories)]
-            return [(not_there(f"None of the {_published(total)} names a {_FIXED_VERSION}"), advisories)]
-        verb = "names" if len(released) == 1 else "name"
-        statement = f"{len(released)} of {_published(total)} {verb} a {_FIXED_VERSION}"
+            # An advisory without a number that evgraph could read may name one all the same.
+            all_read = all(advisory.attributes["fixed_versions"] for advisory in advisories)
+            answer = not_there if all_read else left_open
+            return [(answer(f"Evgraph found no {_FIXED_NUMBER} {_any_of(total)}. {_NUMBERS_COMPARED}"), advisories)]
+        statement = f"Evgraph found a {_FIXED_NUMBER} {len(released)} of {_published(total)}"
         by_target = [advisory for advisory in released if tag in advisory.attributes["released"]]
         if by_target:
-            statement += f". {tag} is one for {_ids(by_target)}"
+            statement += f". {tag} has that number for {_ids(by_target)}"
+        if len(released) < total:
+            statement += f". {_NUMBERS_COMPARED}"
         return [(met(statement), advisories)]
 
 

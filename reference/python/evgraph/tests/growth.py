@@ -13,7 +13,7 @@ def _seconds(call, size):
     return time.process_time() - started
 
 
-def read_fast(call):
+def read_fast(call, size=SIZE):
     """Fails if the time of call(size) grows much faster than size, or if it is far too long.
 
     Four times the size may take eight times as long; quadratic time would take sixteen times as long. A busy
@@ -22,7 +22,7 @@ def read_fast(call):
     """
     measured = []
     for _ in range(3):
-        quarter, full = _seconds(call, SIZE // 4), _seconds(call, SIZE)
+        quarter, full = _seconds(call, size // 4), _seconds(call, size)
         if full < min(8 * quarter + 0.2, _MOST_SECONDS):
             return
         measured.append((quarter, full))

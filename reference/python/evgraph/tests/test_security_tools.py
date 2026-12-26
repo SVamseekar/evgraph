@@ -1,0 +1,283 @@
+import pytest
+from growth import read_fast
+
+from evgraph.adapters._security_tools import (
+    CODE,
+    DEPENDENCIES,
+    TESTING,
+    Use,
+    may_name_tool,
+    tools_in_action,
+    tools_in_script,
+)
+
+
+def uses(text, strict=True):
+    return [(use.tool, use.clear) for use in tools_in_script(text, strict)]
+
+
+@pytest.mark.parametrize("text, tool, kind", [
+    ("semgrep scan --config auto", "Semgrep", CODE),
+    ("bandit -r src", "Bandit", CODE),
+    ("gosec ./...", "gosec", CODE),
+    ("snyk code test", "Snyk Code", CODE),
+    ("govulncheck ./...", "govulncheck", DEPENDENCIES),
+    ("go run golang.org/x/vuln/cmd/govulncheck@latest ./...", "govulncheck", DEPENDENCIES),
+    ("osv-scanner scan -r .", "OSV-Scanner", DEPENDENCIES),
+    ("pip-audit", "pip-audit", DEPENDENCIES),
+    ("npm audit", "npm audit", DEPENDENCIES),
+    ("trivy fs .", "Trivy", DEPENDENCIES),
+    ("grype dir:.", "Grype", DEPENDENCIES),
+    ("snyk test", "Snyk", DEPENDENCIES),
+    ("go test -fuzz=FuzzX ./x", "Go fuzzing", TESTING),
+    ("cargo +nightly fuzz run a", "cargo-fuzz", TESTING),
+])
+def test_commands_that_start_a_tool(text, tool, kind):
+    assert tools_in_script(text, True) == [Use(tool, kind, True)]
+    assert may_name_tool(text)
+
+
+@pytest.mark.parametrize("text, tool", [
+    ('v=$(grep x f)\ngo run "golang.org/x/vuln/cmd/govulncheck@$v" ./...', "govulncheck"),
+    ("go run golang.org/x/vuln/cmd/govulncheck@latest -format sarif ./... > a.sarif", "govulncheck"),
+    ("govulncheck -mode=binary ./app", "govulncheck"),
+    ("sudo trivy fs .", "Trivy"),
+    ("CI=1 npx snyk test", "Snyk"),
+    ("uv run bandit -r src", "Bandit"),
+    ("/usr/local/bin/bandit -r src", "Bandit"),
+    ("bandit -r \\\n  src", "Bandit"),
+    ("bandit -r src  # don't fail", "Bandit"),
+    ("bandit -r src 2>&1", "Bandit"),
+    ("bandit -r $(pwd)", "Bandit"),
+    ("bandit -r ${{ inputs.path }}", "Bandit"),
+    ("trivy fs --scanners vuln,secret .", "Trivy"),
+    ("trivy image --scanners vulnerability x", "Trivy"),
+    ("trivy fs --download-db-only=false .", "Trivy"),
+    ("trivy fs --format cyclonedx --scanners vuln .", "Trivy"),
+    ("trivy fs -f sarif .", "Trivy"),
+    ("npm ci && npm audit", "npm audit"),
+    ("npm ci &&\n  npm audit", "npm audit"),
+    ("npm audit --audit-level high", "npm audit"),
+    ("pip-audit --fix --dry-run", "pip-audit"),  # audits, and does not fix
+    ("semgrep ci --no-suppress-errors", "Semgrep"),
+])
+def test_ways_to_write_a_command(text, tool):
+    assert uses(text) == [(tool, True)]
+
+
+@pytest.mark.parametrize("text", [
+    "echo govulncheck ./...",
+    "# govulncheck ./...",
+    "make security",
+    "go install golang.org/x/vuln/cmd/govulncheck@latest",
+    "pip install pip-audit bandit",
+    "python -m pip_audit",
+    "npm run audit",
+    "go test ./...",
+    "go test -run Fuzz ./...",
+    "cargo fuzz build",
+    "trivy config .",
+    "snyk monitor",
+    "snyk iac test",
+])
+def test_other_commands(text):
+    assert uses(text) == []
+
+
+@pytest.mark.parametrize("text", [
+    "govulncheck -version",
+    "govulncheck -mode=extract ./app",
+    "govulncheck -mode extract ./app",
+    "gosec -h ./...",
+    "gosec --help",
+    "bandit --version",
+    "trivy --version",
+    "trivy fs --help",
+    "trivy fs --scanners secret .",
+    "trivy fs --scanners=misconfig,secret .",
+    "trivy image --download-db-only",
+    "trivy image --download-java-db-only",
+    "trivy fs --generate-default-config .",
+    "trivy fs --format cyclonedx --output bom.json .",  # writes a list of parts, and looks for nothing
+    "trivy image -f spdx-json x",
+    "trivy image --format=spdx x",
+    "grype db update",
+    "grype -c grype.yaml db update",
+    "grype config",
+    "grype completion bash",
+    "grype explain --id CVE-2021-36159",
+    "grype help",
+    "grype version",
+    "pip-audit --dry-run",
+    "pip-audit -d -r requirements.txt",
+    "pip-audit -V",
+    "npm audit signatures",
+    "npm audit --omit dev signatures",
+    "npm audit fix",
+    "osv-scanner fix -L package-lock.json",
+    "semgrep --version",
+    "semgrep scan --validate --config rules",
+    "semgrep scan --test rules",
+    "snyk test --help",
+    "go test -c -fuzz=FuzzX ./x",
+    "go test -fuzz=FuzzX -list . ./x",
+])
+def test_options_with_which_a_tool_does_not_scan(text):
+    assert uses(text) == []
+
+
+@pytest.mark.parametrize("text, tool", [
+    ("npm audit || true", "npm audit"),
+    ("bandit -r $(pwd)|| true", "Bandit"),
+    ("bandit -r a#b || true", "Bandit"),
+    ("bandit --version ||\n  bandit -r src", "Bandit"),
+    ("make x || # or else\n  bandit -r src", "Bandit"),
+    ("pip-audit | tee log", "pip-audit"),
+    ("bandit -r src; true", "Bandit"),
+    ("bandit -r src &", "Bandit"),
+    ("npm ci && npm audit\necho done", "npm audit"),
+    ("if x; then\n  bandit -r src\nfi", "Bandit"),
+    ("set +e\nbandit -r src\necho x", "Bandit"),
+    ("set -x +e\nbandit -r src\necho x", "Bandit"),
+    ("exit 0\nbandit -r src", "Bandit"),
+    ('[ -z "$X" ] && exit 0\nbandit -r src', "Bandit"),
+    ("trap 'exit 0' ERR\nbandit -r src", "Bandit"),
+    ("cat <<E\nbandit -r src\nE", "Bandit"),
+    ("f() {\nbandit -r src\n}", "Bandit"),
+    ("[ -f x ] || {\nbandit -r src\n}", "Bandit"),
+    ("echo $(\nbandit -r src\n)", "Bandit"),
+    ("echo `\nbandit -r src\n`", "Bandit"),
+    ('echo "a\nbandit -r src\n"', "Bandit"),  # inside a text
+    ("semgrep ci", "Semgrep"),  # ends well after an error of its own
+])
+def test_a_start_or_a_result_that_may_be_hidden(text, tool):
+    assert uses(text) == [(tool, False)]
+
+
+def test_only_the_last_line_counts_without_a_strict_shell():
+    assert uses("bandit -r a\necho x", strict=False) == [("Bandit", False)]
+    assert uses("echo x\nbandit -r a\n# end\n", strict=False) == [("Bandit", True)]
+
+
+def test_a_very_long_line_is_not_read():
+    assert uses("echo " + "x" * 50_000 + "\nbandit -r src") == [("Bandit", False)]
+
+
+def action(name, **inputs):
+    step = {"uses": f"{name}@v1", "with": {key.replace("_", "-"): value for key, value in inputs.items()}}
+    return [(use.tool, use.clear) for use in tools_in_action(step)]
+
+
+@pytest.mark.parametrize("name, tool", [
+    ("github/codeql-action/analyze", "CodeQL"),
+    ("PyCQA/bandit-action", "Bandit"),
+    ("golang/govulncheck-action", "govulncheck"),
+    ("google/osv-scanner-action/osv-scanner-action", "OSV-Scanner"),
+    ("pypa/gh-action-pip-audit", "pip-audit"),
+    ("aquasecurity/trivy-action", "Trivy"),
+    ("anchore/scan-action", "Grype"),
+    ("snyk/actions/node", "Snyk"),
+    ("snyk/actions/python", "Snyk"),
+    ("snyk/actions/docker", "Snyk"),
+    ("google/clusterfuzzlite/actions/run_fuzzers", "ClusterFuzzLite"),
+    ("google/oss-fuzz/infra/cifuzz/actions/run_fuzzers", "CIFuzz"),
+    ("zaproxy/action-baseline", "ZAP"),
+    ("zaproxy/action-full-scan", "ZAP"),
+    ("zaproxy/action-api-scan", "ZAP"),
+])
+def test_actions_without_inputs(name, tool):
+    assert action(name) == [(tool, True)]
+    assert may_name_tool(name)
+
+
+FUZZERS = [
+    ("google/clusterfuzzlite/actions/run_fuzzers", "ClusterFuzzLite"),
+    ("google/oss-fuzz/infra/cifuzz/actions/run_fuzzers", "CIFuzz"),
+]
+
+
+@pytest.mark.parametrize("name, tool", FUZZERS)
+@pytest.mark.parametrize("mode, clear", [
+    ("code-change", True),
+    ("batch", True),
+    ("${{ matrix.mode }}", False),
+    ("prune", None),
+    ("coverage", None),
+])
+def test_modes_of_the_fuzzers(name, tool, mode, clear):
+    assert action(name, mode=mode) == ([] if clear is None else [(tool, clear)])
+
+
+@pytest.mark.parametrize("name, tool", FUZZERS)
+def test_a_dry_run_of_the_fuzzers_hides_errors(name, tool):
+    assert action(name, dry_run="true") == [(tool, False)]
+    assert action(name, dry_run="false") == [(tool, True)]
+
+
+@pytest.mark.parametrize("name, inputs, expected", [
+    ("github/codeql-action/analyze", {"skip_queries": "true"}, [("CodeQL", False)]),
+    ("github/codeql-action/analyze", {"skip_queries": "false"}, [("CodeQL", True)]),
+    ("github/codeql-action/upload-sarif", {}, []),
+    ("github/codeql-action/init", {}, []),
+    ("semgrep/semgrep-action", {}, [("Semgrep", False)]),  # runs semgrep ci
+    ("securego/gosec", {}, []),  # its default is to print the help
+    ("securego/gosec", {"args": "./..."}, [("gosec", True)]),
+    ("securego/gosec", {"args": "-no-fail -fmt sarif ./..."}, [("gosec", True)]),
+    ("pypa/gh-action-pip-audit", {"internal_be_careful_allow_failure": "true"}, [("pip-audit", False)]),
+    ("pypa/gh-action-pip-audit", {"internal_be_careful_extra_flags": "--dry-run"}, []),
+    ("google/osv-scanner-action/osv-scanner-action", {"scan_args": "--recursive\n./"}, [("OSV-Scanner", True)]),
+    ("google/osv-scanner-action/osv-scanner-action", {"scan_args": "fix\n-L\nx"}, []),
+    ("google/osv-scanner-action/osv-scanner-action", {"scan_args": "--help"}, []),
+    ("google/osv-scanner-action/osv-reporter-action", {}, []),
+    ("aquasecurity/trivy-action", {"scan_type": "config"}, []),
+    ("aquasecurity/trivy-action", {"Scan_Type": "config"}, []),  # GitHub ignores the case
+    ("aquasecurity/trivy-action", {"scan_type": "fs"}, [("Trivy", True)]),
+    ("aquasecurity/trivy-action", {"scanners": "secret"}, []),
+    ("aquasecurity/trivy-action", {"scanners": "vuln,secret"}, [("Trivy", True)]),
+    ("aquasecurity/trivy-action", {"scanners": "${{ inputs.x }}"}, [("Trivy", False)]),
+    ("aquasecurity/trivy-action", {"scan_type": "${{ matrix.x }}"}, [("Trivy", False)]),
+    ("aquasecurity/trivy-action", {"format": "sarif"}, [("Trivy", True)]),
+    ("aquasecurity/trivy-action", {"format": "cyclonedx"}, []),
+    ("aquasecurity/trivy-action", {"format": "cyclonedx", "scanners": "vuln"}, [("Trivy", True)]),
+    ("aquasecurity/trivy-action", {"format": "${{ matrix.x }}"}, [("Trivy", False)]),
+    ("aquasecurity/setup-trivy", {}, []),
+    ("snyk/actions/setup", {}, []),
+    ("snyk/actions/iac", {}, []),
+    ("snyk/actions/node", {"command": "monitor"}, []),
+    ("snyk/actions/node", {"command": "code test"}, [("Snyk Code", True)]),
+    ("snyk/actions/node", {"command": "test", "args": "--severity-threshold=high"}, [("Snyk", True)]),
+    ("anchore/scan-action/download-grype", {}, []),
+    ("google/clusterfuzzlite/actions/build_fuzzers", {}, []),
+    ("actions/checkout", {}, []),
+])
+def test_inputs_of_actions(name, inputs, expected):
+    assert action(name, **inputs) == expected
+
+
+@pytest.mark.parametrize("step", [
+    {},
+    {"uses": None},
+    {"uses": ["securego/gosec@v2"]},
+    {"uses": "aquasecurity/trivy-action@v1", "with": "text"},
+    {"uses": "snyk/actions/node@v1", "with": {"command": ["monitor"], None: "x"}},
+])
+def test_a_step_of_the_wrong_form_raises_nothing(step):
+    tools_in_action(step)
+
+
+def test_a_file_without_the_name_of_a_tool():
+    assert not may_name_tool("on: push\njobs: {a: {steps: [{run: make test}]}}")
+
+
+@pytest.mark.parametrize("piece", [
+    "${{", "a ", "a", "a;", ")", "(", "&", "| ", "bandit\\\n", "bandit x\n", "sudo ", "A=1 ", "uv run ", "'", '"" ',
+    "x && ", "set +a ", "npm audit;", "trivy fs --scanners a;", "\n", "#", "$(", "`",
+])
+@pytest.mark.parametrize("start", ["", "grype "])
+def test_hostile_scripts_are_read_fast(start, piece):
+    read_fast(lambda size: tools_in_script(start + piece * (size // len(piece)), True))
+
+
+def test_hostile_inputs_are_read_fast():
+    read_fast(lambda size: action("securego/gosec", args="-x " * (size // 3)))
+    read_fast(lambda size: action("aquasecurity/trivy-action", scanners="a," * (size // 2)))

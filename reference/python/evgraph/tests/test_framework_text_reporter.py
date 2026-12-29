@@ -642,17 +642,19 @@ SCAN = """on:
 jobs:
   scan:
     steps:
+      - uses: actions/checkout@v7
       - uses: github/codeql-action/analyze@v4
 """
-SCAN_FILE, SCAN_STEP = ".github/workflows/scan.yml", "Run github/codeql-action/analyze@v4"
+SCAN_FILE = ".github/workflows/scan.yml"
+SCAN_STEPS = ("Run actions/checkout@v7", "Run github/codeql-action/analyze@v4")
 
 
 def scanned_routes(*, rule=None):
     """CodeQL ran on the release, in the job "scan", and later on a schedule. `rule` is one of the branch."""
     routes = range_routes([commit("a")])
     add_workflow(routes, SCAN_FILE, SCAN)
-    add_run(routes, 1, SCAN_FILE, job(11, "scan", SCAN_STEP))
-    add_scheduled_run(routes, 2, SCAN_FILE, SCAN, job(21, "scan", SCAN_STEP))
+    add_run(routes, 1, SCAN_FILE, job(11, "scan", *SCAN_STEPS))
+    add_scheduled_run(routes, 2, SCAN_FILE, SCAN, job(21, "scan", *SCAN_STEPS))
     add_checks(routes, "new", [check_run(11, "scan")])
     add_branch(routes, "main", rules=[] if rule is None else [{"type": rule[0], "parameters": rule[1]}])
     return routes

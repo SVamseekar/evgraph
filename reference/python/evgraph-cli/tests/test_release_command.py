@@ -406,6 +406,7 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
       - uses: github/codeql-action/analyze@v4
       - run: govulncheck ./...
       - uses: google/clusterfuzzlite/actions/run_fuzzers@v1
@@ -424,7 +425,7 @@ ABOUT_TOOLS = [
 def test_strict_gate_passes_when_known_tools_ran(demo_pack, clean_release, capsys):
     """No rule about tools fails for every release: each can be met, so none of them is ignored here."""
     routes, path = clean_release.routes, ".github/workflows/scan.yml"
-    steps = ("Run github/codeql-action/analyze@v4", "Run govulncheck ./...",
+    steps = ("Run actions/checkout@v7", "Run github/codeql-action/analyze@v4", "Run govulncheck ./...",
              "Run google/clusterfuzzlite/actions/run_fuzzers@v1")
     fakes.add_workflow(routes, path, SCAN)
     fakes.add_run(routes, 1, path, fakes.job(12, "scan", *steps))

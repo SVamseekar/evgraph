@@ -151,7 +151,7 @@ def test_a_release_without_any_tool(report):
         "1 other check ran: build. Reason: not there."
     )
     assert said["RV.1.2"] == (
-        f"Evgraph did not recognize a scheduled run of a known security tool {TODAY}. Reason: not there."
+        "No workflow file at the release has a schedule and names a known security tool. Reason: not there."
     )
     assert "Recorded by GitHub" not in text.split("Was it scanned")[1].split("Can users check")[0]
 

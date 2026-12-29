@@ -108,13 +108,14 @@ the newest scheduled one has both nodes. "kind" is "code-analysis", "dependency-
 "security-testing", "run_started_at" is when the run was created, also if it ran again later, "started_at" is the
 start of the job, and "result" is one of these:
 
-- "finished": the step succeeded, and nothing in the file shows that a failure would be hidden or that other
-  code was checked out. It does not say whether the tool found something.
+- "finished": the step succeeded, and nothing in the file shows that a failure would be hidden or that the
+  tool looked at something else than the code of the commit. It does not say whether the tool found something.
 - "failed": the step failed. That can be the tool, or something else in the same step.
 - "not-run": the step was skipped or cancelled, or its job was, and GitHub shows no conclusion of the step.
 - "running": GitHub had recorded no conclusion yet.
-- "other-code": the step succeeded, but the run was for an event such as a pull request, or the job checks out
-  another commit or repository, so that it may have looked at other code.
+- "other-code": the step succeeded, but it may have looked at something else than the released code: the run was for
+  an event such as a pull request, the job checks out another commit or repository, no step before this one checked
+  out this repository, or the tool looks at an image, a list of parts or an address.
 - "unclear": the step succeeded, but the file may hide a failure, or GitHub gave the step another conclusion, or
   the recorded steps did not match the file in exactly one way, or there are no steps and the recorded job can be
   one that does not name the tool.

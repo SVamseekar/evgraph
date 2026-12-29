@@ -28,6 +28,7 @@ def uses(text, strict=True):
     ("npm audit", "npm audit", DEPENDENCIES),
     ("trivy fs .", "Trivy", DEPENDENCIES),
     ("grype dir:.", "Grype", DEPENDENCIES),
+    ("trivy repo .", "Trivy", DEPENDENCIES),
     ("snyk test", "Snyk", DEPENDENCIES),
     ("go test -fuzz=FuzzX ./x", "Go fuzzing", TESTING),
     ("cargo +nightly fuzz run a", "cargo-fuzz", TESTING),
@@ -35,6 +36,58 @@ def uses(text, strict=True):
 def test_commands_that_start_a_tool(text, tool, kind):
     assert tools_in_script(text, True) == [Use(tool, kind, True)]
     assert may_name_tool(text)
+
+
+def elsewhere(text):
+    [use] = tools_in_script(text, True)
+    return use.other_code
+
+
+@pytest.mark.parametrize("text", [
+    "trivy image nginx:latest",
+    "trivy image --input app.tar",
+    "trivy repo https://github.com/o/r",
+    "trivy repo --output ./a.json github.com/o/r",
+    "trivy repo .  https://github.com/o/r",
+    "grype nginx:latest",
+    "grype registry:ghcr.io/o/r:1 -o json",
+    "grype --file ./out.json nginx",
+    "grype nginx > ./out.json",
+    "grype sbom:./bom.json",  # can be that of an image
+    "grype $IMAGE",
+    "snyk test --docker nginx",
+    "snyk test https://github.com/o/r",
+    "snyk test lodash@4.17.1",
+    "semgrep scan --remote https://github.com/o/r --config auto",
+    "osv-scanner scan image nginx:latest",
+    "osv-scanner scan --docker nginx",
+    "osv-scanner scan -D nginx",
+])
+def test_a_scan_of_an_image_or_an_address(text):
+    assert elsewhere(text)
+
+
+@pytest.mark.parametrize("text", [
+    "trivy fs .",
+    "trivy fs image",
+    "trivy repo --severity HIGH ./",
+    "trivy repo $GITHUB_WORKSPACE",
+    "grype .",
+    "grype . -o json --file out.json",
+    "grype -q .",
+    "grype -o=json . --file out.json",
+    "grype dir:. 2>&1",
+    "grype dir:src > out.json",
+    "grype --only-fixed file:./go.sum",
+    "grype ./app",
+    "snyk test",
+    "snyk test src --org=o@x",
+    "semgrep scan --config auto src",
+    "osv-scanner scan -r ./image",
+    "osv-scanner scan source -r .",
+])
+def test_a_scan_of_files_of_the_job(text):
+    assert not elsewhere(text)
 
 
 @pytest.mark.parametrize("text, tool", [
@@ -78,6 +131,7 @@ def test_commands_that_start_a_tool(text, tool, kind):
     ("${{ github.workspace }}/scripts/setup.sh\nbandit -r src", "Bandit"),
     ("names=(a b)\nbandit -r src", "Bandit"),
     ("shopt -s globstar\nbandit -r src", "Bandit"),
+    ("set -euxo pipefail\nset -o nounset\nbandit -r src", "Bandit"),
     ("bandit -r ${{ matrix.path == 'a' && 'src' || 'lib' }}", "Bandit"),
 ])
 def test_ways_to_write_a_command(text, tool):
@@ -110,6 +164,14 @@ def test_other_commands(text):
     "gosec -h ./...",
     "gosec --help",
     "bandit --version",
+    "bandit -version x",
+    "bandit -help x",
+    "pip-audit --version",
+    "pip-audit -version",
+    "pip-audit -help",
+    "go run ./x a b",
+    "go run golang.org/x/vuln/cmd/other@latest ./...",
+    "trivy fs --format spdx3-json .",
     "trivy --version",
     "trivy fs --help",
     "trivy fs --scanners secret .",
@@ -210,6 +272,12 @@ def test_options_with_which_a_tool_does_not_scan(text):
     ("EXIT /b 0\nbandit -r src", "Bandit"),
     ("<#\nbandit -r src\n#>", "Bandit"),
     ("semgrep ci", "Semgrep"),  # ends well after an error of its own
+    ("set -n\nbandit -r src", "Bandit"),  # the shell then runs nothing
+    ("set -en\nbandit -r src", "Bandit"),
+    ("set -e -o noexec\nbandit -r src", "Bandit"),
+    *((f"{word} x\nbandit -r src", "Bandit") for word in (
+        ".", "alias", "case", "do", "elif", "else", "eval", "exec", "exit", "for", "function", "goto", "if", "kill",
+        "return", "select", "source", "then", "trap", "until", "while")),
 ])
 def test_a_start_or_a_result_that_may_be_hidden(text, tool):
     assert uses(text) == [(tool, False)]
@@ -247,13 +315,51 @@ def action(name, **inputs):
     ("snyk/actions/docker", "Snyk"),
     ("google/clusterfuzzlite/actions/run_fuzzers", "ClusterFuzzLite"),
     ("google/oss-fuzz/infra/cifuzz/actions/run_fuzzers", "CIFuzz"),
-    ("zaproxy/action-baseline", "ZAP"),
-    ("zaproxy/action-full-scan", "ZAP"),
-    ("zaproxy/action-api-scan", "ZAP"),
 ])
 def test_actions_without_inputs(name, tool):
     assert action(name) == [(tool, True)]
     assert may_name_tool(name)
+
+
+@pytest.mark.parametrize("name", ["zaproxy/action-baseline", "zaproxy/action-full-scan", "zaproxy/action-api-scan"])
+def test_zap_shows_its_errors_only_with_one_setting(name):
+    assert may_name_tool(name)
+    assert action(name) == [("ZAP", False)]
+    for value, clear in (("true", True), ("True", True), ("false", False), ("", False), ("${{ inputs.x }}", False)):
+        [use] = tools_in_action({"uses": f"{name}@v1", "with": {"fail_action": value}})
+        assert (use.tool, use.clear) == ("ZAP", clear)
+
+
+@pytest.mark.parametrize("name, inputs, other", [
+    *((f"zaproxy/action-{kind}", {"target": "https://example.com"}, True)
+      for kind in ("baseline", "full-scan", "api-scan")),
+    ("aquasecurity/trivy-action", {}, True),  # an image by default
+    ("aquasecurity/trivy-action", {"image-ref": "nginx"}, True),
+    ("aquasecurity/trivy-action", {"scan-type": "image", "input": "x.tar"}, True),
+    ("aquasecurity/trivy-action", {"scan-type": "fs", "image-ref": "nginx"}, True),  # comes before scan-ref
+    ("aquasecurity/trivy-action", {"scan-type": "fs", "input": "x.tar"}, True),
+    ("aquasecurity/trivy-action", {"scan-type": "repo", "scan-ref": "https://github.com/o/r"}, True),
+    ("aquasecurity/trivy-action", {"scan-type": "repo", "scan-ref": "."}, False),
+    ("aquasecurity/trivy-action", {"scan-type": "repo"}, False),
+    ("aquasecurity/trivy-action", {"scan-type": "fs", "scan-ref": "src"}, False),
+    ("aquasecurity/trivy-action", {"scan-type": "rootfs", "scan-ref": "x"}, False),
+    ("anchore/scan-action", {"path": "."}, False),
+    ("anchore/scan-action", {"image": "nginx"}, True),
+    ("anchore/scan-action", {"path": ".", "image": "nginx"}, True),
+    ("anchore/scan-action", {"sbom": "bom.json"}, True),
+    ("anchore/scan-action", {"path": ".", "sbom": "bom.json"}, True),
+    ("anchore/scan-action", {}, True),
+    ("snyk/actions/docker", {"image": "nginx"}, True),
+    ("snyk/actions/node", {}, False),
+    ("snyk/actions/node", {"args": "--docker nginx"}, True),
+    ("google/osv-scanner-action/osv-scanner-action", {"scan-args": "scan image nginx"}, True),
+    ("google/osv-scanner-action/osv-scanner-action", {"scan-args": "image\nnginx"}, True),
+    ("google/osv-scanner-action/osv-scanner-action", {"scan-args": "--docker=nginx"}, True),
+    ("google/osv-scanner-action/osv-scanner-action", {"scan-args": "-r\n./"}, False),
+])
+def test_what_an_action_looks_at(name, inputs, other):
+    [use] = tools_in_action({"uses": f"{name}@v1", "with": inputs})
+    assert use.other_code is other
 
 
 FUZZERS = [
@@ -291,6 +397,14 @@ def test_a_dry_run_of_the_fuzzers_hides_errors(name, tool):
     ("securego/gosec", {"args": "-no-fail -fmt sarif ./..."}, [("gosec", True)]),
     ("pypa/gh-action-pip-audit", {"internal_be_careful_allow_failure": "true"}, [("pip-audit", False)]),
     ("pypa/gh-action-pip-audit", {"internal_be_careful_extra_flags": "--dry-run"}, []),
+    ("pypa/gh-action-pip-audit", {"internal_be_careful_extra_flags": "${{ inputs.x && '--help' }}"},
+     [("pip-audit", False)]),
+    ("anchore/scan-action", {"path": ".", "fail_build": "true"}, [("Grype", True)]),
+    ("anchore/scan-action", {"path": ".", "fail_build": "True"}, [("Grype", True)]),
+    ("anchore/scan-action", {"path": ".", "fail_build": ""}, [("Grype", True)]),  # the default is true
+    ("anchore/scan-action", {"path": ".", "fail_build": "false"}, [("Grype", False)]),  # hides also a crash
+    ("anchore/scan-action", {"path": ".", "fail_build": "no"}, [("Grype", False)]),
+    ("anchore/scan-action", {"path": ".", "fail_build": "${{ inputs.x }}"}, [("Grype", False)]),
     ("google/osv-scanner-action/osv-scanner-action", {"scan_args": "--recursive\n./"}, [("OSV-Scanner", True)]),
     ("google/osv-scanner-action/osv-scanner-action", {"scan_args": "fix\n-L\nx"}, []),
     ("google/osv-scanner-action/osv-scanner-action", {"scan_args": "--help"}, []),
@@ -318,6 +432,7 @@ def test_a_dry_run_of_the_fuzzers_hides_errors(name, tool):
     ("snyk/actions/setup", {}, []),
     ("snyk/actions/iac", {}, []),
     ("snyk/actions/node", {"command": "monitor"}, []),
+    ("snyk/actions/node", {"command": "test ${{ inputs.x && '|| true' }}"}, [("Snyk", False)]),
     ("snyk/actions/node", {"command": "code test"}, [("Snyk Code", True)]),
     ("snyk/actions/node", {"command": "test", "args": "--severity-threshold=high"}, [("Snyk", True)]),
     ("anchore/scan-action/download-grype", {}, []),

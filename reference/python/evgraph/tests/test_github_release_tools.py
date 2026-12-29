@@ -260,6 +260,7 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
       - run: gosec ./...
       - run: govulncheck ./...
       - run: gosec ./cmd
@@ -282,7 +283,7 @@ def test_the_steps_tell_which_job_it_is():
 
 
 def test_one_node_for_each_step_and_tool():
-    steps = ("Run gosec ./...", ("Run govulncheck ./...", "failure"), ("Run gosec ./cmd", "skipped"))
+    steps = (CHECKOUT, "Run gosec ./...", ("Run govulncheck ./...", "failure"), ("Run gosec ./cmd", "skipped"))
     graph, _ = scanned(workflow(TWO_JOBS, job(11, "x", *steps), job(12, "y", *steps)))
     expected = [("gosec", "finished"), ("govulncheck", "failed"), ("gosec", "not-run")]
     assert results(graph) == expected * 2
@@ -294,11 +295,44 @@ def test_one_node_for_each_step_and_tool():
     ("gosec ./a && gosec ./b", [("gosec", "finished")]),
     ("semgrep ci && semgrep scan", [("Semgrep", "finished")]),  # only the second one is clear
     ("semgrep scan && semgrep ci", [("Semgrep", "finished")]),
+    ("trivy image x && trivy fs .", [("Trivy", "finished")]),  # only the second one is for the code
+    ("trivy fs . && trivy image x", [("Trivy", "finished")]),
+    ("trivy image x && trivy image y", [("Trivy", "other-code")]),
     ("gosec ./a && govulncheck ./...", [("gosec", "finished"), ("govulncheck", "finished")]),
 ])
 def test_a_tool_twice_in_one_step(script, expected):
-    text = f"on: push\njobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: {script}\n"
-    assert results(scanned(workflow(text, job(11, "scan", f"Run {script}")))[0]) == expected
+    text = CODEQL.replace("uses: github/codeql-action/analyze@v4", f"run: {script}")
+    assert results(scanned(workflow(text, job(11, "scan", CHECKOUT, f"Run {script}")))[0]) == expected
+
+
+@pytest.mark.parametrize("conclusion, result", [
+    ("success", "finished"), ("skipped", "other-code"), ("failure", "finished"), (None, "finished")])
+def test_a_checkout_that_was_skipped_brings_no_code(conclusion, result):
+    recorded = job(11, "scan", (CHECKOUT, conclusion), ANALYZE)
+    assert results(scanned(workflow(CODEQL, recorded))[0]) == [("CodeQL", result)]
+
+
+def test_one_of_two_checkouts_was_skipped():
+    second = "      - uses: actions/checkout@v7\n        if: failure()\n"
+    text = CODEQL + second + "      - run: gosec ./...\n"
+    for first, codeql, gosec in (
+        ("success", "finished", "finished"), ("skipped", "other-code", "other-code")):
+        recorded = job(11, "scan", (CHECKOUT, first), ANALYZE, (CHECKOUT, "skipped"), "Run gosec ./...")
+        assert results(scanned(workflow(text, recorded))[0]) == [("CodeQL", codeql), ("gosec", gosec)]
+    recorded = job(11, "scan", (CHECKOUT, "skipped"), ANALYZE, CHECKOUT, "Run gosec ./...")
+    assert results(scanned(workflow(text, recorded))[0]) == [("CodeQL", "other-code"), ("gosec", "finished")]
+
+
+def test_an_action_that_fetches_the_code_needs_no_checkout():
+    text = CODEQL.replace("github/codeql-action/analyze@v4", "PyCQA/bandit-action@v1")
+    recorded = job(11, "scan", (CHECKOUT, "skipped"), "Run PyCQA/bandit-action@v1")
+    assert results(scanned(workflow(text, recorded))[0]) == [("Bandit", "finished")]
+
+
+def test_a_job_without_the_code():
+    text = CODEQL.replace("      - uses: actions/checkout@v7\n", "")
+    graph, _ = scanned(workflow(text, job(11, "scan", ANALYZE)))
+    assert results(graph) == [("CodeQL", "other-code")]
 
 
 SCANNED = ("Run scanner", "success")
@@ -322,6 +356,16 @@ def test_osv_scanner_as_a_reusable_workflow(recorded, event, result):
     graph, _ = scanned(workflow(OSV, recorded, event=event))
     assert results(graph) == [("OSV-Scanner", result)]
     assert lookup(graph)["named"] == [named(tool="OSV-Scanner", kind="dependency-scanning")]
+
+
+def test_one_of_two_callers_that_hides_failures():
+    """The record can be that of each of them, so the one that proves less counts."""
+    call = OSV.partition("  osv:\n")[2]
+    text = OSV.replace("  osv:\n", "  one:\n    name: ${{ matrix.a }}\n")
+    recorded = job(11, "x / osv-scan", SCANNED, (CONTROL, "skipped"))
+    for hides, result in (("", "finished"), ("    continue-on-error: true\n", "unclear")):
+        two = f"  two:\n    name: ${{{{ matrix.b }}}}\n{hides}{call}"
+        assert results(scanned(workflow(text + two, recorded))[0]) == [("OSV-Scanner", result)]
 
 
 def test_osv_scanner_with_other_code():
@@ -803,6 +847,7 @@ GOSEC = SCHEDULED.replace("uses: github/codeql-action/analyze@v4", "run: gosec .
 PLAIN = "on:\n  schedule:\n    - cron: '0 0 * * 0'\njobs:\n  test:\n    steps:\n      - run: make\n"
 OTHER = ".github/workflows/other.yml"
 NIGHTLY = scheduled_runs(FILE)
+NO_SCHEDULE = "No workflow file at the release has a schedule and names a known security tool"
 
 
 def on_a_schedule(text=SCHEDULED, *jobs, **run):
@@ -953,7 +998,7 @@ def test_without_a_tool_and_a_schedule_nothing_is_asked(text):
     assert not [route for route in client.requests if "/actions/workflows/" in route]
     assert scheduled_lookup(graph) == {
         "place": "scheduled-tools", "result": "looked", "schedules": [], "called": [], "as_of": "scan"}
-    assert sentence(graph) == "Evgraph did not recognize a scheduled run of a known security tool"
+    assert sentence(graph) == NO_SCHEDULE
 
 
 def test_without_a_framework_no_scheduled_runs_are_asked_for():
@@ -1289,6 +1334,11 @@ def test_the_report_says_what_is_of_the_release_and_what_of_today(monkeypatch):
     assert expected in text and TODAY not in text
 
 
+def test_the_report_does_not_say_that_there_is_no_schedule_today(monkeypatch):
+    text = report_text(recent(lambda routes: add_workflow(routes, FILE, CODEQL)), monkeypatch)
+    assert f"{NO_SCHEDULE}. Reason: not there." in text and TODAY not in text
+
+
 def test_the_report_calls_a_scheduled_run_one_of_today(monkeypatch):
     text = report_text(on_a_schedule(), monkeypatch)
     assert f"A scheduled run of CodeQL that started on 2026-01-20 finished, on the branch main {TODAY}." in text
@@ -1369,7 +1419,7 @@ def test_a_scheduled_file_that_calls_one_with_a_tool(change):
 def test_a_scheduled_file_that_calls_no_tool(change):
     graph, _ = scanned(recent(change))
     assert scheduled_lookup(graph)["called"] == []
-    assert sentence(graph) == "Evgraph did not recognize a scheduled run of a known security tool"
+    assert sentence(graph) == NO_SCHEDULE
 
 
 def test_a_calling_file_with_a_tool_and_without_a_run_started_nothing():
@@ -1410,8 +1460,7 @@ MAY_HAVE_RUN = "so evgraph could not tell whether CodeQL's default setup ran, wh
 def test_without_the_runs_of_the_commit_no_scheduled_scan_is_called_missing(answer, monkeypatch):
     change = recent(but(lambda routes: None, RUNS, answer))
     assert sentence(scanned(change)[0]) == (
-        "Today, evgraph did not recognize a scheduled run of a known security tool. "
-        f"GitHub did not show evgraph the workflow runs of the released commit, {MAY_HAVE_RUN}")
+        f"{NO_SCHEDULE}. GitHub did not show evgraph the workflow runs of the released commit, {MAY_HAVE_RUN}")
     text = report_text(change, monkeypatch)
     assert MAY_HAVE_RUN in text and TODAY not in text and "Reason: not there" not in text
 
@@ -1420,8 +1469,7 @@ def test_a_cut_list_of_runs_can_hide_the_default_setup():
     graph, _ = scanned(recent(many_runs(1200, 1200)))
     assert lookup(graph)["default_setup_listed"] is None
     assert sentence(graph) == (
-        "Today, evgraph did not recognize a scheduled run of a known security tool. "
-        f"GitHub lists only part of the workflow runs of the released commit, {MAY_HAVE_RUN}")
+        f"{NO_SCHEDULE}. GitHub lists only part of the workflow runs of the released commit, {MAY_HAVE_RUN}")
 
 
 def test_a_run_of_the_default_setup_in_a_cut_list():
@@ -1435,8 +1483,7 @@ def test_a_run_of_the_default_setup_in_a_cut_list():
 
 def test_the_runs_of_an_old_release_may_be_deleted():
     assert sentence(scanned()[0]) == (
-        "Today, evgraph did not recognize a scheduled run of a known security tool. "
-        f"GitHub removes old runs after some time, {MAY_HAVE_RUN}")
+        f"{NO_SCHEDULE}. GitHub removes old runs after some time, {MAY_HAVE_RUN}")
 
 
 def test_many_files_that_call_each_other_are_read_fast():

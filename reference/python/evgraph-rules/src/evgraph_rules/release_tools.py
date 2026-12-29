@@ -39,8 +39,9 @@ ALL_KINDS = frozenset({CODE_ANALYSIS, DEPENDENCY_SCANNING, SECURITY_TESTING})
 _THE_COMMIT = "the released commit"
 _REMOVES_OLD = "GitHub removes old runs after some time"
 _CUT = "GitHub sent only part of the list of files or of workflow runs"
-_NO_SCHEDULED = "Evgraph did not recognize a scheduled run of a known security tool"
-_NONE_TODAY = f"Today, {_NO_SCHEDULED[0].lower()}{_NO_SCHEDULED[1:]}"
+_NONE_TODAY = "Today, evgraph did not recognize a scheduled run of a known security tool"
+# Evgraph asks only for the runs of files at the release. It would not see a schedule that was added later.
+_NO_SCHEDULE = "No workflow file at the release has a schedule and names a known security tool"
 _DEFAULT_SETUP = "dynamic/"  # the start of the "workflow" of a run of CodeQL's default setup, which has no file
 # The conclusions of a check that show that it ran. One that was cancelled may not have started.
 _RAN = frozenset({"success", "failure", "neutral", "timed_out"})
@@ -426,10 +427,10 @@ def _no_scheduled_run(release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
             "setup, so evgraph could not tell whether there are any"
         ), in_setup or [at_the_release]
     schedules = found["schedules"]
-    seen = _without_a_run(schedules) if schedules else _NONE_TODAY
+    seen = _without_a_run(schedules) if schedules else _NO_SCHEDULE
     if answer := _default_setup_may_have_run(seen, at_the_release.attributes):
         return answer, [at_the_release]
-    return (not_there(seen), [at_the_release]) if schedules else (not_there(_NO_SCHEDULED), [lookup])
+    return not_there(seen), [at_the_release]
 
 
 def _default_setup_may_have_run(seen: str, on_commit: dict) -> Answer | None:

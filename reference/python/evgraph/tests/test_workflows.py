@@ -206,6 +206,7 @@ def test_a_schedule(on, expected):
     ([{"run": "bandit -r a", "shell": "bash -en {0}"}], {}, [(0, "Bandit", False)]),
     ([{"run": "bandit -r a", "shell": "cat {0}"}], {}, [(0, "Bandit", False)]),
     ([{"run": "bandit -r a", "shell": "bash -c true {0}"}], {}, [(0, "Bandit", False)]),
+    ([{"run": "bandit -r a", "shell": "bash -o noexec {0}"}], {}, [(0, "Bandit", False)]),
     ([{"run": "bandit -r a", "shell": ["bash"]}], {}, [(0, "Bandit", False)]),
     ([{"run": "bandit -r a"}], {"defaults": {"run": {"shell": "cat {0}"}}}, [(0, "Bandit", False)]),
     ([SCRIPT], {"defaults": {"run": {"shell": "pwsh"}}}, [(0, "Bandit", False)]),
@@ -213,7 +214,7 @@ def test_a_schedule(on, expected):
     ([None, "x", {"run": ["x"]}, {"uses": ["a"]}, {"with": "x"}], {}, []),
 ])
 def test_steps_that_name_a_tool(steps, job, expected):
-    assert found(steps, **job) == expected
+    assert found([checkout(), *steps], **job) == [(number + 1, tool, clear) for number, tool, clear in expected]
 
 
 def test_the_shell_of_the_workflow():
@@ -225,7 +226,6 @@ def test_the_shell_of_the_workflow():
     (checkout(ref=""), False),
     (checkout(ref="${{ github.sha }}"), False),
     (checkout(repository="${{ github.repository }}"), False),
-    (checkout(repository="a/b", path="b"), True),  # and this repository is not checked out
     (checkout(ref="main"), True),
     (checkout(ref=["main"]), True),
     (checkout(ref="${{ github.ref }}"), True),  # the newest commit of the branch, not the one of the run
@@ -244,8 +244,20 @@ def test_the_shell_of_the_workflow():
     ({"run": "git merge origin/main"}, True),
     ({"run": "git rebase origin/main"}, True),
     ({"run": "git cherry-pick abc"}, True),
+    ({"run": "git revert abc"}, True),
+    ({"run": "git am x.patch"}, True),
+    ({"run": "git reset --merge origin/main"}, True),
+    ({"run": "git reset --keep origin/main"}, True),
+    ({"run": "git reset"}, False),
+    # the word after the option is its value, and not the command
+    *(({"run": f"git {option} x checkout main"}, True)
+      for option in ("--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env")),
+    ({"run": "git worktree add . main"}, True),
+    ({"run": "git archive v1 | tar -x"}, True),
+    ({"run": "git archive v1 -o x.tar"}, False),
     ({"run": "git clone https://x/y ."}, True),
-    ({"run": "gh repo clone x/y"}, True),
+    ({"run": "gh repo clone x/y"}, False),  # in a folder of its own
+    ({"run": "gh repo clone x/y ."}, True),
     ({"run": "git restore --source main ."}, True),
     ({"run": "git read-tree -u main"}, True),
     ({"run": "git submodule update --init --remote"}, True),
@@ -269,7 +281,65 @@ def test_the_shell_of_the_workflow():
     ({"run": "git checkout main", "if": "github.event_name != 'pull_request'"}, True),
 ])
 def test_a_job_that_checks_out_other_code(step, other):
-    assert found([step, CODEQL]) == [(1, "CodeQL", "other code" if other else True)]
+    assert found([checkout(), step, CODEQL]) == [(2, "CodeQL", "other code" if other else True)]
+
+
+@pytest.mark.parametrize("step, own", [
+    (checkout(), True),
+    ({"uses": "actions/checkout@v7"}, True),
+    (checkout(ref="${{ github.sha }}", path="src"), True),
+    (checkout(repository="${{ github.repository }}"), True),
+    (checkout(repository="o/other", path="b"), False),
+    ({"run": "make"}, False),
+    ({**checkout(), "if": "github.event_name == 'pull_request'"}, False),
+    ({**checkout(), "continue-on-error": "true"}, False),
+    ({"uses": "o/checkout@v7"}, False),
+])
+def test_only_a_checkout_of_this_repository_brings_the_code(step, own):
+    assert found([step, CODEQL, SCRIPT]) == [
+        (1, "CodeQL", True if own else "other code"), (2, "Bandit", True if own else "other code")]
+    assert found([CODEQL, step]) == [(0, "CodeQL", "other code")]  # it comes too late
+
+
+FETCHING = [
+    {"uses": "PyCQA/bandit-action@v1"},
+    {"uses": "golang/govulncheck-action@v1"},
+    {"uses": "golang/govulncheck-action@v1", "with": {"repo-checkout": "true"}},
+    {"uses": "google/clusterfuzzlite/actions/run_fuzzers@v1"},
+    {"uses": "google/oss-fuzz/infra/cifuzz/actions/run_fuzzers@master"},
+]
+
+
+@pytest.mark.parametrize("step", FETCHING)
+def test_actions_that_fetch_the_code_themselves(step):
+    assert found([step])[0][2] is True
+    assert found([checkout(ref="main"), step])[0][2] == "other code"
+    beside = [checkout(repository="a/b", path="b")]
+    assert found([*beside, step])[0][2] is True
+    assert found([*beside, {**step, "with": {**step.get("with", {}), "args": "b"}}])[0][2] == "other code"
+
+
+@pytest.mark.parametrize("step", [
+    {"uses": "golang/govulncheck-action@v1", "with": {"repo-checkout": "false"}},
+    {"uses": "golang/govulncheck-action@v1", "with": {"repo-checkout": "FALSE"}},  # GitHub ignores the case
+    {"uses": "golang/govulncheck-action@v1", "with": {"repo-checkout": "${{ inputs.x }}"}},
+    {"uses": "pypa/gh-action-pip-audit@v1"},
+    {"uses": "securego/gosec@v2", "with": {"args": "./..."}},
+    {"uses": "snyk/actions/node@v1"},
+    {"uses": "aquasecurity/trivy-action@v1", "with": {"scan-type": "fs"}},
+    {"uses": "google/osv-scanner-action/osv-scanner-action@v2"},
+])
+def test_actions_that_need_a_checkout(step):
+    assert found([step])[0][2] == "other code"
+    assert found([checkout(), step])[0][2] is True
+
+
+@pytest.mark.parametrize("step", [
+    {"uses": "aquasecurity/trivy-action@v1", "with": {"image-ref": "nginx:latest"}},
+    {"run": "trivy image nginx:latest"},
+])
+def test_an_image_is_never_the_released_code(step):
+    assert found([checkout(), step])[0][2] == "other code"
 
 
 BESIDE = [
@@ -286,6 +356,12 @@ BESIDE = [
     {"run": "git clone https://x/y ${RUNNER_TEMP}/b"},
     {"run": "git clone https://x/y ${{ runner.temp }}/b"},
     {"run": "git clone https://x/y /tmp/b\ngit -C /tmp/b checkout v1"},
+    {"run": "git worktree add ../b origin/main"},
+    {"run": "git worktree add --detach -b x /tmp/b origin/main"},
+    {"run": "git worktree add /tmp/b origin/main && git -C /tmp/b checkout v1"},
+    {"run": "git archive origin/main | tar -x -C /tmp/b"},
+    {"run": "mkdir b; git archive --format=tar v1 src | tar -xC b; ls"},
+    {"run": "git archive v1 | tar x --directory=b"},
 ]
 
 
@@ -368,6 +444,13 @@ def test_a_tool_that_names_a_folder_with_tmp_in_its_path():
     assert found(steps) == [(2, "Bandit", "other code")]
 
 
+def test_only_a_lone_folder_option_names_the_folder_of_a_command():
+    clone = {"run": "git clone https://x/y b\ngit clone https://x/z b--no-pager"}
+    for options, other in (("-C b", False), ("-C b --no-pager", True), ("-c b", True), ("--no-pager", True)):
+        change = {"run": f"git {options} checkout v1"}
+        assert found([checkout(), clone, change, CODEQL]) == [(3, "CodeQL", "other code" if other else True)]
+
+
 def test_the_working_directory_of_the_job():
     steps = [checkout(), BESIDE[0], CODEQL]
     assert found(steps, defaults={"run": {"working-directory": "b"}}) == [(2, "CodeQL", "other code")]
@@ -381,7 +464,7 @@ def test_a_path_that_is_or_may_be_the_main_folder(path):
 
 
 def test_only_the_job_that_checks_out_other_code_counts():
-    workflow = flow([CODEQL])
+    workflow = flow([checkout(), CODEQL])
     workflow["jobs"]["other"] = {"steps": [checkout(ref="main")]}
     assert tools_in_workflow(workflow)["scan"][0][1].other_code is False
 
@@ -393,6 +476,7 @@ def test_only_the_job_that_checks_out_other_code_counts():
     lambda size: ("bandit x\n" * (size // 5000), {}),
     lambda size: ("bandit x;\n" * (size // 20_000), {}),  # each line needs the lexer, which is slower
     lambda size: ("git " * (size // 4000), {}),
+    lambda size: ("git archive x | tar -C b;" * (size // 100_000), {}),
 ])
 def test_long_texts_of_a_job_with_many_steps_are_read_fast(make):
     def read(size):
@@ -423,6 +507,7 @@ def test_a_file_with_too_many_jobs_or_too_long_names_is_not_read(jobs, readable)
     ("a", "ab", False),
     ("${{ x }}", "", True),
     ("a ${{ x }} b", "a b", True),
+    ("a ${{ x }} b", "a 1 c", False),
     ("a${{ x }}b${{ y }}c", "a1b2c", True),
     ("a${{ x }}b${{ y }}c", "a1c", False),
     ("ab${{ x }}ba", "aba", False),
@@ -529,6 +614,7 @@ REUSABLE = "google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml
     ({"uses": REUSABLE, "with": {"scan-args": "-r\n./"}}, Use("OSV-Scanner", DEPENDENCIES, True)),
     ({"uses": REUSABLE, "with": {"ref": "x"}}, Use("OSV-Scanner", DEPENDENCIES, True, True)),
     ({"uses": REUSABLE, "with": {"download-artifact": "x"}}, Use("OSV-Scanner", DEPENDENCIES, True, True)),
+    ({"uses": REUSABLE, "with": {"scan-args": "image\nx"}}, Use("OSV-Scanner", DEPENDENCIES, True, True)),
     ({"uses": REUSABLE, "continue-on-error": "true"}, Use("OSV-Scanner", DEPENDENCIES, False)),
     ({"uses": REUSABLE, "with": {"scan-args": "--help"}}, None),
     ({"uses": REUSABLE, "with": {"scan-args": "${{ x && '--help' }}"}}, Use("OSV-Scanner", DEPENDENCIES, False)),

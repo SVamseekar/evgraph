@@ -356,7 +356,7 @@ SCHEDULED = [
     *((on_schedule(entries=entries, tools=tools), UNKNOWN, reason,
        f"{seen}. {why}, so evgraph could not tell whether CodeQL's default setup ran, which can have a schedule too")
       for entries, seen in (
-          ([], "Today, evgraph did not recognize a scheduled run of a known security tool"),
+          ([], "No workflow file at the release has a schedule and names a known security tool"),
           ([schedule(listed=False)], "At the release, scan.yml has a schedule and names CodeQL; "
            "today GitHub lists no completed scheduled run of it"))
       for tools, reason, why in (
@@ -369,11 +369,12 @@ SCHEDULED = [
           ({"older_than_90_days": True}, DELETED, "GitHub removes old runs after some time"))),
     # what else was not read says nothing about it
     (on_schedule(tools={"result": "incomplete", "unread_runs": 1}), NOT_MET, NOT_THERE,
-     "Evgraph did not recognize a scheduled run of a known security tool"),
+     "No workflow file at the release has a schedule and names a known security tool"),
     (on_schedule(on_commit=[ran()]), NOT_MET, NOT_THERE,
-     "Evgraph did not recognize a scheduled run of a known security tool"),
+     "No workflow file at the release has a schedule and names a known security tool"),
     # no schedule
-    (on_schedule(), NOT_MET, NOT_THERE, "Evgraph did not recognize a scheduled run of a known security tool"),
+    (on_schedule(), NOT_MET, NOT_THERE,
+     "No workflow file at the release has a schedule and names a known security tool"),
 ]
 
 
@@ -437,7 +438,7 @@ def test_a_finding_cites_its_runs():
     older = ran(at="2026-01-01T00:00:00Z", job=2)
     assert cited(rule, on_schedule(older, *runs[:2])) == ["scheduledtoolrun_1_1", "scheduledtoolrun_1_2"]
     assert cited(rule, on_schedule(ran(result="steps-deleted"))) == ["scheduledtoolrun_1_1", scheduled]
-    assert cited(rule, on_schedule()) == [scheduled]
+    assert cited(rule, on_schedule()) == [lookup]
     # A report calls everything of today that cites the scheduled lookup. These sentences give their own times.
     for own in ({"entries": [schedule(listed=False)]}, {"called": [calls()]}, {"result": "incomplete"}):
         assert cited(rule, on_schedule(**own)) == [lookup]

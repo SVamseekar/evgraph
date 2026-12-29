@@ -34,6 +34,7 @@ from evgraph.adapters._workflows import (
     is_scheduled,
     load_workflow,
     osv_callers,
+    own_checkouts,
     osv_result,
     recorded_steps,
     tools_in_workflow,
@@ -143,6 +144,7 @@ class WorkflowFile:
     content: dict
     uses: dict[str, list[tuple[int, Use]]]  # see tools_in_workflow
     callers: dict[str, Use]  # see osv_callers
+    checkouts: dict[str, list[int]]  # of each job, see own_checkouts
     names: JobNames = field(compare=False, repr=False)
     # The answers of _find_steps, because the jobs of a matrix mostly have equal steps.
     matches: dict[tuple, tuple[str, list[int]] | None] = field(default_factory=dict, compare=False, repr=False)
@@ -169,7 +171,9 @@ class WorkflowFile:
 
 
 def _workflow_file(path: str, content: dict) -> WorkflowFile:
-    return WorkflowFile(path, content, tools_in_workflow(content), osv_callers(content), JobNames(content["jobs"]))
+    jobs = content["jobs"]
+    checkouts = {text_of(job_id): own_checkouts(job) for job_id, job in jobs.items()}
+    return WorkflowFile(path, content, tools_in_workflow(content), osv_callers(content), checkouts, JobNames(jobs))
 
 
 def _length_in_use(content: dict) -> int:
@@ -211,11 +215,11 @@ def _parsed(texts: Iterable[tuple[str, str]]) -> tuple[list[WorkflowFile], int]:
 
 
 def _once(uses: Iterable[Use]) -> list[Use]:
-    """One use for each tool and kind. One clear use is enough to show that the tool ran and finished."""
+    """One use for each tool and kind, the one that shows most: that the tool finished, and for this code."""
     found: dict[tuple[str, str], Use] = {}
     for use in uses:
         first = found.setdefault((use.tool, use.kind), use)
-        if use.clear and not first.clear:
+        if (use.clear, not use.other_code) > (first.clear, not first.other_code):
             found[use.tool, use.kind] = use
     return list(found.values())
 
@@ -249,8 +253,12 @@ def _recorded_uses(file: WorkflowFile, repo: str, job: dict) -> list[_Recorded]:
     matched = _find_steps(file, repo, [key for key, _ in fitting], job) if job["steps"] else None
     if matched is not None:
         job_id, places = matched
+        checkouts = [n for n in file.checkouts[job_id] if job["steps"][places[n]]["conclusion"] != "skipped"]
+        first = min(checkouts, default=len(places))
         by_step: dict[int, list[Use]] = {}
         for number, use in file.uses.get(job_id, []):
+            if number < first and not use.fetches:
+                use = replace(use, other_code=True)
             by_step.setdefault(number, []).append(use)
         return [
             _Recorded(use, job["steps"][places[number]]) for number, uses in by_step.items() for use in _once(uses)

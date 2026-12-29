@@ -83,8 +83,11 @@ form `vX.Y.Z`.
     job. A tool that is not on the list is not recognized.
   - "Ran and finished" says nothing about what the tool found. If the step failed, if
     the file can hide a failure, or if the run may have looked at other code, the answer
-    is "could not tell".
-  - Scheduled scans and required checks are those of the day of the report.
+    is "could not tell". The same holds for a job that does not check out the repository,
+    and for scans of a container image, a website or a remote repository, such as those of
+    ZAP and `trivy image`.
+  - Scheduled scans and required checks are those of the day of the report. Evgraph asks
+    only for scheduled runs of the workflow files that are there at the release.
   - A report needs a few more requests. In seven releases tried, it was 1 to 14
     requests out of 40 to 406 in all.
 - **`evgraph` now depends on `pyyaml>=6.0`**, to read workflow files.

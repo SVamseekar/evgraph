@@ -286,8 +286,7 @@ What happens when someone finds a vulnerability?
   RV.1.1  GitHub did not show evgraph the Dependabot alerts (as of today, not at the release).
           Private vulnerability reporting is switched off (as of today, not at the release).
           Reason: not there; not allowed to look.
-  RV.1.2  Evgraph did not recognize a scheduled run of a known security tool (as of today, not at
-          the release).
+  RV.1.2  No workflow file at the release has a schedule and names a known security tool.
           Reason: not there.
   RV.2.1  There is no published advisory to compare (as of today, not at the release).
           No published advisory. This does not say whether there were vulnerabilities (as of today,
@@ -476,17 +475,30 @@ What to know about the answers:
   - The step failed. Many tools fail when they find a problem, but something else can
     have gone wrong.
   - The file can hide a failure, for example with `continue-on-error` or `|| true`.
-    `semgrep ci` hides its own errors unless it has `--no-suppress-errors`.
+    `semgrep ci` hides its own errors unless it has `--no-suppress-errors`. So can the
+    ZAP actions without `fail_action: true`, and `anchore/scan-action` with
+    `fail-build: false`.
   - The run may have looked at other code: a pull request started it, or the job checks
-    out another commit or repository.
+    out another commit or repository, or does not check out this one before the tool runs.
+    `PyCQA/bandit-action`, `golang/govulncheck-action` (unless `repo-checkout` is
+    `false`), OSV-Scanner's reusable workflow and the fuzzing actions fetch the code
+    themselves.
+  - The tool looks at a container image, a list of parts (SBOM), a website or a remote
+    repository. This is always so for ZAP, `trivy image` and `snyk/actions/docker`, and for
+    Grype unless it is pointed at files. Evgraph cannot see whether an image or a website
+    was made from the released commit.
   - GitHub no longer shows the run or its steps. It deletes them after some time.
     When the release is older than 90 days, evgraph therefore does not say "not there"
     about the runs of the released commit.
 - **Scheduled scans are those of today**, not of the day of the release. Evgraph asks
   for the newest completed scheduled run of each workflow file at the release that has
   a schedule and names a known tool. The run may have looked at newer code than that of
-  the release. If evgraph finds no such run, it says "not there" only when nothing
-  can hide one. Otherwise it could not tell, for example when:
+  the release. A scheduled scan of an image or a website counts too, and the report then
+  says that it may have checked other code. Evgraph does not look for a schedule that was
+  added after the release.
+  "Not there" means that no workflow file at the release has a schedule and names a known
+  tool, or that GitHub lists no completed scheduled run of those that do. Sometimes evgraph
+  could not tell, for example when:
   - CodeQL's default setup ran on the released commit, or may have. It can have a
     schedule, and GitHub does not mark its scheduled runs. It may have run when GitHub
     did not show the runs of the released commit or listed only a part of them, or when
@@ -506,7 +518,11 @@ Known limits:
   of at most 20 files. A workflow file that is very long or deeply nested is not read. If
   something was left out, evgraph does not say "not there" about what it can hide.
 - Evgraph reads the commands of a step, but does not run them. It can miss a tool whose
-  name is in a variable, or a script that puts other code in an unusual folder.
+  name is in a variable, or a script that puts other code in an unusual folder. It knows a
+  checkout of this repository only by `actions/checkout`. If a script fetches the code,
+  the answer is "could not tell".
+- A step that checks out other code counts even if GitHub skipped it. The answer is then
+  "could not tell".
 - The 90 days count from the day the release was published. If the released commit is
   much older, GitHub may have deleted runs without evgraph noticing.
 - A required check is known only by its name. If another app reports a check of the same

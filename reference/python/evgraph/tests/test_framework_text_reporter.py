@@ -16,13 +16,18 @@ from github_fakes import (
     POLICY,
     FakeClient,
     add_attestations,
+    add_branch,
     add_checks,
     add_files,
     add_history,
     add_pull,
     add_release_files,
+    add_run,
+    add_scheduled_run,
+    add_workflow,
     check_run,
     commit,
+    job,
     not_found,
     owner_repo,
     range_routes,
@@ -628,3 +633,58 @@ def test_signatures_and_immutability_are_not_marked_as_of_today():
     assert "D.1 The only commit has no signature that GitHub verified. GitHub marks the release as immutable" in text
     assert "The release can still be deleted. Recorded by GitHub." in text
     assert "as of today" not in text
+
+
+SCAN = """on: [push, schedule]
+jobs:
+  scan:
+    steps:
+      - uses: github/codeql-action/analyze@v4
+"""
+SCAN_FILE, SCAN_STEP = ".github/workflows/scan.yml", "Run github/codeql-action/analyze@v4"
+
+
+def scanned_routes(*, rule=None):
+    """CodeQL ran on the release, in the job "scan", and later on a schedule. `rule` is one of the branch."""
+    routes = range_routes([commit("a")])
+    add_workflow(routes, SCAN_FILE, SCAN)
+    add_run(routes, 1, SCAN_FILE, job(11, "scan", SCAN_STEP))
+    add_scheduled_run(routes, 2, SCAN_FILE, SCAN, job(21, "scan", SCAN_STEP))
+    add_checks(routes, "new", [check_run(11, "scan")])
+    add_branch(routes, "main", rules=[] if rule is None else [{"type": rule[0], "parameters": rule[1]}])
+    return routes
+
+
+REQUIRES_CHECK = ("required_status_checks", {"required_status_checks": [{"context": "scan"}]})
+REQUIRES_RESULTS = ("code_scanning", {"code_scanning_tools": [{"tool": "CodeQL"}]})
+REQUIRED = "security-check-required-by-branch-rule"
+REQUIRED_RAN = "required-security-check-ran-on-release"
+OF_THAT_NAME = "Today, a rule on the branch main requires the check scan; on the released commit, a job of that name"
+
+
+@pytest.mark.parametrize("branch_rule, rule_id, sentence", [
+    (None, "security-tool-ran-on-release", "CodeQL ran and finished on the released commit."),
+    (REQUIRES_CHECK, REQUIRED, f"{OF_THAT_NAME} ran CodeQL."),
+    (REQUIRES_CHECK, REQUIRED_RAN,
+     f"{OF_THAT_NAME} is set up to run CodeQL. CodeQL ran and finished on the released commit."),
+    (REQUIRES_RESULTS, REQUIRED, f"A rule on the branch main requires results of CodeQL{TODAY}."),
+    (REQUIRES_RESULTS, REQUIRED_RAN, "Today, a rule on the branch main requires results of CodeQL. "
+     "CodeQL ran and finished on the released commit."),
+])
+def test_what_is_required_and_what_ran_each_say_their_own_time(branch_rule, rule_id, sentence):
+    text = flat(framework_report(scanned_routes(rule=branch_rule), only(rule_id)))
+    assert f"D.1 {sentence} Recorded by GitHub." in text
+
+
+def test_a_scheduled_scan_is_marked_as_of_today():
+    text = flat(framework_report(scanned_routes(), only("scheduled-security-scan-ran")))
+    said = "A scheduled run of CodeQL that started on 2026-01-20 finished, on the branch main"
+    assert f"D.1 {said}{TODAY}. Recorded by GitHub." in text
+
+
+@pytest.mark.parametrize("use, after", [("counts", "Found only."), ("related", "Reason: not there.")])
+def test_a_test_folder_is_found_only_or_related(use, after):
+    content = catalog(task("D.1", rule("security-test-plan-found"), rule("test-folder-found", use)))
+    text = flat(framework_report(with_files({"tests/test_a.py": "x"}), content))
+    said = "The top folder has a folder named tests."
+    assert f"{'Related: ' if use == 'related' else ''}{said} {after}" in text

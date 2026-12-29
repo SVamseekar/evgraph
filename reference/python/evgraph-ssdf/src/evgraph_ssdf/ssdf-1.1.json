@@ -3,7 +3,7 @@
   "uuid": "0b6f8c1e-6f0c-4c39-9a53-3f5b1c7d2e10",
   "metadata": {
    "title": "NIST SSDF 1.1, evgraph pack",
-   "last-modified": "2026-12-26T13:02:00Z",
+   "last-modified": "2026-12-29T11:52:00Z",
    "version": "0.1.0",
    "oscal-version": "1.2.3",
    "props": [
@@ -495,7 +495,7 @@
            {
             "name": "rule-id",
             "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
-            "value": "security-tool-list-found"
+            "value": "security-check-required-by-branch-rule"
            },
            {
             "name": "use",
@@ -515,7 +515,76 @@
            {
             "id": "PO.3.1_ev1_obj",
             "name": "assessment-objects",
+            "prose": "A rule on the branch that requires a known security tool"
+           }
+          ]
+         },
+         {
+          "id": "PO.3.1_ev2",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "security-tool-list-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PO.3.1.2",
+            "text": "Based on NIST example PO.3.1.2"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PO.3.1_ev2_obj",
+            "name": "assessment-objects",
             "prose": "A written list of security tools"
+           }
+          ]
+         },
+         {
+          "id": "PO.3.1_ev3",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "security-tool-named-in-workflow"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "related"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "a workflow file shows which tools are used, not which must be"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PO.3.1_ev3_obj",
+            "name": "assessment-objects",
+            "prose": "A workflow file that names a known security tool"
            }
           ]
          },
@@ -658,6 +727,42 @@
           "prose": "Configure tools to generate artifacts of their support of secure software development practices as defined by the organization."
          },
          {
+          "id": "PO.3.3_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "security-tool-ran-on-release"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PO.3.3.1",
+            "text": "Based on NIST example PO.3.3.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PO.3.3_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A known security tool ran on the released commit"
+           }
+          ]
+         },
+         {
           "id": "PO.3.3_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
@@ -727,7 +832,7 @@
            {
             "name": "rule-id",
             "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
-            "value": "security-criteria-found"
+            "value": "security-check-required-by-branch-rule"
            },
            {
             "name": "use",
@@ -746,6 +851,42 @@
           "parts": [
            {
             "id": "PO.4.1_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A rule on the branch that requires a known security tool"
+           }
+          ]
+         },
+         {
+          "id": "PO.4.1_ev2",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "security-criteria-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PO.4.1.3",
+            "text": "Based on NIST example PO.4.1.3"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PO.4.1_ev2_obj",
             "name": "assessment-objects",
             "prose": "Written security criteria"
            }
@@ -801,6 +942,42 @@
           "id": "PO.4.2_smt",
           "name": "statement",
           "prose": "Implement processes, mechanisms, etc. to gather and safeguard the necessary information in support of the criteria."
+         },
+         {
+          "id": "PO.4.2_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "required-security-check-ran-on-release"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PO.4.2.1",
+            "text": "Based on NIST example PO.4.2.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PO.4.2_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A security tool that the branch requires ran on the released commit"
+           }
+          ]
          },
          {
           "id": "PO.4.2_limit",
@@ -2160,6 +2337,42 @@
            {
             "name": "rule-id",
             "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "dependency-scan-ran-on-release"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PW.4.4.2",
+            "text": "Based on NIST example PW.4.4.2"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.4.4_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A known dependency scanner ran on the released commit"
+           }
+          ]
+         },
+         {
+          "id": "PW.4.4_ev2",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
             "value": "dependabot-alerts-handled"
            },
            {
@@ -2178,7 +2391,7 @@
           ],
           "parts": [
            {
-            "id": "PW.4.4_ev1_obj",
+            "id": "PW.4.4_ev2_obj",
             "name": "assessment-objects",
             "prose": "A Dependabot alert that GitHub records as fixed or dismissed"
            }
@@ -2641,6 +2854,42 @@
            {
             "name": "rule-id",
             "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "code-analysis-required-by-branch-rule"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PW.7.1.2",
+            "text": "Based on NIST example PW.7.1.2"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.7.1_ev2_obj",
+            "name": "assessment-objects",
+            "prose": "A rule on the branch that requires a known code analysis tool"
+           }
+          ]
+         },
+         {
+          "id": "PW.7.1_ev3",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
             "value": "code-review-rule-found"
            },
            {
@@ -2659,7 +2908,7 @@
           ],
           "parts": [
            {
-            "id": "PW.7.1_ev2_obj",
+            "id": "PW.7.1_ev3_obj",
             "name": "assessment-objects",
             "prose": "A written rule for code review"
            }
@@ -2891,7 +3140,7 @@
            {
             "name": "rule-id",
             "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
-            "value": "security-test-plan-found"
+            "value": "security-test-required-by-branch-rule"
            },
            {
             "name": "use",
@@ -2911,7 +3160,76 @@
            {
             "id": "PW.8.1_ev1_obj",
             "name": "assessment-objects",
+            "prose": "A rule on the branch that requires a known fuzzing or dynamic testing tool"
+           }
+          ]
+         },
+         {
+          "id": "PW.8.1_ev2",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "security-test-plan-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PW.8.1.1",
+            "text": "Based on NIST example PW.8.1.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.8.1_ev2_obj",
+            "name": "assessment-objects",
             "prose": "A written plan for security testing"
+           }
+          ]
+         },
+         {
+          "id": "PW.8.1_ev3",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "test-folder-found"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "related"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "a test folder shows that tests exist, not that security testing was decided"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.8.1_ev3_obj",
+            "name": "assessment-objects",
+            "prose": "A test folder in the top folder"
            }
           ]
          },
@@ -2965,6 +3283,42 @@
           "id": "PW.8.2_smt",
           "name": "statement",
           "prose": "Scope the testing, design the tests, perform the testing, and document the results, including recording and triaging all discovered issues and recommended remediations in the development team’s workflow or issue tracking system."
+         },
+         {
+          "id": "PW.8.2_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "security-test-ran-on-release"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PW.8.2.5",
+            "text": "Based on NIST example PW.8.2.5"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.8.2_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A known fuzzing or dynamic testing tool ran on the released commit"
+           }
+          ]
          },
          {
           "id": "PW.8.2_limit",
@@ -3279,6 +3633,42 @@
           "id": "RV.1.2_smt",
           "name": "statement",
           "prose": "Review, analyze, and/or test the software’s code to identify or confirm the presence of previously undetected vulnerabilities."
+         },
+         {
+          "id": "RV.1.2_ev1",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "scheduled-security-scan-ran"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "RV.1.2.1",
+            "text": "Based on NIST example RV.1.2.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "RV.1.2_ev1_obj",
+            "name": "assessment-objects",
+            "prose": "A scheduled run of a known security tool"
+           }
+          ]
          },
          {
           "id": "RV.1.2_limit",

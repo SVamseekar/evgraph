@@ -36,6 +36,10 @@ from evgraph_rules import ChangeHasPullRequestRule, ReleaseHistoryContinuousRule
 cli = importlib.import_module("evgraph_cli.main")
 scan_module = importlib.import_module("evgraph.scan")
 NOW = datetime(2026, 2, 1, tzinfo=timezone.utc)
+_FAKES = Path(__file__).resolve().parents[2] / "evgraph" / "tests" / "github_fakes.py"
+_SPEC = importlib.util.spec_from_file_location("github_fakes", _FAKES)
+fakes = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(fakes)
 MODEL_CARD_DIR = Path(__file__).resolve().parents[4] / "examples" / "model_card_deployment"
 
 
@@ -323,10 +327,6 @@ def clean_release(monkeypatch):
 
     Gives the stand-in for GitHub, whose answers a test can change.
     """
-    path = Path(__file__).resolve().parents[2] / "evgraph" / "tests" / "github_fakes.py"
-    spec = importlib.util.spec_from_file_location("github_fakes", path)
-    fakes = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(fakes)
     routes = fakes.range_routes([fakes.commit("a")])
     fakes.add_pull(routes, 7, ["a"], reviews=[fakes.review(1)], runs=[fakes.check_run(11)])
     fakes.add_checks(routes, "new", [fakes.check_run(12)])
@@ -396,6 +396,46 @@ def test_gate_of_a_clean_release(demo_pack, clean_release, capsys, arguments, co
     ignored = _ignore([*_rules_about_files(), *SETTINGS_RULES])
     assert main(["release", "--repo", "o/r", "--gate", *arguments, *ignored]) == code
     assert [line for line in capsys.readouterr().err.splitlines() if ": gate: " in line] == reasons
+
+
+SCAN = """on:
+  push:
+  schedule:
+    - cron: '0 0 * * 0'
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: github/codeql-action/analyze@v4
+      - run: govulncheck ./...
+      - uses: google/clusterfuzzlite/actions/run_fuzzers@v1
+"""
+ABOUT_TOOLS = [
+    *TOOLS,
+    "code-analysis-required-by-branch-rule",
+    "required-security-check-ran-on-release",
+    "scheduled-security-scan-ran",
+    "security-check-required-by-branch-rule",
+    "security-test-required-by-branch-rule",
+]
+
+
+def test_strict_gate_passes_when_known_tools_ran(demo_pack, clean_release, capsys):
+    """No rule about tools fails for every release: each can be met, so none of them is ignored here."""
+    routes, path = clean_release.routes, ".github/workflows/scan.yml"
+    steps = ("Run github/codeql-action/analyze@v4", "Run govulncheck ./...",
+             "Run google/clusterfuzzlite/actions/run_fuzzers@v1")
+    fakes.add_workflow(routes, path, SCAN)
+    fakes.add_run(routes, 1, path, fakes.job(12, "scan", *steps))
+    fakes.add_scheduled_run(routes, 2, path, SCAN, fakes.job(21, "scan", *steps))
+    fakes.add_checks(routes, "new", [fakes.check_run(12, "scan")])
+    required = {"required_status_checks": [{"context": "scan"}]}
+    fakes.add_branch(routes, "main", rules=[{"type": "required_status_checks", "parameters": required}])
+
+    others = [rule_id for rule_id in SETTINGS_RULES if rule_id not in ABOUT_TOOLS]
+    ignored = _ignore([*_rules_about_files(), *others, *UPDATES])
+    assert main(["release", "--repo", "o/r", "--gate", "--strict", *ignored]) == 0
+    assert [line for line in capsys.readouterr().err.splitlines() if ": gate: " in line] == []
 
 
 def test_gate_fails_for_a_release_without_documents_only_with_a_framework(demo_pack, clean_release, capsys):

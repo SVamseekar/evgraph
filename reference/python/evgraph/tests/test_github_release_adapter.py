@@ -133,12 +133,13 @@ def test_extended_scan_says_what_it_did_not_look_at():
         "changes": "looked",
         "reviews": "looked",
         "checks": "looked",
-        "code-analysis": "did-not-look",
         "security-tools": "looked",
+        "scheduled-tools": "looked",
         "files": "looked",
         "release-files": "looked",
         "owner-security-policy": "looked",
         "branch-rules": "looked",
+        "required-checks": "looked",
         "tag-rules": "looked",
         "signatures": "looked",
         "environments": "looked",
@@ -154,13 +155,13 @@ def test_lookups_hang_on_the_target_release():
     graph = scan(extended=True)
     looked_at = {(e.source_id, e.target_id) for e in graph.edges if e.type == "LOOKED_AT"}
     assert looked_at == {("release_v1.1.0", n.id) for n in graph.nodes if n.type == "Lookup"}
-    assert len(looked_at) == 17
+    assert len(looked_at) == 18
 
 
 def test_lookup_names_the_commits_page_of_the_target_release():
     graph = scan(extended=True)
-    for place in ("code-analysis", "security-tools"):
-        assert graph.node(f"lookup_{place}").source["url"] == f"https://github.com/o/r/commits/{sha('new')}"
+    assert graph.node("lookup_security-tools").source["url"] == f"https://github.com/o/r/commits/{sha('new')}"
+    assert graph.node("lookup_scheduled-tools").source["url"] == "https://github.com/o/r/actions"
 
 
 def test_check_shared_by_pull_and_release_is_one_node():
@@ -365,24 +366,6 @@ def scan_runs(answer, extended=True):
     return client, lambda: GitHubReleaseAdapter().scan(client, GitHubReleaseSource("o/r", extended=extended))
 
 
-def code_analysis(graph):
-    return next(n.attributes for n in graph.nodes if n.id == "lookup_code-analysis")
-
-
-def test_missing_actions_permission_is_recorded():
-    assert code_analysis(scan_runs(refused(BY_INTEGRATION))[1]()) == {
-        "place": "code-analysis", "result": "not-allowed", "missing_permission": "actions: read"}
-
-
-@pytest.mark.parametrize("answer", [refused("Upgrade to GitHub Pro"), not_found()])
-def test_other_refusals_name_no_permission(answer):
-    assert code_analysis(scan_runs(answer)[1]()) == {"place": "code-analysis", "result": "not-allowed"}
-
-
-def test_allowed_read_is_not_called_a_look():
-    assert code_analysis(scan_runs({"total_count": 0, "workflow_runs": []})[1]())["result"] == "did-not-look"
-
-
 @pytest.mark.parametrize("answer", [
     GitHubError("could not reach GitHub"), GitHubError("slow down", status=403), GitHubError("slow down", status=429),
     GitHubError("refused the token", status=401), GitHubError("answered 502", status=502), {"odd": 1}, [],
@@ -406,7 +389,8 @@ def test_plain_report_reads_nothing_extra():
     for path in ("/repos/o/r/releases/latest", "/repos/o/r/releases/tags/v1.1.0"):  # recorded answers may lack these
         del client.routes[path]["id"], client.routes[path]["immutable"]
     graph = scan()
-    assert not {"lookup_code-analysis", "lookup_security-tools"} & {n.id for n in graph.nodes}
+    places = {"lookup_scheduled-tools", "lookup_security-tools", "lookup_required-checks"}
+    assert not places & {n.id for n in graph.nodes}
     assert "File" not in {n.type for n in graph.nodes}
     tree = f"/repos/o/r/git/trees/{sha('new')}"
     settings = {route for route in client.routes if route.startswith((

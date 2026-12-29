@@ -341,13 +341,14 @@ def _rules_about_files():
     return [*found_only, "design-document-change-reviewed"]
 
 
-# The repository of these tests has no rules, environments, private reporting, advisories or alerts, and its
-# release has no signature, no files and can be changed, so these are not met.
+# The repository of these tests has no rules, environments, private reporting, advisories, alerts or scheduled
+# scans, and its release has no signature, no files and can be changed, so these are not met.
 SETTINGS_RULES = [
     "advisory-agrees-with-database",
     "approval-required-by-branch-rule",
     "attestation-listed-for-release-files",
     "branch-rule-limits-changes",
+    "code-analysis-required-by-branch-rule",
     "code-owner-review-required-by-branch-rule",
     "code-signed-by-person",
     "dependabot-alerts-fixed",
@@ -357,6 +358,10 @@ SETTINGS_RULES = [
     "private-reporting-enabled",
     "provenance-or-sbom-attestation-listed",
     "release-immutable",
+    "required-security-check-ran-on-release",
+    "scheduled-security-scan-ran",
+    "security-check-required-by-branch-rule",
+    "security-test-required-by-branch-rule",
     "tag-rule-limits-changes",
 ]
 

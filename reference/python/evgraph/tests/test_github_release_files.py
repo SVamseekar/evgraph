@@ -86,6 +86,7 @@ def test_files_at_the_tag():
         "unread_documents": 0,
         "unread_places": [],
         "test_folders": [],
+        "test_folders_not_followed": [],
     }
     assert place(graph, "owner-security-policy") is None
 

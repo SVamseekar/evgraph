@@ -13,17 +13,21 @@ from evgraph.adapters._security_tools import LIST_VERSION
 from evgraph.adapters.github_release import GitHubReleaseAdapter, GitHubReleaseSource
 from evgraph.packs import read_pack
 from evgraph_core import AdapterError, graph_to_dict
+from evgraph_rules import ScheduledSecurityScanRanRule
 from github_fakes import (
     BY_INTEGRATION,
     FakeClient,
+    add_branch,
     add_files,
     add_run,
+    add_scheduled_run,
     add_workflow,
     commit,
     job,
     not_found,
     range_routes,
     refused,
+    scheduled_runs,
     sha,
     tree_entry,
 )
@@ -98,6 +102,7 @@ def test_a_known_tool_that_ran():
         "event": "push",
         "branch": "main",
         "commit_sha": sha("new"),
+        "run_started_at": "2026-01-09T00:00:00Z",
         "started_at": "2026-01-09T00:01:00Z",
         "scheduled": False,
         "as_of": "release",
@@ -544,16 +549,17 @@ def test_folders_with_tests():
 
     graph, _ = scanned(change)
     assert graph.node("lookup_files").attributes["test_folders"] == ["spec", "tests"]
+    assert graph.node("lookup_files").attributes["test_folders_not_followed"] == []
 
 
-def test_one_run_can_be_judged_with_another_file():
-    """The same function judges a run with the file that the run used."""
-    from evgraph.adapters import _github_tools
+def test_links_and_submodules_with_the_name_of_a_test_folder():
+    def change(routes):
+        submodules = [tree_entry(path, mode="160000", kind="commit", size=None) for path in ("tests", "a/test")]
+        links = {"spec": "src/spec", "src/__tests__": "../x", "other": "tests"}
+        add_files(routes, {"test/a.py": ""}, links=links, extra=submodules)
 
-    file = _github_tools.read_workflow(FILE, CODEQL)
-    run = {"id": 1, "path": FILE, "event": "schedule", "head_sha": sha("x"), "head_branch": "main"}
-    [found] = _github_tools.judge_run(file, "o/r", run, [job(11, "scan", *STEPS)])
-    assert (found.tool, found.result, found.commit_sha) == ("CodeQL", "finished", sha("x"))
+    found = scanned(change)[0].node("lookup_files").attributes
+    assert (found["test_folders"], found["test_folders_not_followed"]) == (["test"], ["spec", "tests"])
 
 
 # --- which job of the file a recorded job is ---
@@ -681,6 +687,18 @@ def test_any_other_difference_in_number_stops_the_report(total, listed):
         scanned(many_runs(total, listed))
 
 
+def test_a_run_that_comes_twice_stops_the_report():
+    """A run that starts between two pages moves the others: one comes twice and one is missed."""
+
+    def change(routes):
+        many_runs(151, 151)(routes)
+        runs = routes[RUNS]["workflow_runs"]
+        runs[100] = runs[99]
+
+    with pytest.raises(AdapterError, match="Run the command again"):
+        scanned(change)
+
+
 @pytest.mark.parametrize("paths, path, expected", [
     (["a.yml@b.yml", "a.yml"], "a.yml@b.yml", "a.yml@b.yml"),
     (["a.yml@b.yml", "a.yml"], "a.yml@b.yml@main", "a.yml@b.yml"),
@@ -707,11 +725,11 @@ def test_a_file_name_that_looks_like_a_branch(paths, path, expected):
 def judge(text, count, name="job {}", steps=STEPS):
     from evgraph.adapters import _github_tools
 
-    file = _github_tools.read_workflow(FILE, text)
-    if file is None:  # over a limit
+    files, _ = _github_tools._workflow_files([(FILE, text)])
+    if not files:  # over a limit
         return
-    run = {"id": 1, "path": FILE, "event": "push", "head_sha": sha("x"), "head_branch": "main"}
-    _github_tools.judge_run(file, "o/r", run, [job(i, name.format(i), *steps) for i in range(count)])
+    run = {"id": 1, "path": FILE, "event": "push", "head_sha": sha("x"), "head_branch": "main", "created_at": None}
+    _github_tools.judge_run(files[0], "o/r", run, [job(i, name.format(i), *steps) for i in range(count)])
 
 
 def jobs_of(count, name, tail=""):
@@ -763,3 +781,427 @@ def test_the_commit_of_a_run_of_another_commit(commit_id, expected):
     else:
         with pytest.raises(TypeError):
             checked_run(run)
+
+
+# --- on a schedule ---
+
+SCHEDULED = CODEQL.replace("on: push", "on:\n  schedule:\n    - cron: '0 0 * * 0'")
+GOSEC = SCHEDULED.replace("uses: github/codeql-action/analyze@v4", "run: gosec ./...")
+OTHER = ".github/workflows/other.yml"
+NIGHTLY = scheduled_runs(FILE)
+
+
+def on_a_schedule(text=SCHEDULED, *jobs, **run):
+    """A change that adds a file with a schedule, and its newest scheduled run with `text` as the file."""
+
+    def change(routes):
+        add_workflow(routes, FILE, SCHEDULED)
+        add_scheduled_run(routes, 5, FILE, text, *(jobs or [job(51, "scan", *STEPS)]), **run)
+
+    return change
+
+
+def but(change, route, answer):
+    """The same change, with another answer to one route."""
+
+    def changed(routes):
+        change(routes)
+        routes[route] = answer
+
+    return changed
+
+
+def scheduled_lookup(graph):
+    return graph.node("lookup_scheduled-tools").attributes
+
+
+def schedule(**changed):
+    return {"tool": "CodeQL", "kind": "code-analysis", "workflow": FILE, "run_listed": True, **changed}
+
+
+def sentence(graph):
+    [found] = ScheduledSecurityScanRanRule().evaluate(graph)
+    return found.statement
+
+
+def test_the_newest_scheduled_run():
+    graph, client = scanned(on_a_schedule())
+    [node] = [node for node in graph.nodes if node.type == "ToolRun"]
+    assert node.id == "scheduledtoolrun_51_1"
+    assert node.source["url"] == "https://github.com/o/r/actions/runs/5/job/51"
+    assert node.attributes == {
+        "tool": "CodeQL",
+        "kind": "code-analysis",
+        "workflow": FILE,
+        "job": "scan",
+        "job_id": 51,
+        "run_id": 5,
+        "result": "finished",
+        "event": "schedule",
+        "branch": "main",
+        "commit_sha": sha("later"),
+        "run_started_at": "2026-01-20T00:00:00Z",
+        "started_at": "2026-01-09T00:01:00Z",
+        "scheduled": True,
+        "as_of": "scan",
+    }
+    assert [(e.source_id, e.target_id) for e in graph.edges if e.type == "HAS_SCHEDULED_TOOL_RUN"] == [
+        ("release_v1.1.0", "scheduledtoolrun_51_1")]
+    assert not [e for e in graph.edges if e.type == "HAS_TOOL_RUN"]
+    assert scheduled_lookup(graph) == {
+        "place": "scheduled-tools", "result": "looked", "schedules": [schedule()], "as_of": "scan"}
+    assert client.params[NIGHTLY] == {"event": "schedule", "status": "completed", "per_page": 1}
+    assert sentence(graph) == "A scheduled run of CodeQL that started on 2026-01-20 finished, on the branch main"
+
+
+def test_the_newest_scheduled_run_is_judged_with_its_own_file():
+    recorded = job(51, "scan", CHECKOUT, "Run gosec ./...")
+    graph, _ = scanned(on_a_schedule(GOSEC, recorded))
+    assert results(graph) == [("gosec", "finished")]
+    assert scheduled_lookup(graph)["schedules"] == [schedule()]  # what the file names at the release
+
+
+def test_the_file_of_the_run_hides_a_failure_that_the_one_at_the_release_does_not():
+    graph, _ = scanned(on_a_schedule(SCHEDULED + "        continue-on-error: true\n"))
+    assert results(graph) == [("CodeQL", "unclear")]
+
+
+def test_a_workflow_without_a_scheduled_run():
+    change = but(on_a_schedule(), NIGHTLY, {"total_count": 0, "workflow_runs": []})
+    graph, client = scanned(change)
+    assert tool_runs(graph) == []
+    found = scheduled_lookup(graph)
+    assert (found["result"], found["schedules"]) == ("looked", [schedule(run_listed=False)])
+    assert [route for route in client.requests if "/actions/" in route] == [RUNS, NIGHTLY]
+    assert sentence(graph) == (
+        "scan.yml has a schedule and names CodeQL, but GitHub lists no completed scheduled run of it")
+
+
+@pytest.mark.parametrize("answer, permission", [
+    (not_found(), {}),  # the workflow was deleted since
+    (refused("Upgrade to GitHub Pro"), {}),
+    (refused(BY_INTEGRATION), {"missing_permission": "actions: read"}),
+])
+def test_scheduled_runs_that_github_does_not_show(answer, permission):
+    graph, _ = scanned(but(on_a_schedule(), NIGHTLY, answer))
+    assert tool_runs(graph) == []
+    assert scheduled_lookup(graph) == {
+        "place": "scheduled-tools",
+        "result": "not-allowed",
+        "schedules": [schedule(run_listed=None)],
+        "as_of": "scan",
+        **permission,
+    }
+    assert lookup(graph)["result"] == "looked"
+    assert sentence(graph) == "GitHub did not show evgraph the scheduled runs of scan.yml"
+
+
+@pytest.mark.parametrize("answer, permission", [
+    (not_found(), None), (refused("no"), None), (refused(BY_INTEGRATION), "actions: read")])
+def test_jobs_of_a_scheduled_run_that_github_does_not_show(answer, permission):
+    graph, _ = scanned(but(on_a_schedule(), f"{RUNS}/5/jobs", answer))
+    found = scheduled_lookup(graph)
+    assert (found["result"], found["schedules"]) == ("not-allowed", [schedule()])
+    assert found.get("missing_permission") == permission
+    assert sentence(graph) == "GitHub did not show evgraph all scheduled workflow runs and their jobs"
+
+
+def test_what_was_seen_stays_beside_a_refusal():
+    def change(routes):
+        on_a_schedule()(routes)
+        add_workflow(routes, OTHER, GOSEC)
+        routes[scheduled_runs(OTHER)] = not_found()
+
+    graph, _ = scanned(change)
+    assert results(graph) == [("CodeQL", "finished")]
+    assert scheduled_lookup(graph)["result"] == "not-allowed"
+    assert {entry["workflow"]: entry["run_listed"] for entry in scheduled_lookup(graph)["schedules"]} == {
+        FILE: True, OTHER: None}
+
+
+@pytest.mark.parametrize("text", [CODEQL, "on: schedule\njobs:\n  test:\n    steps:\n      - run: make\n"])
+def test_without_a_tool_and_a_schedule_nothing_is_asked(text):
+    graph, client = scanned(lambda routes: add_workflow(routes, FILE, text))
+    assert not [route for route in client.requests if "/actions/workflows/" in route]
+    assert scheduled_lookup(graph) == {
+        "place": "scheduled-tools", "result": "looked", "schedules": [], "as_of": "scan"}
+    assert sentence(graph) == "Evgraph did not recognize a scheduled run of a known security tool"
+
+
+def test_without_a_framework_no_scheduled_runs_are_asked_for():
+    graph, client = scanned(on_a_schedule(), extended=False)
+    assert not [route for route in client.requests if "/actions/" in route or FILE in route]
+    assert not [node for node in graph.nodes if node.id in ("lookup_scheduled-tools", "lookup_required-checks")]
+
+
+def test_the_files_of_all_scheduled_runs_come_in_one_query():
+    def change(routes):
+        on_a_schedule()(routes)
+        add_workflow(routes, OTHER, GOSEC)
+        add_scheduled_run(routes, 6, OTHER, GOSEC, job(61, "scan", CHECKOUT, "Run gosec ./..."), on="last")
+
+    graph, client = scanned(change)
+    assert sorted(results(graph)) == [("CodeQL", "finished"), ("gosec", "finished")]
+    [query] = [query for query in client.queries if "expression:" in query]
+    assert f"{sha('later')}:{FILE}" in query and f"{sha('last')}:{OTHER}" in query
+
+
+def test_one_entry_for_each_tool_of_a_file():
+    text = SCHEDULED + "      - run: gosec ./...\n      - run: gosec ./cmd\n"
+
+    def change(routes):
+        add_workflow(routes, FILE, text)
+        add_scheduled_run(routes, 5, FILE, text, job(51, "scan", *STEPS, "Run gosec ./...", "Run gosec ./cmd"))
+
+    graph, client = scanned(change)
+    assert scheduled_lookup(graph)["schedules"] == [schedule(), schedule(tool="gosec")]
+    ids = [node.id for node in graph.nodes if node.type == "ToolRun"]
+    assert ids == [f"scheduledtoolrun_51_{n}" for n in (1, 2, 3)]
+    assert client.requests.count(NIGHTLY) == 1
+
+
+UNSEEN = (
+    "Evgraph did not recognize a scheduled run of a known security tool, "
+    "but it may not have seen all workflow files and scheduled runs"
+)
+
+
+@pytest.mark.parametrize("answer", [
+    None,  # no such file at that commit
+    {},  # a folder
+    {"text": None, "isTruncated": False},
+    {"text": SCHEDULED, "isTruncated": True},
+    {"text": "codeql: [", "isTruncated": False},
+    {"text": "# codeql\n" + "x" * 400_000, "isTruncated": False},
+    not_found(),
+    refused("no"),
+])
+def test_a_file_of_a_scheduled_run_that_cannot_be_read(answer):
+    graph, _ = scanned(but(on_a_schedule(), f"object:{sha('later')}:{FILE}", answer))
+    assert tool_runs(graph) == []
+    found = scheduled_lookup(graph)
+    assert (found["result"], found["schedules"]) == ("incomplete", [schedule()])
+    assert "missing_permission" not in found
+    assert (lookup(graph)["result"], lookup(graph)["unread_workflows"]) == ("looked", 0)
+    assert sentence(graph) == UNSEEN
+
+
+def test_a_file_of_a_scheduled_run_without_a_tool():
+    graph, _ = scanned(on_a_schedule("on: schedule\njobs:\n  test:\n    steps:\n      - run: make\n"))
+    assert scheduled_lookup(graph)["result"] == "looked"
+    assert sentence(graph) == (
+        "GitHub lists a scheduled run of scan.yml, but evgraph did not recognize a known security tool in it")
+
+
+@pytest.mark.parametrize("hide", [
+    lambda routes: add_workflow(routes, OTHER, "codeql: ["),
+    lambda routes: routes[f"/repos/o/r/git/trees/{sha('new')}"].update(truncated=True),
+])
+def test_files_that_were_not_seen_can_have_a_schedule(hide):
+    graph, _ = scanned(hide)
+    assert (scheduled_lookup(graph)["result"], scheduled_lookup(graph)["schedules"]) == ("incomplete", [])
+    assert sentence(graph) == UNSEEN
+
+
+def test_the_files_of_scheduled_runs_are_read_up_to_a_limit():
+    padding = "# " + "x" * 299_000 + "\n"
+
+    def change(routes):
+        for number in range(5):
+            path = f".github/workflows/{number}.yml"
+            add_workflow(routes, path, SCHEDULED)
+            add_scheduled_run(routes, number, path, padding + SCHEDULED, job(50 + number, "scan", *STEPS))
+
+    graph, _ = scanned(change)
+    assert (len(tool_runs(graph)), scheduled_lookup(graph)["result"]) == (3, "incomplete")
+    assert len(scheduled_lookup(graph)["schedules"]) == 5
+
+
+def test_a_run_on_the_released_commit_can_also_be_the_newest_scheduled_one():
+    def change(routes):
+        on_a_schedule(on="new")(routes)
+        add_run(routes, 5, FILE, job(51, "scan", *STEPS), event="schedule", at="2026-01-20T00:00:00Z")
+
+    graph, _ = scanned(change)
+    first, second = [node for node in graph.nodes if node.type == "ToolRun"]
+    assert (first.id, second.id) == ("toolrun_51_1", "scheduledtoolrun_51_1")
+    assert second.attributes == {**first.attributes, "scheduled": True, "as_of": "scan"}
+
+
+def test_the_default_setup_has_no_schedule():
+    recorded = job(11, "Analyze (python)")
+    graph, client = scanned(lambda routes: add_run(routes, 1, DEFAULT_SETUP, recorded, event="dynamic"))
+    assert scheduled_lookup(graph)["schedules"] == []
+    assert not [route for route in client.requests if "/actions/workflows/" in route]
+
+
+@pytest.mark.parametrize("created, expected", [("2026-01-08T23:00:00Z", "2026-01-08T23:00:00Z"), (None, None)])
+def test_a_rerun_keeps_the_start_of_the_run(created, expected):
+    """GitHub sets run_started_at again when one job runs again, also if the scan itself did not."""
+
+    def change(routes):
+        on_a_schedule()(routes)
+        run = routes[NIGHTLY]["workflow_runs"][0]
+        run.update(created_at=created, run_started_at="2026-02-20T00:00:00Z", run_attempt=2)
+
+    [found] = tool_runs(scanned(change)[0])
+    assert found["run_started_at"] == expected
+
+
+def test_a_rerun_on_the_released_commit_keeps_the_start_of_the_run():
+    def change(routes):
+        workflow(CODEQL, job(11, "scan", *STEPS))(routes)
+        routes[RUNS]["workflow_runs"][0].update(run_started_at="2026-02-20T00:00:00Z", run_attempt=2)
+
+    [found] = tool_runs(scanned(change)[0])
+    assert found["run_started_at"] == "2026-01-09T00:00:00Z"
+
+
+def test_a_file_name_with_special_characters():
+    path = ".github/workflows/scan #1 50%.yml"
+
+    def change(routes):
+        add_workflow(routes, path, SCHEDULED)
+        add_scheduled_run(routes, 5, path, SCHEDULED, job(51, "scan", *STEPS))
+
+    graph, client = scanned(change)
+    assert results(graph) == [("CodeQL", "finished")]
+    assert "/repos/o/r/actions/workflows/scan%20%231%2050%25.yml/runs" in client.requests
+
+
+def test_no_email_address_from_a_scheduled_run():
+    path = ".github/workflows/jo@example.org.yml"
+    name = "job jo@example.org\u202e"
+    text = SCHEDULED.replace("  scan:\n", f'  scan:\n    name: "{name}"\n')
+
+    def change(routes):
+        add_workflow(routes, path, text)
+        add_scheduled_run(routes, 5, path, text, job(51, name, *STEPS), branch="jo@example.org")
+
+    graph, _ = scanned(change)
+    assert results(graph) == [("CodeQL", "finished")]
+    shown = json.dumps(graph_to_dict(graph), ensure_ascii=False)
+    assert "example.org" not in shown and "\u202e" not in shown
+
+
+ERRORS = [
+    GitHubError("answered 502", status=502), GitHubError("slow down", status=429),
+    GitHubError("could not reach GitHub"),
+]
+FILE_THEN = f"object:{sha('later')}:{FILE}"
+
+
+@pytest.mark.parametrize("route, answer", [
+    *((route, error) for route in (NIGHTLY, f"{RUNS}/5/jobs", FILE_THEN) for error in ERRORS),
+    (NIGHTLY, []), (NIGHTLY, {"odd": 1}),
+    (NIGHTLY, {"total_count": 1, "workflow_runs": None}),
+    (NIGHTLY, {"total_count": 1, "workflow_runs": []}),
+    (NIGHTLY, {"total_count": None, "workflow_runs": []}),
+    (NIGHTLY, {"total_count": 1, "workflow_runs": [None]}),
+    (f"{RUNS}/5/jobs", {"odd": 1}), (f"{RUNS}/5/jobs", {"total_count": 1, "jobs": [{"odd": 1}]}),
+    (FILE_THEN, {"text": 5, "isTruncated": False}),
+    (FILE_THEN, {"text": SCHEDULED, "isTruncated": None}),
+    (FILE_THEN, {"text": SCHEDULED}),
+])
+def test_a_failed_or_odd_read_of_a_scheduled_run_stops_the_report(route, answer):
+    with pytest.raises(AdapterError):
+        scanned(but(on_a_schedule(), route, answer))
+
+
+@pytest.mark.parametrize("field, value", [
+    ("head_sha", None), ("head_sha", ""), ("head_sha", "main"), ("head_sha", "jo@example.org"), ("id", "5"),
+    ("event", "push"), ("event", None), ("path", OTHER), ("path", None), ("head_branch", 5),
+    ("created_at", 5), ("created_at", "yesterday"),
+])
+def test_a_scheduled_run_of_another_form_stops_the_report(field, value):
+    def change(routes):
+        on_a_schedule()(routes)
+        routes[NIGHTLY]["workflow_runs"][0][field] = value
+
+    with pytest.raises(AdapterError, match="unexpected answer"):
+        scanned(change)
+
+
+# --- required checks that a job without a tool can have too ---
+
+
+def other_jobs(names, *texts, change=lambda routes: None):
+    """The required names that another job can have, with these workflow files at the release."""
+
+    def changed(routes):
+        for number, text in enumerate(texts):
+            add_workflow(routes, f".github/workflows/{number}.yml", text)
+        checks = {"required_status_checks": [{"context": name} for name in names]}
+        add_branch(routes, "main", rules=[{"type": "required_status_checks", "parameters": checks}])
+        change(routes)
+
+    return scanned(changed)[0].node("lookup_required-checks").attributes["other_jobs"]
+
+
+def plain(name=None, more=""):
+    """A file with one job without a tool, whose id is "build"."""
+    named = "" if name is None else f"    name: {name}\n"
+    return f"on: pull_request\njobs:\n  build:\n{named}{more}    steps:\n      - run: make\n"
+
+
+OPEN = "${{ matrix.name }}"
+
+
+@pytest.mark.parametrize("names, texts, expected", [
+    (["scan"], [CODEQL], []),
+    (["scan"], [CODEQL, plain()], []),
+    (["build", "scan"], [CODEQL.replace("scan:", "build:"), plain()], ["build"]),  # in another file
+    (["scan"], [CODEQL, plain("scan")], ["scan"]),
+    (["deploy", "scan"], [CODEQL + DEPLOY], ["deploy"]),  # in the same file
+    (["scan"], [CODEQL + DEPLOY.replace("runs-on", "name: scan\n    runs-on")], ["scan"]),
+    (["scan"], [CODEQL, plain("sc" + OPEN)], ["scan"]),  # only a part of the name is open
+    (["scan (a)"], [CODEQL, plain("scan", "    strategy: {}\n")], ["scan (a)"]),
+    (["build / scan"], [CODEQL, "on: push\njobs:\n  build:\n    uses: ./.github/workflows/0.yml\n"], ["build / scan"]),
+    (["osv / osv-scan"], [OSV], []),
+    # A name that is only an expression counts unless a job with a tool has the name literally.
+    (["scan"], [CODEQL, plain(OPEN)], []),
+    (["scan", "test"], [CODEQL, plain(OPEN)], ["test"]),
+    (["a"], [OPEN_NAME, plain(OPEN)], ["a"]),
+    (["scan"], [CODEQL, plain(OPEN), plain("scan")], ["scan"]),
+    ([], [CODEQL, plain()], []),
+    (["scan"], [CODEQL, "jobs: ["], []),  # a file that cannot be read does not block
+])
+def test_required_checks_that_another_job_can_have(names, texts, expected):
+    assert other_jobs(names, *texts) == expected
+
+
+def test_a_job_of_the_default_setup_has_its_name_literally():
+    def change(routes):
+        add_run(routes, 1, DEFAULT_SETUP, job(11, "Analyze (python)"), event="dynamic")
+
+    assert other_jobs(["Analyze (python)"], plain(OPEN), change=change) == []
+    assert other_jobs(["Analyze (python)"], plain(OPEN)) == ["Analyze (python)"]
+
+
+def test_two_names_that_look_equal_after_cleaning():
+    assert other_jobs(["a jo@example.org", "a mo@example.org", "b"], CODEQL) == ["a [email removed]"]
+    assert other_jobs(["scan jo@example.org"], CODEQL, plain("scan jo@example.org")) == ["scan [email removed]"]
+
+
+def test_files_without_a_tool_do_not_use_up_the_room_of_the_others():
+    long = plain() + "# " + "x" * 299_000
+
+    def change(routes):
+        for number in range(5):
+            add_workflow(routes, f".github/workflows/a{number}.yml", long)
+        add_workflow(routes, ".github/workflows/z.yml", CODEQL)
+        checks = {"required_status_checks": [{"context": "build"}]}
+        add_branch(routes, "main", rules=[{"type": "required_status_checks", "parameters": checks}])
+
+    graph, _ = scanned(change)
+    assert (lookup(graph)["result"], len(lookup(graph)["named"])) == ("looked", 1)
+    assert graph.node("lookup_required-checks").attributes["other_jobs"] == ["build"]
+
+
+def test_required_names_are_compared_fast():
+    from evgraph.adapters import _github_tools
+
+    jobs = "".join(f"  j{i}:\n    name: 'a${{{{ x }}}}{i}'\n" for i in range(499))
+    files, _ = _github_tools._parsed([(str(number), f"jobs:\n{jobs}") for number in range(20)])
+    assert len(files) == 20
+    read_fast(lambda size: _github_tools._other_jobs([f"a b{i}x" for i in range(size)], files, ()), size=400)

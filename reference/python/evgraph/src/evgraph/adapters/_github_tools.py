@@ -1,4 +1,4 @@
-"""Reads which known security tools GitHub shows as run for the released commit.
+"""Reads which known security tools GitHub shows as run, for the released commit and on a schedule.
 
 A workflow file says which step names a tool, and GitHub's record of the job says what became of that step.
 Only the jobs of workflows that name a tool are asked for. What was not read is counted, so that nothing is
@@ -13,9 +13,11 @@ from collections.abc import Collection, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Any
+from typing import Any, Callable
+from urllib.parse import quote
 
 from evgraph.adapters._github_client import GitHubError
+from evgraph.adapters._github_files import _text_batches, read_places
 from evgraph.adapters._github_release_data import (
     PARALLEL_REQUESTS,
     OptionalRead,
@@ -27,6 +29,7 @@ from evgraph.adapters._security_tools import CODE, Use, may_name_tool, table_of,
 from evgraph.adapters._workflows import (
     MAX_LENGTH,
     JobNames,
+    is_scheduled,
     load_workflow,
     osv_callers,
     osv_result,
@@ -68,6 +71,7 @@ class ToolRun:
     event: str
     branch: str | None
     commit_sha: str
+    run_started_at: datetime | None  # when the run was created, because a rerun changes GitHub's own "started"
     started_at: datetime | None  # of the job
 
 
@@ -84,6 +88,16 @@ class NamedTool:
 
 
 @dataclass(frozen=True)
+class Schedule:
+    """A tool in a workflow file at the release that also names a schedule."""
+
+    tool: str
+    kind: str
+    workflow: str
+    run_listed: bool | None  # whether GitHub lists a completed scheduled run of the file; None if it refused
+
+
+@dataclass(frozen=True)
 class ToolsRead:
     runs: OptionalRead  # how many runs GitHub lists for the commit
     found: tuple[ToolRun, ...]
@@ -91,11 +105,17 @@ class ToolsRead:
     unread_workflows: int  # files that did not come whole, or that name a tool and could not be parsed
     unread_runs: int  # runs of workflows with a tool whose jobs were not read
     all_runs_listed: bool = True  # False if there are more runs than GitHub lists
+    scheduled: tuple[ToolRun, ...] = ()  # in the newest scheduled run of each file in `schedules`
+    schedules: tuple[Schedule, ...] = ()
+    scheduled_refused: bool = False  # GitHub refused the scheduled runs of a file, or the jobs of one
+    scheduled_unread: int = 0  # scheduled runs whose workflow file was not read
+    scheduled_permission: str | None = None  # the one that the token lacks for these reads, if GitHub said so
+    other_jobs: tuple[str, ...] = ()  # required checks whose name a job without a tool can have too
 
 
 @dataclass(frozen=True)
 class WorkflowFile:
-    """A workflow file that names a tool."""
+    """A workflow file with the tools that it names."""
 
     path: str
     content: dict
@@ -121,12 +141,6 @@ def _workflow_file(path: str, content: dict) -> WorkflowFile:
     return WorkflowFile(path, content, tools_in_workflow(content), osv_callers(content), JobNames(content["jobs"]))
 
 
-def read_workflow(path: str, text: str) -> WorkflowFile | None:
-    """The file with its tools, if any. None if it cannot be parsed."""
-    content = load_workflow(text)
-    return None if content is None else _workflow_file(path, content)
-
-
 def _length_in_use(content: dict) -> int:
     """The length of the texts of all steps, with one that an alias repeats counted each time."""
     total = 0
@@ -138,14 +152,16 @@ def _length_in_use(content: dict) -> int:
 
 
 def _workflow_files(texts: Iterable[tuple[str, str | None]]) -> tuple[list[WorkflowFile], int]:
-    """The files that name a tool, and how many could not be read."""
+    """The files that may name a tool, and how many could not be read. A text is None if it did not come whole."""
+    texts = list(texts)
+    files, unread = _parsed((path, text) for path, text in texts if text is not None and may_name_tool(text))
+    return files, unread + sum(text is None for _, text in texts)
+
+
+def _parsed(texts: Iterable[tuple[str, str]]) -> tuple[list[WorkflowFile], int]:
+    """The files that can be parsed, up to MAX_CHARACTERS together, and the number of the others."""
     files, unread, room = [], 0, MAX_CHARACTERS
     for path, text in texts:
-        if text is None:
-            unread += 1
-            continue
-        if not may_name_tool(text):
-            continue
         content = None
         if len(text) <= min(MAX_LENGTH, room):
             content = load_workflow(text)
@@ -156,9 +172,7 @@ def _workflow_files(texts: Iterable[tuple[str, str | None]]) -> tuple[list[Workf
         if content is None:
             unread += 1
             continue
-        file = _workflow_file(path, content)
-        if file.tools:
-            files.append(file)
+        files.append(_workflow_file(path, content))
     return files, unread
 
 
@@ -271,6 +285,11 @@ _BY_CONCLUSION = {
 }
 
 
+def _created_at(run: dict) -> datetime | None:
+    created = run.get("created_at")
+    return None if created is None else parse_github_time(created)
+
+
 def _tool_run(use: Use, result: str, path: str, run: dict, job: dict) -> ToolRun:
     return ToolRun(
         tool=use.tool,
@@ -283,6 +302,7 @@ def _tool_run(use: Use, result: str, path: str, run: dict, job: dict) -> ToolRun
         event=run["event"],
         branch=run["head_branch"],
         commit_sha=run["head_sha"],
+        run_started_at=_created_at(run),
         started_at=None if job["started_at"] is None else parse_github_time(job["started_at"]),
     )
 
@@ -331,6 +351,7 @@ def checked_run(run: dict) -> dict:
     _check(all(isinstance(run[name], str) for name in ("path", "event", "head_sha")), "a run")
     _check(_COMMIT_ID.fullmatch(run["head_sha"]) is not None, "the commit of a run")
     _check(run["head_branch"] is None or isinstance(run["head_branch"], str), "the branch of a run")
+    _created_at(run)
     return run
 
 
@@ -390,14 +411,127 @@ def _listed_runs(client: Any, repo: str, commit: str) -> tuple[int, list[dict]]:
             break
     if len(runs) != expected:
         raise GitHubError(f"GitHub sent {len(runs)} of {expected} workflow runs. Run the command again.")
+    if len({run["id"] for run in runs}) < len(runs):  # a new run moved the others, so one can be missing
+        raise GitHubError("GitHub sent a workflow run twice. Run the command again.")
     _check(all(run["head_sha"] == commit for run in runs), "a list of runs of one commit")
     return total, runs
 
 
+def _in_parallel(read: Callable[[Any], Any], items: Iterable[Any]) -> list:
+    pool = ThreadPoolExecutor(max_workers=PARALLEL_REQUESTS)
+    try:
+        return list(pool.map(read, items))
+    finally:
+        pool.shutdown(cancel_futures=True)  # after an error, do not send the requests still waiting
+
+
+# --- on a schedule ---
+
+
+def _newest_scheduled(client: Any, repo: str, path: str) -> dict | None:
+    """The newest completed scheduled run of a workflow file, or None if GitHub lists none."""
+    name = quote(path.rpartition("/")[2], safe="")
+    answer = client.get(
+        f"/repos/{repo}/actions/workflows/{name}/runs", {"event": "schedule", "status": "completed", "per_page": 1}
+    )
+    total, listed = answer["total_count"], answer["workflow_runs"]
+    _check(_is_number(total) and isinstance(listed, list) and len(listed) == min(total, 1), "a list of scheduled runs")
+    if not listed:
+        return None
+    run = checked_run(listed[0])
+    _check(run["event"] == "schedule" and path_of(run, (path,)) == path, "a scheduled run of this workflow")
+    return run
+
+
+def _whole_text(answer: dict | None) -> str | None:
+    if not answer:  # null where the path does not exist, and an empty object where it is no file
+        return None
+    text, is_cut = answer["text"], answer["isTruncated"]
+    _check(isinstance(is_cut, bool) and (text is None or isinstance(text, str)), "a file")
+    return None if is_cut else text
+
+
+def _files_at(client: Any, repo: str, runs: dict[str, dict], sizes: dict[str, int]) -> list[tuple[str, str | None]]:
+    """The path and text of each workflow at the commit of its run. `sizes` are those at the release."""
+
+    def read(paths: list[str]) -> list[tuple[str, str | None]]:
+        places = [(runs[path]["head_sha"], path) for path in paths]
+        answers = read_optional(lambda: read_places(client, repo, places), None).answer or [None] * len(paths)
+        return [(path, _whole_text(answer)) for path, answer in zip(paths, answers)]
+
+    # One query, unless the files are many or large.
+    batches = _text_batches({path: sizes[path] for path in runs})
+    return [each for batch in _in_parallel(read, batches) for each in batch]
+
+
+def _with_schedules(
+    client: Any, repo: str, files: list[WorkflowFile], sizes: dict[str, int], read: ToolsRead
+) -> ToolsRead:
+    """Adds the newest scheduled run of each of these files that has a schedule. `files` name a tool.
+
+    A run is judged with the file at its own commit, which can differ from the one at the release.
+    """
+
+    def newest(file: WorkflowFile) -> OptionalRead:
+        return read_optional(lambda: _newest_scheduled(client, repo, file.path), _PERMISSION)
+
+    files = [file for file in files if is_scheduled(file.content)]
+    listed = _in_parallel(newest, files)
+    runs = {file.path: answer.answer for file, answer in zip(files, listed) if answer.answer is not None}
+    jobs = dict(zip(runs, _in_parallel(lambda run: read_jobs(client, repo, run), runs.values())))
+    at_the_run, unread = _workflow_files(_files_at(client, repo, runs, sizes))
+    answers = [*listed, *jobs.values()]
+    return replace(
+        read,
+        scheduled=tuple(
+            found
+            for file in at_the_run
+            if jobs[file.path].allowed
+            for found in judge_run(file, repo, runs[file.path], jobs[file.path].answer)
+        ),
+        schedules=tuple(
+            Schedule(tool, kind, file.path, file.path in runs if answer.allowed else None)
+            for file, answer in zip(files, listed)
+            for tool, kind in file.tools
+        ),
+        scheduled_refused=not all(answer.allowed for answer in answers),
+        scheduled_unread=unread,
+        scheduled_permission=next((each.missing_permission for each in answers if each.missing_permission), None),
+    )
+
+
+# --- names of required checks ---
+
+
+def _other_jobs(names: Iterable[str], files: list[WorkflowFile], found: Iterable[ToolRun]) -> tuple[str, ...]:
+    """Those of these names that a job without a known tool can have too.
+
+    A job whose name is only an expression can have any name, so it counts only if no job with a tool has the
+    name as it is written. The jobs of CodeQL's default setup have no file, and are known from their record.
+    """
+    in_setup = {run.job for run in found if run.workflow == DEFAULT_SETUP}
+    others = []
+    for name in names:
+        with_tool, without = {"exact"} if name in in_setup else set(), set()
+        for file in files:
+            for key, kind in file.names.fitting(name):
+                has_tool = text_of(key) in file.uses or text_of(key) in file.callers
+                (with_tool if has_tool else without).add(kind)
+        if without - {"expression"} or (without and "exact" not in with_tool):
+            others.append(name)
+    return tuple(others)
+
+
+# --- all of it ---
+
+
 def read_tools(client: Any, snapshot: ReleaseSnapshot) -> ToolsRead:
-    """The known tools in the workflows at the release, and in the runs that GitHub lists for its commit."""
+    """The known tools in the workflows at the release, in the runs that GitHub lists for its commit, and in the
+    newest scheduled runs of these workflows."""
     repo, commit = snapshot.repo, snapshot.range.release.commit_sha
-    files, unread_workflows = _workflow_files(snapshot.files.workflows)
+    texts = snapshot.files.workflows
+    readable, unread_workflows = _workflow_files(texts)
+    files = [file for file in readable if file.tools]
     listed = read_optional(lambda: _listed_runs(client, repo, commit), _PERMISSION)
     total, runs = listed.answer or (None, [])
     all_listed = listed.allowed and total == len(runs)
@@ -411,12 +545,7 @@ def read_tools(client: Any, snapshot: ReleaseSnapshot) -> ToolsRead:
     wanted = [(file, run) for path, file in by_path.items() for run in _newest(runs_of.get(path, []))]
     unread_runs = sum(len(runs_of.get(path, [])) for path in by_path) - len(wanted)
 
-    pool = ThreadPoolExecutor(max_workers=PARALLEL_REQUESTS)
-    try:
-        answers = list(pool.map(lambda pair: read_jobs(client, repo, pair[1]), wanted))
-    finally:
-        pool.shutdown(cancel_futures=True)  # after an error, do not send the requests still waiting
-
+    answers = _in_parallel(lambda pair: read_jobs(client, repo, pair[1]), wanted)
     found: list[ToolRun] = []
     for (file, run), jobs in zip(wanted, answers):
         if not jobs.allowed:
@@ -425,7 +554,12 @@ def read_tools(client: Any, snapshot: ReleaseSnapshot) -> ToolsRead:
             found += _judge_default_setup(run, jobs.answer)
         else:
             found += judge_run(file, repo, run, jobs.answer)
-    return ToolsRead(
+
+    required = snapshot.settings.rules.required_checks
+    if required:  # only then do the files without a tool matter
+        others = [(path, text) for path, text in texts if text is not None and not may_name_tool(text)]
+        readable += _parsed(others)[0]
+    read = ToolsRead(
         runs=replace(listed, answer=total),
         found=tuple(found),
         named=tuple(
@@ -436,4 +570,6 @@ def read_tools(client: Any, snapshot: ReleaseSnapshot) -> ToolsRead:
         unread_workflows=unread_workflows,
         unread_runs=unread_runs,
         all_runs_listed=all_listed or not listed.allowed,
+        other_jobs=_other_jobs(required, readable, found),
     )
+    return _with_schedules(client, repo, files, {path: len(text or "") for path, text in texts}, read)

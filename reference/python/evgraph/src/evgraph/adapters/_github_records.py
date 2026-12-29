@@ -59,7 +59,10 @@ _BRANCHES_PER_QUERY = 50  # pull requests of which only the branch is asked for
 _PACKAGES_PER_READ = 50
 _ADVISORY_ID = re.compile(r"GHSA(?:-[0-9A-Za-z]{4}){3}")
 
-_UPDATE_RULE = "requiredApprovingReviewCount requiresCodeOwnerReviews allowsForcePushes allowsDeletions"
+_UPDATE_RULE = (
+    "requiredApprovingReviewCount requiresCodeOwnerReviews allowsForcePushes allowsDeletions "
+    "requiredStatusCheckContexts"
+)
 _SIGNATURE = "signature { isValid state wasSignedByGitHub signer { login } }"  # never its email
 
 

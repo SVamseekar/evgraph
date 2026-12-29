@@ -106,6 +106,7 @@ class FilesRead:
     # Path and text of each workflow file that is no link. The text is None if it did not come whole.
     workflows: tuple[tuple[str, str | None], ...] = field(default=(), repr=False)
     test_folders: tuple[str, ...] = ()  # those in the top folder
+    test_folders_not_followed: tuple[str, ...] = ()  # links and submodules there with such a name
 
 
 def _is_link(entry: dict) -> bool:
@@ -364,6 +365,11 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
         digests=digests,
         workflows=tuple((entry["path"], texts.get(entry["path"])) for entry in workflows),
         test_folders=tuple(sorted(folders & _TEST_FOLDERS)),
+        test_folders_not_followed=tuple(
+            entry["path"]
+            for entry in listed
+            if entry["path"] in _TEST_FOLDERS and (_is_link(entry) or entry["mode"] == _SUBMODULE)
+        ),
     )
 
 
@@ -390,7 +396,12 @@ def _earlier_text(found: FoundFile, answer: dict | None) -> str | None:
 
 def _read_at(client: Any, repo: str, path: str, shas: list[str]) -> list[dict | None]:
     """What GitHub sends for one path at each commit."""
-    names = [json.dumps(f"{sha}:{path}") for sha in shas]
+    return read_places(client, repo, [(sha, path) for sha in shas])
+
+
+def read_places(client: Any, repo: str, places: list[tuple[str, str]]) -> list[dict | None]:
+    """What GitHub sends for each commit and path. None if nothing is there."""
+    names = [json.dumps(f"{sha}:{path}") for sha, path in places]
     selections = [f"object(expression: {name}) {{ ... on Blob {{ text isTruncated }} }}" for name in names]
     return _query(client, repo, selections, listed="file", missing_ok=True)
 

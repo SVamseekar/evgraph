@@ -736,6 +736,6 @@ class TestFolderFoundRule(_ToolRule):
             return met(f"The top folder has {what} named {listed(folders)}"), [lookup]
         if lookup.attributes["result"] == "incomplete":
             return did_not_look(f"Test folder: could not tell, because {PARTIAL_LISTING}"), [lookup]
-        if hidden := lookup.attributes.get("test_folders_not_followed"):
+        if hidden := lookup.attributes["test_folders_not_followed"]:
             return did_not_look(f"Test folder: could not tell, because {not_followed(hidden)}"), [lookup]
         return not_there("No test folder that evgraph knows by its name in the top folder"), [lookup]

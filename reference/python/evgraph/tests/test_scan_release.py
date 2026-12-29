@@ -131,7 +131,7 @@ def test_framework_none_gives_the_plain_report(fake_github, monkeypatch, none):
     install(monkeypatch, DEMO)
     report = scan_release(repo="o/r", token="t", framework=none)
     assert report.framework is None
-    assert "code-analysis" not in lookups(report)
+    assert "security-tools" not in lookups(report)
     assert "It is not a compliance verdict." in report.to_text()
     assert report.to_dict()
 
@@ -156,14 +156,14 @@ def test_chosen_framework_gives_the_framework_report(fake_github, monkeypatch, f
     install(monkeypatch, DEMO)
     report = scan_release(repo="o/r", token="t", framework=framework)
     assert report.framework.pack.framework == "demo"
-    assert "code-analysis" in lookups(report)
+    assert "security-tools" in lookups(report)
     assert "Demo Rules 1.0. The mapping was not reviewed by an expert." in report.to_text()
 
 
 def test_without_an_installed_pack_the_report_is_plain(fake_github):
     report = scan_release(repo="o/r", token="t")
     assert report.framework is None
-    assert "code-analysis" not in lookups(report)
+    assert "security-tools" not in lookups(report)
 
 
 # --- No output shows an open alert ---

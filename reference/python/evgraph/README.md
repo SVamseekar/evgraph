@@ -37,7 +37,10 @@ findings for whoever is reading the output.
   released.* Reads what GitHub recorded about one release: its changes, their
   reviews and their checks. With a framework it also looks for documents and files
   at the release tag, and for checksum, signature and SBOM files on the release.
-  It also reads the rules of the branch and the tag, signatures, attestations,
+  It looks for [known security
+  tools](https://github.com/SVamseekar/evgraph#known-security-tools) in the workflow
+  files, in the runs of the released commit and in scheduled runs. It also reads the
+  rules of the branch and the tag, with the checks that they require, signatures, attestations,
   whether the release is immutable, deployment environments and private
   vulnerability reporting. It counts handled Dependabot alerts, compares published
   advisories with GitHub's reviewed database and with the releases, and recognizes
@@ -59,12 +62,10 @@ findings for whoever is reading the output.
   expectations by default and can also fail on inconclusive findings for strict
   gates. It counts every finding, also of rules that a report by framework does
   not show. `ignore` (*not yet released*) takes the ids of rules to leave out of
-  the decision. For a report by framework, `fail_on_inconclusive=True` always
-  fails for now unless `ignore` holds `code-analysis-ran-on-release`, because
-  evgraph does not look for code analysis tools yet. With
-  `fail_on_inconclusive=False` the gate now also fails when a document or file was
-  not found, or when a rule about settings, signatures, advisories or alerts is not
-  met, which is so for nearly every release. Leave rules out with `ignore`, or use
+  the decision. For a report by framework, the gate now also fails by
+  default when a document or file was not found, or when a rule about security tools,
+  settings, signatures, advisories or alerts is not met, which is so for nearly every
+  release. Leave rules out with `ignore`, or use
   `framework="none"`.
 - **Adapters** — `Model Card` (JSON: model card + approval + deployment,
   linked into one graph), `dataset manifest` (CSV: one `Dataset` node per
@@ -115,6 +116,8 @@ pip install -e "reference/python/evgraph[mlflow]"
 - [`evgraph-rules`](https://pypi.org/project/evgraph-rules/) — installed
   automatically as a dependency, so a fresh `pip install evgraph` gets useful
   findings immediately, not an empty rule set.
+- `pyyaml>=6.0` — *not yet released.* Installed automatically; reads the workflow
+  files of a repository for `scan_release()`.
 - `mlflow>=2.0` — optional, only needed for the MLflow adapter
   (`pip install "evgraph[mlflow]"`).
 

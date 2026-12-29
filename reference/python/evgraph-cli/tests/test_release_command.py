@@ -474,7 +474,7 @@ def test_help_names_the_kinds_of_rules_that_can_fail_with_a_framework(monkeypatc
     with pytest.raises(SystemExit):
         main(["release", "--help"])
     text = " ".join(capsys.readouterr().out.split())
-    assert "settings, signatures, attestations, advisories or handled alerts is not met" in text
+    assert "security tools, settings, signatures, attestations, advisories or handled alerts is not met" in text
 
 
 ALERTS = "/repos/o/r/dependabot/alerts"

@@ -74,15 +74,35 @@ form `vX.Y.Z`.
     and the updates by common file names. Other updates are not recognized.
 
   Advisories and alerts are those of the day of the report.
-- 43 rules about a release. Seven are about its history, changes and checks:
+- **Known security tools.** With a framework, `evgraph release` also reports which
+  security tools of a fixed list ran on the released commit, which ran on a schedule, and
+  which the rules of the branch require. The
+  [README](README.md#known-security-tools) has the list, of 2026-12-26, and the limits.
+  - A tool is recognized by its command or action in a workflow file at the released
+    commit, and by the same step in GitHub's record of the run, never by the name of a
+    job. A tool that is not on the list is not recognized.
+  - "Ran and finished" says nothing about what the tool found. If the step failed, if
+    the file can hide a failure, or if the run may have looked at other code, the answer
+    is "could not tell".
+  - Scheduled scans and required checks are those of the day of the report.
+  - A report needs a few more requests. In seven releases tried, it was 1 to 14
+    requests out of 40 to 406 in all.
+- **`evgraph` now depends on `pyyaml>=6.0`**, to read workflow files.
+- 53 rules about a release. Six are about its history, changes and checks:
   `release-history-continuous`, `change-has-pull-request`,
   `change-reviewed-by-second-person`, `approval-covers-merged-code`,
-  `checks-passed-before-merge`, `release-checks-passed` and
-  `code-analysis-ran-on-release`. They say nothing about other kinds of
-  evidence, so existing scans give the same findings. The last one is a
-  placeholder: it says that evgraph did not look for a code analysis tool, or
-  that GitHub did not show evgraph the workflow runs of the released commit, and
-  only in a report by framework.
+  `checks-passed-before-merge` and `release-checks-passed`. They say nothing about
+  other kinds of evidence, so existing scans give the same findings.
+- 11 more are about security tools and tests, and speak only in a report by
+  framework:
+  - 4 about the released commit: `code-analysis-ran-on-release`,
+    `dependency-scan-ran-on-release`, `security-test-ran-on-release` and
+    `security-tool-ran-on-release`.
+  - 4 about the rules of the branch: `security-check-required-by-branch-rule`,
+    `code-analysis-required-by-branch-rule`, `security-test-required-by-branch-rule`
+    and `required-security-check-ran-on-release`.
+  - `scheduled-security-scan-ran`, `security-tool-named-in-workflow` and
+    `test-folder-found`.
 - 19 more are about documents and files, and also speak only in a report by
   framework:
   - 11 about documents: `security-policy-found`, `threat-model-found`,
@@ -108,9 +128,12 @@ form `vX.Y.Z`.
   `fixed-version-released`, `dependabot-alerts-handled`, `dependabot-alerts-fixed`,
   `dependency-update-merged` and `build-tool-update-merged`.
 - **With a framework, plain `--gate` now also fails when a document or file was not
-  found, or when a rule about settings, signatures, advisories or alerts is not
-  met**, which is so for nearly every release. Leave rules out with `--ignore RULE`,
-  or use `--framework none`. The rules about advisories and alerts are:
+  found, or when a rule about security tools, settings, signatures, advisories or
+  alerts is not met**, which is so for nearly every release. Leave rules out with
+  `--ignore RULE`, or use `--framework none`. Each of the 11 rules about security tools
+  and tests is not met when its answer is "not there", for example when evgraph
+  recognized no tool of its list. A scan step that failed is "could not tell", which
+  only `--gate --strict` counts. The rules about advisories and alerts are:
   - `advisory-published`, `advisory-agrees-with-database` and
     `fixed-version-released`. All three are not met for a project without a published
     advisory. The second is also not met when the database does not match an advisory,
@@ -130,15 +153,14 @@ form `vX.Y.Z`.
   - A first release fails `--gate --strict`, because
     `release-history-continuous` has no earlier release to compare with. With a
     framework, plain `--gate` also fails when a document or file was not found, or
-    a rule about settings, signatures, advisories or alerts is not met, as described
-    above.
+    a rule about security tools, settings, signatures, advisories or alerts is not met,
+    as described above.
 - **`evgraph-ssdf`**, a fifth package: NIST SSDF 1.1 as a framework pack. It
   holds data only. With it installed, `evgraph release` reports by the 42 tasks
-  of the SSDF. Rules are linked to 26 tasks. For 14 of these the report can show
+  of the SSDF. Rules are linked to 30 tasks. For 21 of these the report can show
   something that GitHub itself recorded, and for RV.2.1 that GitHub's reviewed
-  database agrees with an advisory; the others can only say "Found only". For
-  4 other tasks the report says that evgraph does not check them yet, and for the
-  last 12 that they cannot be seen in a repository.
+  database agrees with an advisory; the other 8 can only say "Found only". For the
+  last 12 tasks the report says that they cannot be seen in a repository.
   For PW.7.2 the report also shows approvals that do not cover the last commit
   of a pull request, as a related line that does not change the status. NIST did
   not make or endorse the pack.
@@ -155,11 +177,6 @@ form `vX.Y.Z`.
   framework, if there is one. A report by framework is text only. `--gate` counts
   every rule, also ones that this report does not show. When it fails on such a
   report, evgraph prints up to five reasons to stderr.
-- **With a framework, `--gate --strict` fails for every release for now**,
-  because evgraph does not look for code analysis tools yet and
-  `code-analysis-ran-on-release` always answers "could not tell". To leave that
-  rule out, add `--ignore code-analysis-ran-on-release` or use
-  `--framework none`.
 - **Framework packs** from any package: data files in OSCAL's catalog format,
   registered under the entry point group `evgraph.packs`. `load_framework()`
   finds and checks one. See `docs/specs/PES-v0.1.md`.

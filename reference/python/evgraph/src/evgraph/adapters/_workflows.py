@@ -119,14 +119,15 @@ def is_scheduled(workflow: dict) -> bool:
     return bool(table_of(workflow.get("on")).get("schedule"))
 
 
-# A workflow of the same repository, at the same commit.
-_OWN_WORKFLOW = re.compile(r"[.$]/(\.github/workflows/[^/@]+\.ya?ml)")
+def called_files(workflow: dict, repo: str) -> set[str]:
+    """The paths of the workflow files of this repository that the jobs of a file call.
 
-
-def called_files(workflow: dict) -> set[str]:
-    """The paths of the workflow files of this repository that the jobs of a file call."""
-    calls = (_OWN_WORKFLOW.fullmatch(text_of(table_of(job).get("uses"))) for job in workflow["jobs"].values())
-    return {call[1] for call in calls if call}
+    A call that names the repository also names a commit, so the file there can differ from the one at the release.
+    """
+    file = r"(\.github/workflows/[^/@]+\.ya?ml)"
+    own = re.compile(rf"[.$]/{file}|(?i:{re.escape(repo)})/{file}@.+")
+    calls = (own.fullmatch(text_of(table_of(job).get("uses"))) for job in workflow["jobs"].values())
+    return {call[1] or call[2] for call in calls if call}
 
 
 # --- the tools of a file ---

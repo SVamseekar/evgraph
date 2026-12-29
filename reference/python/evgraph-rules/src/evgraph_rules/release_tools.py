@@ -40,6 +40,7 @@ _THE_COMMIT = "the released commit"
 _REMOVES_OLD = "GitHub removes old runs after some time"
 _CUT = "GitHub sent only part of the list of files or of workflow runs"
 _NO_SCHEDULED = "Evgraph did not recognize a scheduled run of a known security tool"
+_NONE_TODAY = f"Today, {_NO_SCHEDULED[0].lower()}{_NO_SCHEDULED[1:]}"
 _DEFAULT_SETUP = "dynamic/"  # the start of the "workflow" of a run of CodeQL's default setup, which has no file
 # The conclusions of a check that show that it ran. One that was cancelled may not have started.
 _RAN = frozenset({"success", "failure", "neutral", "timed_out"})
@@ -359,6 +360,7 @@ class ScheduledSecurityScanRanRule(_ToolRule):
     id = "scheduled-security-scan-ran"
     name = "A scheduled security scan ran"
     place = "scheduled-tools"
+    second_place = "security-tools"
 
     def _answer(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
         runs = release.linked(release.target.id, "HAS_SCHEDULED_TOOL_RUN")
@@ -410,29 +412,45 @@ def _no_scheduled_run(release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
     found = lookup.attributes
     if answer := _open_or_seen_today(found):
         return answer, [lookup]
-    files = release.lookup("security-tools")
-    at_the_release = [] if files is None else [files]
+    at_the_release = release.lookup("security-tools")
     if found["result"] == "incomplete":
-        none = f"Today, {_NO_SCHEDULED[0].lower()}{_NO_SCHEDULED[1:]}"
-        return left_open(f"{none}, but it may not have seen all workflow files and scheduled runs"), at_the_release
+        unseen = "but it may not have seen all workflow files and scheduled runs"
+        return left_open(f"{_NONE_TODAY}, {unseen}"), [at_the_release]
     if called := found["called"]:
-        return left_open(_can_start(called)), at_the_release
-    runs = release.linked(release.target.id, "HAS_TOOL_RUN")
-    if in_setup := [run for run in runs if run.attributes["workflow"].startswith(_DEFAULT_SETUP)]:
+        return left_open(_can_start(called)), [at_the_release]
+    if at_the_release.attributes["default_setup_listed"]:
+        runs = release.linked(release.target.id, "HAS_TOOL_RUN")
+        in_setup = [run for run in runs if run.attributes["workflow"].startswith(_DEFAULT_SETUP)]
         return left_open(
             f"GitHub lists a run of CodeQL's default setup for {_THE_COMMIT}. It does not mark scheduled runs of this "
             "setup, so evgraph could not tell whether there are any"
-        ), in_setup
+        ), in_setup or [at_the_release]
     schedules = found["schedules"]
-    if not schedules:
-        return not_there(_NO_SCHEDULED), [lookup]
+    seen = _without_a_run(schedules) if schedules else _NONE_TODAY
+    if answer := _default_setup_may_have_run(seen, at_the_release.attributes):
+        return answer, [at_the_release]
+    return (not_there(seen), [at_the_release]) if schedules else (not_there(_NO_SCHEDULED), [lookup])
+
+
+def _default_setup_may_have_run(seen: str, on_commit: dict) -> Answer | None:
+    """The answer if evgraph cannot know whether CodeQL's default setup ran on the released commit."""
+    unknown = "so evgraph could not tell whether CodeQL's default setup ran, which can have a schedule too"
+    if on_commit["result"] == "not-allowed":
+        return not_shown(f"{seen}. GitHub did not show evgraph the workflow runs of {_THE_COMMIT}, {unknown}")
+    if on_commit["default_setup_listed"] is None:
+        return left_open(f"{seen}. GitHub lists only part of the workflow runs of {_THE_COMMIT}, {unknown}")
+    if on_commit["older_than_90_days"]:
+        return _may_be_deleted(f"{seen}. {_REMOVES_OLD}, {unknown}")
+    return None
+
+
+def _without_a_run(schedules: list[dict]) -> str:
     # Only completed runs are asked for, so one that is still going on may exist.
     if len(_files(schedules)) == 1:
         has, it = f"{_file(schedules[0])} has a schedule and names {listed(_tools(schedules))}", "it"
     else:
         has, it = _naming(schedules, "workflow files with a schedule"), "these files"
-    statement = f"At the release, {has}; today GitHub lists no completed scheduled run of {it}"
-    return not_there(statement), at_the_release
+    return f"At the release, {has}; today GitHub lists no completed scheduled run of {it}"
 
 
 def _can_start(called: list[dict]) -> str:

@@ -122,6 +122,8 @@ class ToolsRead:
     unread_workflows: int  # files that did not come whole, or that name a tool and could not be parsed
     unread_runs: int  # runs of workflows with a tool whose jobs were not read
     all_runs_listed: bool = True  # False if there are more runs than GitHub lists
+    # Whether GitHub lists a run of CodeQL's default setup for the commit. None if it showed no runs, or not all.
+    default_setup_listed: bool | None = False
     scheduled: tuple[ToolRun, ...] = ()  # in the newest scheduled run of each file in `schedules`
     schedules: tuple[Schedule, ...] = ()
     called: tuple[Called, ...] = ()
@@ -299,6 +301,8 @@ def _result(job: dict, recorded: _Recorded, event: str) -> str:
             return "running"
         return "unclear" if job["steps"] else "steps-deleted"
     result = _BY_CONCLUSION.get(recorded.step["conclusion"], "unclear")
+    if result == "running" and job["conclusion"] is not None:  # GitHub does not say how the step ended
+        return "unclear"
     if result != "finished":
         return result
     if not recorded.use.clear:  # first, because a scheduled run of other code still counts for something
@@ -533,24 +537,25 @@ def _with_schedules(
     )
 
 
-def _called(files: list[WorkflowFile]) -> tuple[Called, ...]:
+def _called(files: list[WorkflowFile], repo: str) -> tuple[Called, ...]:
     """For each file with a schedule and without a tool, the tools of the nearest file with one that it can start.
 
     A file with a tool and a schedule is left out, because its own scheduled runs are asked for.
     """
-    callers: dict[str, list[str]] = {}
+    callers: dict[str, list[WorkflowFile]] = {}
     for file in files:
-        for path in called_files(file.content):
-            callers.setdefault(path, []).append(file.path)
+        for path in called_files(file.content, repo):
+            callers.setdefault(path, []).append(file)
     with_tool = {file.path: file for file in files if file.tools and file.is_callable}
     starts: dict[str, str] = {}  # a file -> the nearest one with a tool that it can start
     to_visit = deque((path, path) for path in with_tool)
     while to_visit:
         path, target = to_visit.popleft()
         for caller in callers.get(path, ()):
-            if caller not in starts:
-                starts[caller] = target
-                to_visit.append((caller, target))
+            if caller.path not in starts:
+                starts[caller.path] = target
+                if caller.is_callable:
+                    to_visit.append((caller.path, target))
     return tuple(
         Called(tool, kind, starts[file.path], file.path)
         for file in files
@@ -627,7 +632,7 @@ def read_tools(client: Any, snapshot: ReleaseSnapshot) -> ToolsRead:
     calling = [each for each in others if _CALL in each[1]] if any(file.is_callable for file in files) else []
     callers, unread_callers = _parsed(calling)
     readable += callers
-    called = _called(readable)
+    called = _called(readable, repo)
     required = snapshot.settings.rules.required_checks
     if required:
         done = {path for path, _ in calling}
@@ -643,6 +648,7 @@ def read_tools(client: Any, snapshot: ReleaseSnapshot) -> ToolsRead:
         unread_workflows=unread_workflows,
         unread_runs=unread_runs,
         all_runs_listed=all_listed or not listed.allowed,
+        default_setup_listed=DEFAULT_SETUP in runs_of or (False if all_listed else None),
         called=called,
         scheduled_unread=unread_callers,
         other_jobs=_other_jobs(required, readable, found),

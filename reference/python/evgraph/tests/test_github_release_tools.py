@@ -122,6 +122,7 @@ def test_the_lookup():
         "named": [named()],
         "unread_workflows": 0,
         "unread_runs": 0,
+        "default_setup_listed": False,
         "list_version": LIST_VERSION,
     }
 
@@ -188,6 +189,9 @@ def test_a_waiting_job_can_come_without_steps():
     (job(11, "scan", CHECKOUT, (ANALYZE, None), conclusion="cancelled"), "push", "not-run"),
     (job(11, "scan", CHECKOUT, (ANALYZE, "skipped"), conclusion="cancelled"), "push", "not-run"),
     (job(11, "scan", "Other step", conclusion="cancelled"), "push", "not-run"),
+    # the job ended, but GitHub does not say how the step did
+    *((job(11, "scan", CHECKOUT, (ANALYZE, None), conclusion=ended), "push", "unclear")
+      for ended in ("success", "failure", "timed_out")),
     (job(11, "scan", conclusion=None), "push", "running"),
     (job(11, "scan", CHECKOUT, conclusion=None), "push", "running"),
     (job(11, "scan", CHECKOUT, (ANALYZE, None), conclusion=None), "push", "running"),
@@ -310,6 +314,8 @@ CONTROL = "Check that the scan completed"
     (job(11, "osv / osv-scan", "Checkout", conclusion=None), "push", "running"),
     (job(11, "osv / osv-scan"), "push", "steps-deleted"),
     (job(11, "osv / osv-scan", ("Run scanner", None), conclusion="cancelled"), "push", "not-run"),
+    (job(11, "osv / osv-scan", ("Run scanner", None), conclusion="failure"), "push", "unclear"),
+    (job(11, "osv / osv-scan", ("Run scanner", None), conclusion=None), "push", "running"),
     (job(11, "osv", conclusion="skipped"), "push", "not-run"),  # GitHub does not name the called job then
 ])
 def test_osv_scanner_as_a_reusable_workflow(recorded, event, result):
@@ -343,6 +349,7 @@ def test_refused_runs_do_not_stop_the_report(answer, permission):
         "named": [named(run_listed=None)],
         "unread_workflows": 0,
         "unread_runs": 0,
+        "default_setup_listed": None,
         "list_version": LIST_VERSION,
         **permission,
     }
@@ -818,6 +825,17 @@ def but(change, route, answer):
     return changed
 
 
+def recent(change):
+    """GitHub keeps the runs of a new release."""
+
+    def with_date(routes):
+        change(routes)
+        yesterday = datetime.now(timezone.utc) - timedelta(days=1)
+        routes["/repos/o/r/releases/latest"]["published_at"] = yesterday.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    return with_date
+
+
 def scheduled_lookup(graph):
     return graph.node("lookup_scheduled-tools").attributes
 
@@ -874,7 +892,7 @@ def test_the_file_of_the_run_hides_a_failure_that_the_one_at_the_release_does_no
 
 
 def test_a_workflow_without_a_scheduled_run():
-    change = but(on_a_schedule(), NIGHTLY, {"total_count": 0, "workflow_runs": []})
+    change = recent(but(on_a_schedule(), NIGHTLY, NO_RUN))
     graph, client = scanned(change)
     assert tool_runs(graph) == []
     found = scheduled_lookup(graph)
@@ -931,7 +949,7 @@ def test_what_was_seen_stays_beside_a_refusal():
     CODEQL, PLAIN, SCHEDULED.replace("    - cron: '0 0 * * 0'\n", ""),
     SCHEDULED.replace("\n    - cron: '0 0 * * 0'", " []")])
 def test_without_a_tool_and_a_schedule_nothing_is_asked(text):
-    graph, client = scanned(lambda routes: add_workflow(routes, FILE, text))
+    graph, client = scanned(recent(lambda routes: add_workflow(routes, FILE, text)))
     assert not [route for route in client.requests if "/actions/workflows/" in route]
     assert scheduled_lookup(graph) == {
         "place": "scheduled-tools", "result": "looked", "schedules": [], "called": [], "as_of": "scan"}
@@ -1263,7 +1281,7 @@ TODAY = "(as of today, not at the release)"
 
 
 def test_the_report_says_what_is_of_the_release_and_what_of_today(monkeypatch):
-    text = report_text(but(on_a_schedule(), NIGHTLY, NO_RUN), monkeypatch)
+    text = report_text(recent(but(on_a_schedule(), NIGHTLY, NO_RUN)), monkeypatch)
     expected = (
         "At the release, scan.yml has a schedule and names CodeQL; "
         "today GitHub lists no completed scheduled run of it."
@@ -1317,6 +1335,9 @@ def files(**texts):
     files(scan=CALLED, night=calling(FILE, prefix="$/")),
     files(scan=CODEQL.replace("on: push", "on: [push, workflow_call]"), night=calling(FILE)),
     files(scan=CALLED, middle=calling(FILE, "on: workflow_call"), night=calling(MIDDLE)),
+    # the repository itself, by its name
+    files(scan=CALLED, night=calling(f"{FILE}@main", prefix="o/r/")),
+    files(scan=CALLED, night=calling(f"{FILE}@v1/x", prefix="O/R/")),
 ])
 def test_a_scheduled_file_that_calls_one_with_a_tool(change):
     graph, client = scanned(change)
@@ -1335,12 +1356,18 @@ def test_a_scheduled_file_that_calls_one_with_a_tool(change):
     files(scan=CODEQL, night=calling(FILE), other=CALLED),
     files(scan=CALLED, night=calling(OTHER)),
     files(scan=CALLED, night=calling(FILE, prefix="other/repo/")),
+    files(scan=CALLED, night=calling(f"{FILE}@main", prefix="other/repo/")),
+    files(scan=CALLED, night=calling(f"{FILE}@main", prefix="o/r2/")),
+    files(scan=CALLED, night=calling(f"{FILE}@", prefix="o/r/")),
+    files(scan=CALLED, night=calling(f"{FILE}@main")),
+    files(scan=CALLED, night=calling(f"{OTHER}@main", prefix="o/r/")),  # not there at the release
+    files(scan=CALLED, middle=calling(FILE, "on: push"), night=calling(MIDDLE)),  # the one between cannot be called
     files(scan=CALLED, night=PLAIN),
     files(middle=calling(NIGHT), night=calling(MIDDLE)),  # a circle
     files(scan=CALLED + calling(FILE).partition("jobs:\n")[2]),  # calls itself
 ])
 def test_a_scheduled_file_that_calls_no_tool(change):
-    graph, _ = scanned(change)
+    graph, _ = scanned(recent(change))
     assert scheduled_lookup(graph)["called"] == []
     assert sentence(graph) == "Evgraph did not recognize a scheduled run of a known security tool"
 
@@ -1348,7 +1375,7 @@ def test_a_scheduled_file_that_calls_no_tool(change):
 def test_a_calling_file_with_a_tool_and_without_a_run_started_nothing():
     text = SCHEDULED + calling(OTHER).partition("jobs:\n")[2]
     change = files(scan=text, other=CALLED)
-    graph, _ = scanned(but(change, NIGHTLY, NO_RUN))
+    graph, _ = scanned(recent(but(change, NIGHTLY, NO_RUN)))
     assert scheduled_lookup(graph)["called"] == []
     assert sentence(graph).endswith("today GitHub lists no completed scheduled run of it")
 
@@ -1360,12 +1387,56 @@ def test_a_calling_file_that_cannot_be_read():
     assert sentence(graph) == UNSEEN
 
 
-def test_the_default_setup_can_run_on_a_schedule():
-    recorded = job(11, "Analyze (python)")
-    graph, _ = scanned(lambda routes: add_run(routes, 1, DEFAULT_SETUP, recorded, event="dynamic"))
+def in_default_setup(routes):
+    add_run(routes, 1, DEFAULT_SETUP, job(11, "Analyze (python)"), event="dynamic")
+
+
+@pytest.mark.parametrize("change", [
+    in_default_setup,
+    *(but(in_default_setup, f"{RUNS}/1/jobs", answer) for answer in (not_found(), refused("no"))),
+])
+def test_the_default_setup_can_run_on_a_schedule(change):
+    graph, _ = scanned(change)
+    assert lookup(graph)["default_setup_listed"] is True
     assert sentence(graph) == (
         "GitHub lists a run of CodeQL's default setup for the released commit. It does not mark scheduled runs of "
         "this setup, so evgraph could not tell whether there are any")
+
+
+MAY_HAVE_RUN = "so evgraph could not tell whether CodeQL's default setup ran, which can have a schedule too"
+
+
+@pytest.mark.parametrize("answer", [not_found(), refused("no"), refused(BY_INTEGRATION)])
+def test_without_the_runs_of_the_commit_no_scheduled_scan_is_called_missing(answer, monkeypatch):
+    change = recent(but(lambda routes: None, RUNS, answer))
+    assert sentence(scanned(change)[0]) == (
+        "Today, evgraph did not recognize a scheduled run of a known security tool. "
+        f"GitHub did not show evgraph the workflow runs of the released commit, {MAY_HAVE_RUN}")
+    text = report_text(change, monkeypatch)
+    assert MAY_HAVE_RUN in text and TODAY not in text and "Reason: not there" not in text
+
+
+def test_a_cut_list_of_runs_can_hide_the_default_setup():
+    graph, _ = scanned(recent(many_runs(1200, 1200)))
+    assert lookup(graph)["default_setup_listed"] is None
+    assert sentence(graph) == (
+        "Today, evgraph did not recognize a scheduled run of a known security tool. "
+        f"GitHub lists only part of the workflow runs of the released commit, {MAY_HAVE_RUN}")
+
+
+def test_a_run_of_the_default_setup_in_a_cut_list():
+    def change(routes):
+        many_runs(1200, 1200)(routes)
+        routes[RUNS]["workflow_runs"][5]["path"] = DEFAULT_SETUP
+        routes[f"{RUNS}/{routes[RUNS]['workflow_runs'][5]['id']}/jobs"] = not_found()
+
+    assert lookup(scanned(change)[0])["default_setup_listed"] is True
+
+
+def test_the_runs_of_an_old_release_may_be_deleted():
+    assert sentence(scanned()[0]) == (
+        "Today, evgraph did not recognize a scheduled run of a known security tool. "
+        f"GitHub removes old runs after some time, {MAY_HAVE_RUN}")
 
 
 def test_many_files_that_call_each_other_are_read_fast():
@@ -1376,7 +1447,7 @@ def test_many_files_that_call_each_other_are_read_fast():
         jobs = "".join(f"  j{i}:\n    uses: ./.github/workflows/{i}.yml\n" for i in range(size // 4, size // 4 + 40))
         texts += [(f".github/workflows/{i}.yml", f"on: workflow_call\njobs:\n{jobs}") for i in range(size)]
         parsed, _ = _github_tools._parsed(texts)
-        _github_tools._called(parsed)
+        _github_tools._called(parsed, "o/r")
 
     read_fast(read, size=160)
 

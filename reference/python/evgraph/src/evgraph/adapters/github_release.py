@@ -83,7 +83,9 @@ A framework report also looks at these places:
   the file. "incomplete" means that the list of files was cut, that the commit has more runs than the 1,000 that
   GitHub lists, or that something was not read: "unread_workflows" counts files that evgraph could not read, and
   "unread_runs" the runs of a workflow with a tool whose jobs it did not read. It reads the newest 10 of each
-  workflow, scheduled ones after all others.
+  workflow, scheduled ones after all others. "default_setup_listed" says whether GitHub lists a run of CodeQL's
+  default setup for the commit (null if GitHub did not show that); such a setup has no file, and GitHub does not mark
+  its scheduled runs.
   "list_version" is the date of the list. GitHub deletes old runs and their steps after some time, so
   "older_than_90_days" says whether the release was published more than 90 days before the scan.
 
@@ -477,6 +479,7 @@ class _Builder:
             ],
             "unread_workflows": tools.unread_workflows,
             "unread_runs": tools.unread_runs,
+            "default_setup_listed": tools.default_setup_listed,
             "list_version": LIST_VERSION,
             "older_than_90_days": self.observed_at - self.snapshot.range.release.published_at > _RUNS_MAY_BE_DELETED,
             **({} if permission is None else {"missing_permission": permission}),

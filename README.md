@@ -180,6 +180,9 @@ does not let them read checks.
 
 - `--since TAG` chooses what to compare with. Without it, evgraph takes the
   release before.
+- There is no report if the released commit, or the last commit of one of its pull
+  requests, has more than 1,000 check suites. GitHub lists only 1,000, so evgraph cannot
+  read all checks.
 - `--format` also accepts `json`, `markdown`, `sarif` and `oscal`. With a
   framework package installed, add `--framework none` to use them.
 - `--gate` returns exit code `1` for unmet expectations, and `--gate --strict`
@@ -214,8 +217,8 @@ repository itself. Email addresses and open alerts are never recorded.
 
 With `evgraph-ssdf` installed, `evgraph release` reports by the tasks of
 [NIST SSDF 1.1](https://doi.org/10.6028/NIST.SP.800-218), a list of 42 tasks
-for secure software development. This is a part of a report; `...` marks what is
-left out here:
+for secure software development. This is a part of a report; `...` marks the
+questions that are left out here:
 
 ```bash
 evgraph release v0.2.0 --repo SVamseekar/evgraph --framework ssdf
@@ -283,9 +286,9 @@ What happens when someone finds a vulnerability?
   RV.1.1  GitHub did not show evgraph the Dependabot alerts (as of today, not at the release).
           Private vulnerability reporting is switched off (as of today, not at the release).
           Reason: not there; not allowed to look.
-
-  ...
-
+  RV.1.2  Evgraph did not recognize a scheduled run of a known security tool (as of today, not at
+          the release).
+          Reason: not there.
   RV.2.1  There is no published advisory to compare (as of today, not at the release).
           No published advisory. This does not say whether there were vulnerabilities (as of today,
           not at the release).
@@ -482,9 +485,14 @@ What to know about the answers:
 - **Scheduled scans are those of today**, not of the day of the release. Evgraph asks
   for the newest completed scheduled run of each workflow file at the release that has
   a schedule and names a known tool. The run may have looked at newer code than that of
-  the release. If evgraph finds no such run, the answer can still be "could not tell".
-  For example, GitHub does not mark scheduled runs of CodeQL's default setup, and a file
-  with a schedule can start another workflow file that names the tool.
+  the release. If evgraph finds no such run, it says "not there" only when nothing
+  can hide one. Otherwise it could not tell, for example when:
+  - CodeQL's default setup ran on the released commit, or may have. It can have a
+    schedule, and GitHub does not mark its scheduled runs. It may have run when GitHub
+    did not show the runs of the released commit or listed only a part of them, or when
+    the release is older than 90 days, because GitHub deletes old runs.
+  - A file with a schedule names no tool itself, but can start another workflow file
+    that does.
 - **Required checks are those of today too.** Evgraph reads which checks the rules of
   the branch require, and looks on the released commit for a job of that name that
   names a known tool. If a job without one can have the same name, evgraph could not

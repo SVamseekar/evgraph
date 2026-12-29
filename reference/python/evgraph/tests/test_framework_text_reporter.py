@@ -635,7 +635,10 @@ def test_signatures_and_immutability_are_not_marked_as_of_today():
     assert "as of today" not in text
 
 
-SCAN = """on: [push, schedule]
+SCAN = """on:
+  push:
+  schedule:
+    - cron: "0 0 * * 0"
 jobs:
   scan:
     steps:

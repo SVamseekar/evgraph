@@ -417,6 +417,7 @@ ABOUT_TOOLS = [
     "scheduled-security-scan-ran",
     "security-check-required-by-branch-rule",
     "security-test-required-by-branch-rule",
+    "security-tool-named-in-workflow",
 ]
 
 
@@ -432,8 +433,8 @@ def test_strict_gate_passes_when_known_tools_ran(demo_pack, clean_release, capsy
     required = {"required_status_checks": [{"context": "scan"}]}
     fakes.add_branch(routes, "main", rules=[{"type": "required_status_checks", "parameters": required}])
 
-    others = [rule_id for rule_id in SETTINGS_RULES if rule_id not in ABOUT_TOOLS]
-    ignored = _ignore([*_rules_about_files(), *others, *UPDATES])
+    others = [rule_id for rule_id in [*_rules_about_files(), *SETTINGS_RULES] if rule_id not in ABOUT_TOOLS]
+    ignored = _ignore([*others, *UPDATES])
     assert main(["release", "--repo", "o/r", "--gate", "--strict", *ignored]) == 0
     assert [line for line in capsys.readouterr().err.splitlines() if ": gate: " in line] == []
 

@@ -73,7 +73,9 @@ def tasks(text) -> dict[str, str]:
 
 def test_a_tool_that_ran_is_under_its_tasks(report):
     said = tasks(report(codeql_ran))
-    assert RAN in said["PW.7.2"] and "Recorded by GitHub." in said["PW.7.2"]
+    assert said["PW.7.2"].endswith(
+        f"{RAN} Recorded by GitHub. Does not show that a reviewer looked for security problems."
+    )
     assert said["PO.3.3"] == f"{RAN} Recorded by GitHub. Does not show that records are complete, reviewed or kept."
     assert "Related: The workflow file scan.yml names CodeQL. Reason: not there." in said["PO.3.1"]
     # A code analysis tool is no dependency scanner and no security test.
@@ -95,6 +97,29 @@ def test_a_required_check_that_runs_a_tool(report):
     assert "Recorded by GitHub" not in said["PW.8.1"]
 
 
+def test_a_dependency_scanner_and_a_fuzzer_that_ran(report):
+    fuzzers = "google/clusterfuzzlite/actions/run_fuzzers@v1"
+
+    def change(routes):
+        tools = f"      - run: govulncheck ./...\n      - uses: {fuzzers}\n"
+        fakes.add_workflow(routes, FILE, CODEQL.replace("      - uses: github/codeql-action/analyze@v4\n", tools))
+        steps = ("Run actions/checkout@v7", "Run govulncheck ./...", f"Run {fuzzers}")
+        fakes.add_run(routes, 1, FILE, fakes.job(11, "scan", *steps))
+        fakes.add_checks(routes, "new", [fakes.check_run(11, "scan")])
+        require(routes, "scan")
+
+    said = tasks(report(change))
+    assert said["PW.4.4"].startswith("govulncheck ran and finished on the released commit. ")
+    assert said["PW.4.4"].endswith("Recorded by GitHub. Does not show that components have no vulnerabilities.")
+    assert said["PW.8.2"] == (
+        "ClusterFuzzLite ran and finished on the released commit. "
+        "Recorded by GitHub. Does not show that ordinary tests concern security."
+    )
+    assert said["PW.8.1"].startswith(f"{REQUIRED} ran ClusterFuzzLite. ")
+    assert said["PW.8.1"].endswith("Recorded by GitHub. Does not show that the tests are suitable.")
+    assert "did not recognize a code analysis tool" in said["PW.7.2"]
+
+
 def test_a_scheduled_scan_has_its_date_and_is_of_today(report):
     text = CODEQL.replace("on: push", "on:\n  schedule:\n    - cron: '0 0 * * 0'")
 
@@ -105,7 +130,7 @@ def test_a_scheduled_scan_has_its_date_and_is_of_today(report):
     said = tasks(report(change))
     assert said["RV.1.2"] == (
         f"A scheduled run of CodeQL that started on 2026-01-20 finished, on the branch main {TODAY}. "
-        "Recorded by GitHub. Does not show that this release was scanned again, unless the run names its commit."
+        "Recorded by GitHub. Does not show that the scan looked at the code of this release."
     )
     for task_id in ("PO.3.3", "PW.7.2"):  # the run was for a later commit
         assert "GitHub lists no run of it for this commit." in said[task_id]

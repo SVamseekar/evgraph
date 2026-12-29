@@ -203,6 +203,63 @@ OWN_JUDGEMENTS = {
     ("RV.2.2", "dependabot-alerts-fixed"): "an alert recorded as fixed shows a response",
 }
 
+# What each rule looks for, in words. A rule says the same in every task.
+LOOKS_FOR = {
+    "advisory-agrees-with-database": "A published advisory that agrees with GitHub's reviewed database",
+    "advisory-published": "A published security advisory with a severity",
+    "approval-covers-merged-code": "The approval is on the last commit of the pull request",
+    "approval-required-by-branch-rule": "A rule on the branch that asks for an approval before a merge",
+    "attestation-listed-for-release-files": "An attestation that GitHub lists for a file on the release",
+    "branch-rule-limits-changes": "A rule on the branch that limits how it can be changed",
+    "build-tool-update-merged":
+        "A merged pull request by Dependabot or Renovate that changes a workflow or an action",
+    "change-reviewed-by-second-person": "A second person's approval before merge",
+    "checksum-file-on-release": "A file on the release that is named like a checksum file",
+    "code-analysis-ran-on-release": "A known code analysis tool ran on the released commit",
+    "code-analysis-required-by-branch-rule": "A rule on the branch that requires a known code analysis tool",
+    "code-owner-review-required-by-branch-rule": "A rule on the branch that asks for a review by a code owner",
+    "code-owners-file-found": "A code owners file that names an owner",
+    "code-review-rule-found": "A written rule for code review",
+    "code-signed-by-person": "A signature by a person that GitHub verified, on a commit or the tag",
+    "compiler-safety-option-found": "A safety option of the compiler in a build file",
+    "dependabot-alerts-fixed": "A Dependabot alert that GitHub records as fixed",
+    "dependabot-alerts-handled": "A Dependabot alert that GitHub records as fixed or dismissed",
+    "dependency-scan-ran-on-release": "A known dependency scanner ran on the released commit",
+    "dependency-update-merged":
+        "A merged pull request by Dependabot or Renovate that changes a file that names components",
+    "design-document-change-reviewed": "An approval of the last change to a threat model",
+    "environment-has-protection-rules": "A deployment environment on GitHub that has protection rules",
+    "exact-build-tool-version-found": "An exact version of a build tool in a version file",
+    "fixed-version-released": "A release with the number of a fixed version that a published advisory names",
+    "lockfile-found": "A lockfile in the top folder",
+    "private-reporting-enabled": "Private vulnerability reporting that is switched on",
+    "provenance-or-sbom-attestation-listed":
+        "A provenance or SBOM attestation that GitHub lists for a file on the release",
+    "release-immutable": "A release that GitHub marks as immutable",
+    "required-security-check-ran-on-release": "A security tool that the branch requires ran on the released commit",
+    "sbom-file-on-release": "A file on the release that is named like an SBOM",
+    "scheduled-security-scan-ran": "A scheduled run of a known security tool",
+    "secure-coding-standard-found": "A written secure coding standard",
+    "secure-settings-found": "A written description of secure settings",
+    "security-check-required-by-branch-rule": "A rule on the branch that requires a known security tool",
+    "security-criteria-found": "Written security criteria",
+    "security-decision-record-found": "A written record of a security decision",
+    "security-policy-found": "A written security policy",
+    "security-requirements-found": "Written security requirements",
+    "security-test-plan-found": "A written plan for security testing",
+    "security-test-ran-on-release": "A known fuzzing or dynamic testing tool ran on the released commit",
+    "security-test-required-by-branch-rule":
+        "A rule on the branch that requires a known fuzzing or dynamic testing tool",
+    "security-tool-list-found": "A written list of security tools",
+    "security-tool-named-in-workflow": "A workflow file that names a known security tool",
+    "security-tool-ran-on-release": "A known security tool ran on the released commit",
+    "signature-file-on-release": "A file on the release that is named like a signature",
+    "style-guide-found": "A written style guide",
+    "tag-rule-limits-changes": "A rule on the release tag that limits how it can be changed",
+    "test-folder-found": "A test folder in the top folder",
+    "threat-model-found": "A written threat model",
+}
+
 
 def controls(holder):
     for control in holder.get("controls", []):
@@ -231,6 +288,11 @@ def test_tasks_match_the_agreed_mapping():
 
 def test_tasks_have_the_agreed_rules():
     assert {t.id: [(link.rule_id, link.counts) for link in t.rules] for t in PACK.tasks if t.rules} == LINKS
+
+
+def test_links_say_what_the_rule_looks_for():
+    said = {(link.rule_id, link.looks_for) for task in PACK.tasks for link in task.rules}
+    assert said == set(LOOKS_FOR.items())
 
 
 def test_every_visible_task_has_a_rule_that_counts():

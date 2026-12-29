@@ -3,7 +3,7 @@
   "uuid": "0b6f8c1e-6f0c-4c39-9a53-3f5b1c7d2e10",
   "metadata": {
    "title": "NIST SSDF 1.1, evgraph pack",
-   "last-modified": "2026-12-29T11:52:00Z",
+   "last-modified": "2026-12-29T12:10:00Z",
    "version": "0.1.0",
    "oscal-version": "1.2.3",
    "props": [
@@ -3074,7 +3074,7 @@
           "id": "PW.7.2_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
-          "prose": "that the reviewer looked for security problems"
+          "prose": "that a reviewer looked for security problems"
          }
         ]
        }
@@ -3674,7 +3674,7 @@
           "id": "RV.1.2_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
-          "prose": "that this release was scanned again, unless the run names its commit"
+          "prose": "that the scan looked at the code of this release"
          }
         ]
        },

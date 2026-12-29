@@ -87,6 +87,7 @@ class BranchRules:
     required_checks: tuple[str, ...] = ()  # by name, from both systems
     code_scanning_tools: tuple[str, ...] = ()  # whose results a rule requires
     checks_unclear: bool = False  # GitHub did not say, or these two do not hold, all that a rule requires
+    checks_hidden: bool = False  # classic protection was shown, but not which checks it requires
 
 
 def _count(value: object) -> int:
@@ -121,7 +122,7 @@ def branch_rules(active: list[dict] | None, classic_enabled: bool | None, update
     null both when there is no classic protection and when it is not shown. A rule of the wrong form raises
     KeyError or TypeError, because it must not pass for one that asks for nothing. Only its parameters may
     be missing, by GitHub's own description, and then the result is unclear. For the required checks it is also
-    unclear if a rule requires whole workflows, or if classic protection gives null in place of the list.
+    unclear if a rule requires whole workflows. Classic protection can give null in place of its list of checks.
     """
     seen = {rule["type"] for rule in active or ()}
     pull_request_rules = [rule for rule in active or () if rule["type"] == "pull_request"]
@@ -158,7 +159,8 @@ def branch_rules(active: list[dict] | None, classic_enabled: bool | None, update
         ),
         required_checks=tuple(sorted(checks | _names(contexts or ()))),
         code_scanning_tools=tuple(sorted(tools)),
-        checks_unclear=checks_open or tools_open or contexts is None or "workflows" in seen,
+        checks_unclear=checks_open or tools_open or "workflows" in seen,
+        checks_hidden=contexts is None,
     )
 
 

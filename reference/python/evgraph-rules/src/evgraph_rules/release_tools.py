@@ -40,6 +40,7 @@ _THE_COMMIT = "the released commit"
 _REMOVES_OLD = "GitHub removes old runs after some time"
 _CUT = "GitHub sent only part of the list of files or of workflow runs"
 _NO_SCHEDULED = "Evgraph did not recognize a scheduled run of a known security tool"
+_DEFAULT_SETUP = "dynamic/"  # the start of the "workflow" of a run of CodeQL's default setup, which has no file
 # The conclusions of a check that show that it ran. One that was cancelled may not have started.
 _RAN = frozenset({"success", "failure", "neutral", "timed_out"})
 
@@ -78,8 +79,8 @@ def _count(number: int, thing: str) -> str:
 
 def _which_step(runs: list[dict]) -> str:
     """What failed or finished. In the default setup of CodeQL, evgraph knows the result of the job only."""
-    in_setup = [run for run in runs if run["workflow"].startswith("dynamic/")]
-    in_files = _tools([run for run in runs if not run["workflow"].startswith("dynamic/")])
+    in_setup = [run for run in runs if run["workflow"].startswith(_DEFAULT_SETUP)]
+    in_files = _tools([run for run in runs if not run["workflow"].startswith(_DEFAULT_SETUP)])
     parts = []
     if in_files:
         parts.append(f"{'a step that names' if len(in_files) == 1 else 'steps that name'} {listed(in_files)}")
@@ -368,7 +369,7 @@ class ScheduledSecurityScanRanRule(_ToolRule):
                 of_failed = _attributes(failed)
                 statement += f"; {_which_step(of_failed)} failed in {_on_a_schedule(of_failed)[0]}"
             return met(statement), [*finished, *failed]
-        return _first_unsettled(runs, lookup, _on_a_schedule) or (_no_scheduled_run(lookup.attributes), [lookup])
+        return _first_unsettled(runs, lookup, _on_a_schedule) or _no_scheduled_run(release, lookup)
 
 
 def _newest_of_each_tool(runs: list[EvidenceNode]) -> list[EvidenceNode]:
@@ -400,35 +401,75 @@ def _finished_on_schedule(runs: list[dict]) -> str:
     return f"Scheduled runs of {listed(each)} finished"
 
 
-def _no_scheduled_run(found: dict) -> Answer:
+def _no_scheduled_run(release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
+    """The files are those of the release, but the scheduled runs are those of today.
+
+    A report calls everything of today if the lookup of the scheduled runs is cited. So an answer about both says
+    itself what is of which time, and cites only the lookup that holds the files of the release.
+    """
+    found = lookup.attributes
+    if answer := _open_or_seen_today(found):
+        return answer, [lookup]
+    files = release.lookup("security-tools")
+    at_the_release = [] if files is None else [files]
+    if found["result"] == "incomplete":
+        none = f"Today, {_NO_SCHEDULED[0].lower()}{_NO_SCHEDULED[1:]}"
+        return left_open(f"{none}, but it may not have seen all workflow files and scheduled runs"), at_the_release
+    if called := found["called"]:
+        return left_open(_can_start(called)), at_the_release
+    runs = release.linked(release.target.id, "HAS_TOOL_RUN")
+    if in_setup := [run for run in runs if run.attributes["workflow"].startswith(_DEFAULT_SETUP)]:
+        return left_open(
+            f"GitHub lists a run of CodeQL's default setup for {_THE_COMMIT}. It does not mark scheduled runs of this "
+            "setup, so evgraph could not tell whether there are any"
+        ), in_setup
+    schedules = found["schedules"]
+    if not schedules:
+        return not_there(_NO_SCHEDULED), [lookup]
+    # Only completed runs are asked for, so one that is still going on may exist.
+    if len(_files(schedules)) == 1:
+        has, it = f"{_file(schedules[0])} has a schedule and names {listed(_tools(schedules))}", "it"
+    else:
+        has, it = _naming(schedules, "workflow files with a schedule"), "these files"
+    statement = f"At the release, {has}; today GitHub lists no completed scheduled run of {it}"
+    return not_there(statement), at_the_release
+
+
+def _can_start(called: list[dict]) -> str:
+    """The files with a schedule that can start others with a known tool."""
+    callers = list(dict.fromkeys(entry["called_by"].rpartition("/")[2] for entry in called))
+    if len(_files(called)) == 1:
+        started = f"{_file(called[0])}, which names {listed(_tools(called))}"
+    else:
+        started = _naming(called, "workflow files that")
+    return (
+        f"At the release, {listed(callers)} {'has' if len(callers) == 1 else 'have'} a schedule and can start "
+        f"{started}; evgraph did not look at the scheduled runs of {listed(callers)}"
+    )
+
+
+def _open_or_seen_today(found: dict) -> Answer | None:
+    """The answer if GitHub did not show something, or if it lists a scheduled run without a recognized tool."""
     schedules = found["schedules"]
     if refused := [entry for entry in schedules if entry["run_listed"] is None]:
         return not_shown(f"GitHub did not show evgraph the scheduled runs of {listed(_files(refused))}")
     if found["result"] == "not-allowed":
         return not_shown("GitHub did not show evgraph all scheduled workflow runs and their jobs")
     if found["result"] == "incomplete":
-        return left_open(f"{_NO_SCHEDULED}, but it may not have seen all workflow files and scheduled runs")
+        return None
     if with_run := _files([entry for entry in schedules if entry["run_listed"]]):
         runs, them = ("a scheduled run", "it") if len(with_run) == 1 else ("scheduled runs", "them")
         return left_open(
             f"GitHub lists {runs} of {listed(with_run)}, but evgraph did not recognize a known security tool in {them}"
         )
-    if not schedules:
-        return not_there(_NO_SCHEDULED)
-    # Only completed runs are asked for, so one that is still going on may exist.
-    if len(_files(schedules)) == 1:
-        file, tools = _file(schedules[0]), listed(_tools(schedules))
-        return not_there(f"{file} has a schedule and names {tools}, but GitHub lists no completed scheduled run of it")
-    return not_there(
-        f"{_naming(schedules, 'Workflow files with a schedule')}, "
-        "but GitHub lists no completed scheduled run of these files"
-    )
+    return None
 
 
 # --- required by the rules of the branch ---
 
 # The names in a code scanning rule that evgraph knows, with the kind of the tool.
 _CODE_SCANNING = {"CodeQL": CODE_ANALYSIS}
+_NO_NAME = "without a readable name"
 # The results of a job that show which tools it is for. With the others, evgraph could not tell what the job did, or
 # the run was for other code.
 _IDENTIFYING = ("finished", "failed", "running", "not-run")
@@ -467,7 +508,7 @@ def _required_checks(release: ReleaseGraph, lookup: dict) -> list[_RequiredCheck
     found = []
     for name in dict.fromkeys(lookup["checks"]):
         of_name = runs.get(name, [])
-        is_tool = name not in shared and _are_tool_jobs(checks.get(name, []), of_name)
+        is_tool = name.strip() and name not in shared and _are_tool_jobs(checks.get(name, []), of_name)
         identifying = _with_result(of_name, *_IDENTIFYING) if is_tool else []
         ids = {run.id for run in identifying}
         found.append(_RequiredCheck(name, identifying, [run for run in of_name if run.id not in ids]))
@@ -594,17 +635,20 @@ class _RequiredByBranchRule(_ToolRule):
         """What is required that evgraph could not judge, in sentences."""
         sentences = []
         undecided = [check.name for check in checks if check.may_run(self.kinds)]
+        # Nothing may be left of a name without control characters and the like.
+        readable = [name for name in undecided if name.strip()]
         if undecided and len(checks) == 1:
             sentences.append(
-                f"{_requires(branch, True)} a check named {undecided[0]}; "
+                f"{_requires(branch, True)} a check {f'named {readable[0]}' if readable else _NO_NAME}; "
                 f"evgraph could not tell {self.undecided.format(what=self.what)}"
             )
         elif undecided:
             sentences.append(
-                f"{_requires(branch, False)} {len(checks)} checks, for example {undecided[0]}; "
+                f"{_requires(branch, False)} {len(checks)} checks{f', for example {readable[0]}' if readable else ''}; "
                 f"evgraph could not tell that one of them runs {self.what}"
             )
-        if unknown := [name for name in scanning if name not in _CODE_SCANNING]:
+        unknown = [name for name in scanning if name not in _CODE_SCANNING]
+        if unknown := [name if name.strip() else f"a tool {_NO_NAME}" for name in unknown]:
             is_one = len(unknown) == 1
             sentences.append(
                 f"{_requires(branch, is_one)} results of {listed(unknown)}; "

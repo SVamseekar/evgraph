@@ -44,11 +44,14 @@ A framework report also looks at these places:
   could not tell: GitHub does not say whether classic protection asks for a pull request.
 - "required-checks": what the rules of the same "branch" require: "checks", the names of the status checks, and
   "code_scanning_tools", the tools whose results a code scanning rule names. "not-allowed" means that not all rules
-  were shown; what was seen is recorded all the same. "unclear" means that a rule came without its list, or that one
-  requires whole workflows, which are not recorded. "other_jobs" holds the names among "checks" that do not tell
-  which job is meant: a job without a tool of evgraph's list can have the name too, in some workflow file at the
-  release that evgraph could read, or two required names look equal without what is removed from texts. A job whose
-  name in the file is only an expression counts only if no job with such a tool has the name as it is written.
+  were shown, or that GitHub left out which checks one requires; what was seen is recorded all the same. "unclear"
+  means that a rule came without its list, or that one requires whole workflows, which are not recorded. "other_jobs"
+  holds the names among "checks" that do not tell which job is meant: a job without a tool of evgraph's list can have
+  the name too, in some workflow file at the release that evgraph could read, or two required names look equal without
+  what is removed from texts. A job whose name in the file is only an expression counts only if no job with such a
+  tool has the name as it is written. The jobs of a file that only other workflows can start do not count, because
+  GitHub names them after the calling job. Names that were not compared, because there are too many names and jobs,
+  are in "other_jobs" too.
 - "tag-rules": the types of the rules that apply to the tag. "unclear" means that the
   repository has rulesets for tags, but GitHub lists no rule for this tag.
 - "signatures": who signed the commits of the release, counted from GitHub's own check, and
@@ -87,9 +90,12 @@ A framework report also looks at these places:
 - "scheduled-tools": the newest completed scheduled run of each workflow file at the release that names a tool of the
   list and a schedule, as of the scan. "schedules" holds one entry for each of these files and tools: "tool",
   "kind", "workflow", and "run_listed" for whether GitHub lists such a run (null if GitHub did not show that).
-  "not-allowed" means that GitHub did not show the scheduled runs of a file, or the jobs of one. "incomplete" means
-  that the list of files was cut, or that evgraph could not read a workflow file, at the release or at the commit of
-  a scheduled run.
+  "called" holds the tools that a file with a schedule names only through others: "called_by" is the file with the
+  schedule, whose runs are not asked for, and "workflow" the file with the "tool" that it can start, directly or
+  through further files. "not-allowed" means that GitHub did not show the scheduled runs of a file, or the jobs of
+  one. "incomplete" means that the list of files was cut, that evgraph could not read a workflow file, at the
+  release or at the commit of a scheduled run, or that more than 20 files have a tool and a schedule: evgraph asks
+  for the runs of the first 20, and "schedules" has only these.
 
 The release is linked by HAS_TOOL_RUN to one ToolRun node per step that names such a tool, in a job that GitHub
 recorded for the released commit. If the recorded steps do not tell which job of the file it was, there is one
@@ -103,7 +109,7 @@ start of the job, and "result" is one of these:
 - "finished": the step succeeded, and nothing in the file shows that a failure would be hidden or that other
   code was checked out. It does not say whether the tool found something.
 - "failed": the step failed. That can be the tool, or something else in the same step.
-- "not-run": the step or its job was skipped or cancelled.
+- "not-run": the step was skipped or cancelled, or its job was, and GitHub shows no conclusion of the step.
 - "running": GitHub had recorded no conclusion yet.
 - "other-code": the step succeeded, but the run was for an event such as a pull request, or the job checks out
   another commit or repository, so that it may have looked at other code.
@@ -492,6 +498,15 @@ class _Builder:
                 }
                 for schedule in tools.schedules
             ],
+            "called": [
+                {
+                    "tool": called.tool,
+                    "kind": called.kind,
+                    "workflow": clean_text(called.workflow),
+                    "called_by": clean_text(called.called_by),
+                }
+                for called in tools.called
+            ],
             "as_of": "scan",
             **({} if permission is None else {"missing_permission": permission}),
         }
@@ -588,7 +603,8 @@ class _Builder:
             "blocks_deletion": rules.blocks_deletion,
             "as_of": "scan",
         })
-        checks_result = "not-allowed" if not rules.complete else "unclear" if rules.checks_unclear else "looked"
+        all_shown = rules.complete and not rules.checks_hidden
+        checks_result = "not-allowed" if not all_shown else "unclear" if rules.checks_unclear else "looked"
         cleaned = Counter(clean_text(name) for name in rules.required_checks)
         looks_equal = {name for name, count in cleaned.items() if count > 1}  # one name in the graph, but two checks
         looked_at("required-checks", "rules", checks_result, {

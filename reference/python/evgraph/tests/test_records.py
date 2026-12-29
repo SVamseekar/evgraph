@@ -188,11 +188,19 @@ def test_required_checks_of_rulesets_stay_when_classic_protection_is_hidden():
     ([{"type": "code_scanning", "parameters": {}}], None),
     ([{"type": "workflows"}], None),
     ([{"type": "workflows", "parameters": {"workflows": [{"path": ".github/workflows/scan.yml"}]}}], None),
-    ([], classic(checks=None)),  # GitHub sends an empty list where no check is required
 ])
 def test_checks_that_github_does_not_name(active, rule):
     found = branch_rules([*active, checks_rule("scan")], rule is not None, rule)
     assert (found.checks_unclear, found.required_checks, found.unclear) == (True, ("scan",), False)
+
+
+def test_required_checks_that_classic_protection_does_not_list():
+    """GitHub sends an empty list where no check is required, so null is not "none"."""
+    found = branch_rules([checks_rule("scan")], True, classic(checks=None))
+    assert (found.checks_hidden, found.checks_unclear, found.complete) == (True, False, True)
+    assert found.required_checks == ("scan",)
+    assert branch_rules([], True, classic()).checks_hidden is False
+    assert branch_rules([], False, None).checks_hidden is False
 
 
 def test_a_pull_request_rule_without_parameters_says_nothing_about_checks():

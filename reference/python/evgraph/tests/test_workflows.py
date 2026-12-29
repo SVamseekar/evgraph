@@ -169,8 +169,10 @@ def test_hostile_files_are_read_fast(make):
 
 @pytest.mark.parametrize("on, expected", [
     ("{schedule: [{cron: '0 0 * * *'}]}", True),
-    ("[push, schedule]", True),
-    ("schedule", True),
+    ("{schedule: }", False),
+    ("{schedule: []}", False),
+    ("[push, schedule]", False),  # without a time, which GitHub does not accept
+    ("schedule", False),
     ("push", False),
     ("{push: {branches: [schedule]}}", False),
     ("", False),
@@ -329,6 +331,9 @@ def test_a_step_that_changes_another_checkout():
     ("/tmp/b", "/tmp"),
     ("$RUNNER_TEMP/b", "$RUNNER_TEMP"),
     ("${RUNNER_TEMP}/b", "${{ runner.temp }}"),
+    ("${{ runner.temp }}/b", "${{ Runner.Temp }}"),
+    ("${{ Runner.Temp }}/b", "${{ runner['temp'] }}"),
+    ("${{ runner['temp'] }}/b", "$RUNNER_TEMP"),
     ("../b", ".."),
 ])
 def test_a_tool_that_reads_the_folder_around_a_clone(target, root):
@@ -342,7 +347,14 @@ def test_a_tool_that_reads_the_folder_around_a_clone(target, root):
     ("/tmp/src", "src", True),  # not the clone, but a folder of this repository
     ("src", "/tmp/src", True),
     ("/tmp/src", "../src", True),
-    ("a/tmp/b", "a", False),
+    ("a/tmp/b", "a", True),  # the folder around a clone belongs to this repository
+    ("vendor/x", "vendor", True),
+    ("vendor/x", "vendor/x", False),
+    ("vendor/x", "./vendor//x/", False),
+    ("vendor/x", "vendor/x/y", False),
+    ("vendor/x", "vendor/xy", True),
+    ("vendor/x", "vendor/$Y", True),
+    ("vendor", "vendor/$Y", True),  # not certain
     ("a/tmp/b", "ab", True),
     ("b", "x/../b", True),  # not certain
 ])
@@ -379,6 +391,7 @@ def test_only_the_job_that_checks_out_other_code_counts():
     lambda size: ("bandit x", {"continue-on-error": "u" * size}),
     lambda size: ("bandit x", {"defaults": {"run": {"shell": "u" * size, "working-directory": "u" * size}}}),
     lambda size: ("bandit x\n" * (size // 5000), {}),
+    lambda size: ("bandit x;\n" * (size // 20_000), {}),  # each line needs the lexer, which is slower
     lambda size: ("git " * (size // 4000), {}),
 ])
 def test_long_texts_of_a_job_with_many_steps_are_read_fast(make):

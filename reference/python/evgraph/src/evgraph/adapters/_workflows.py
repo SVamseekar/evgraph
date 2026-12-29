@@ -115,9 +115,18 @@ def load_workflow(text: str) -> dict | None:
 
 
 def is_scheduled(workflow: dict) -> bool:
-    """Whether the file names a schedule for its runs."""
-    trigger = workflow.get("on")
-    return trigger == "schedule" or (isinstance(trigger, (dict, list)) and "schedule" in trigger)
+    """Whether the file names a schedule for its runs, with at least one time."""
+    return bool(table_of(workflow.get("on")).get("schedule"))
+
+
+# A workflow of the same repository, at the same commit.
+_OWN_WORKFLOW = re.compile(r"[.$]/(\.github/workflows/[^/@]+\.ya?ml)")
+
+
+def called_files(workflow: dict) -> set[str]:
+    """The paths of the workflow files of this repository that the jobs of a file call."""
+    calls = (_OWN_WORKFLOW.fullmatch(text_of(table_of(job).get("uses"))) for job in workflow["jobs"].values())
+    return {call[1] for call in calls if call}
 
 
 # --- the tools of a file ---
@@ -240,25 +249,41 @@ def _folders_of_script(text: str) -> Iterator[tuple[str, bool]]:
 
 
 _FOLDER = re.compile(r"[\w.-]+")
-_RUNNER_TEMP = re.compile(r"\$\{\{\s*runner\.temp\s*\}\}", re.IGNORECASE)
+_TEMP = re.compile(r"runner\s*(?:\.\s*temp|\[\s*'temp'\s*\])", re.IGNORECASE)
+_RUNNER_TEMP = re.compile(rf"\$\{{\{{\s*{_TEMP.pattern}\s*\}}\}}", re.IGNORECASE)
 # Places outside the main folder. actions/checkout cannot write there, but git can.
 _OUTSIDE = re.compile(r"(?:/(tmp)|\$(RUNNER_TEMP)|\$\{(RUNNER_TEMP)\}|(\.\.))/+(?=[^/])")
 
 
-def _top_folder(path: object, by_git: bool = False) -> tuple[str, str] | None:
-    """The first folder of a path beside the main folder, after the place where it is: "" is the main folder.
+def _folder(path: object, by_git: bool = False) -> tuple[str, str] | None:
+    """A folder beside the main folder: the place where it is, "" for the main folder, and its path there.
 
-    None if the path is, or may be, the main folder.
+    None if the path is, or may be, the main folder. Only the first part of the path is always a plain name.
     """
-    if not isinstance(path, str):
+    if not isinstance(path, str) or len(path) > _SETTING_LENGTH:
         return None
     outside = _OUTSIDE.match(path) if by_git else None
     place = outside[outside.lastindex] if outside else ""
     path = path[outside.end() :] if outside else path
     if path.startswith(("/", "~")) or ".." in path.split("/"):
         return None
-    top = posixpath.normpath(path).split("/")[0] if path else "."
-    return (place, top) if top != "." and _FOLDER.fullmatch(top) and "EXPRESSION" not in top else None
+    path = posixpath.normpath(path) if path else "."
+    return (place, path) if path != "." and _is_plain(path.split("/")[0]) else None
+
+
+def _is_plain(name: str) -> bool:
+    return _FOLDER.fullmatch(name) is not None and "EXPRESSION" not in name
+
+
+def _is_within(folder: tuple[str, str] | None, others: set[tuple[str, str] | None]) -> bool:
+    """Whether a folder is certainly one of the others, or in one. The folder around one of them is not."""
+    if folder is None:
+        return False
+    place, path = folder
+    names = path.split("/")
+    return all(map(_is_plain, names)) and any(
+        (place, "/".join(names[:count])) in others for count in range(1, len(names) + 1)
+    )
 
 
 def _checks_out_other_code(job: dict, workflow: dict, tool_steps: list[dict]) -> bool:
@@ -275,19 +300,19 @@ def _checks_out_other_code(job: dict, workflow: dict, tool_steps: list[dict]) ->
         if _ONLY_PULL_REQUESTS.fullmatch(text_of(step.get("if")).strip()):
             continue
         for path, is_clone in _folders_of_script(text_of(step.get("run"))):
-            (folders if is_clone else changed).add(_top_folder(path, by_git=True))
+            (folders if is_clone else changed).add(_folder(path, by_git=True))
         if text_of(step.get("uses")).split("@")[0].lower() != "actions/checkout":
             continue
         inputs = inputs_of(step)
         repository = inputs.get("repository")
         if repository and not _THIS_REPOSITORY.fullmatch(text_of(repository).strip()):
             path = inputs.get("path")
-            folders.add(_top_folder(without_expressions(path) if isinstance(path, str) else path))
+            folders.add(_folder(without_expressions(path) if isinstance(path, str) else path))
             continue
         if inputs.get("ref") and not _THIS_COMMIT.fullmatch(text_of(inputs["ref"]).strip()):
             return True
         own = True
-    if not changed <= folders:  # not known as another repository, so it may be this one
+    if not all(_is_within(folder, folders) for folder in changed):  # it may be this repository
         return True
     if not folders:
         return False
@@ -316,9 +341,9 @@ def _may_read(folders: set[tuple[str, str]], tool_steps: list[dict], default: ob
             (places if _PATH_INPUT.search(name) else others).append(value)
     if any("$" in text_of(place) for place in places):
         return True
-    names = {"..", *(name for folder in folders for name in folder)}
-    if "RUNNER_TEMP" in names:
-        names.add("runner.temp")
+    names = {"..", *(name for place, path in folders for name in (place, path.split("/")[0]))}
+    if "RUNNER_TEMP" in names and any(_TEMP.search(text_of(text)) for text in others):
+        return True
     return any(not names.isdisjoint(_FOLDER.findall(text_of(text))) for text in places + others)
 
 
@@ -408,6 +433,7 @@ class JobNames:
         # The fixed parts of a name, and whether it is exact, only an expression, or neither -> keys of the jobs.
         self._patterns: dict[tuple[tuple[str, ...], str], list[object]] = {}
         self._known: dict[str, list[tuple[object, str]]] = {}
+        self.size = 0  # how much work it is to compare one recorded name
         for key, value in jobs.items():
             job = table_of(value)
             name = text_of(job.get("name")) or text_of(key)
@@ -422,6 +448,7 @@ class JobNames:
                 patterns += [((*parts[:-1], f"{parts[-1]} / ", ""), kind) for parts, kind in patterns]
             for pattern in patterns:
                 self._patterns.setdefault(pattern, []).append(key)
+                self.size += len(pattern[0])
 
     def fitting(self, recorded: str) -> list[tuple[object, str]]:
         """The keys of the jobs that can be recorded under this name, and how each one fits."""

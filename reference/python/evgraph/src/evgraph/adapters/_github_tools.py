@@ -9,6 +9,7 @@ raises GitHubError.
 from __future__ import annotations
 
 import re
+from collections import deque
 from collections.abc import Collection, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
@@ -29,6 +30,7 @@ from evgraph.adapters._security_tools import CODE, Use, may_name_tool, table_of,
 from evgraph.adapters._workflows import (
     MAX_LENGTH,
     JobNames,
+    called_files,
     is_scheduled,
     load_workflow,
     osv_callers,
@@ -41,6 +43,10 @@ DEFAULT_SETUP = "dynamic/github-code-scanning/codeql"  # the path of GitHub's ow
 MAX_RUNS = 10  # of one workflow
 # Of the workflow files of one repository that are parsed, together. A text that aliases repeat counts each time.
 MAX_CHARACTERS = 1_000_000
+MAX_SCHEDULED = 20  # workflow files whose scheduled runs are asked for
+# Of the names of required checks with the names of jobs. An expression in the name of a job counts as one more,
+# and so do each 50 characters of the required name.
+MAX_NAME_COMPARISONS = 2_000_000
 _JOBS_PER_PAGE = 30  # each job comes with all of its steps
 _RUNS_PER_PAGE = 100
 # GitHub sends no more runs for one commit, but still says how many there are:
@@ -53,6 +59,7 @@ _EVENTS_OF_THE_COMMIT = frozenset({"push", "schedule", "workflow_dispatch", "rel
 # "scan.yml@refs/heads/main". The name of a file can hold an "@" too.
 _TAKEN_FROM = re.compile(r"(\.ya?ml|^dynamic/[^@]*)@.*", re.DOTALL)
 _COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+_CALL = "/.github/workflows/"  # in each file that calls another one
 _OSV_JOB = "osv-scan"  # the only job of OSV-Scanner's reusable workflows
 _OSV_STEP = "Run scanner"
 
@@ -98,6 +105,16 @@ class Schedule:
 
 
 @dataclass(frozen=True)
+class Called:
+    """A tool in a workflow file at the release that another file, which names a schedule but no tool, can start."""
+
+    tool: str
+    kind: str
+    workflow: str
+    called_by: str  # the file with the schedule, which can also start the other one through further files
+
+
+@dataclass(frozen=True)
 class ToolsRead:
     runs: OptionalRead  # how many runs GitHub lists for the commit
     found: tuple[ToolRun, ...]
@@ -107,8 +124,11 @@ class ToolsRead:
     all_runs_listed: bool = True  # False if there are more runs than GitHub lists
     scheduled: tuple[ToolRun, ...] = ()  # in the newest scheduled run of each file in `schedules`
     schedules: tuple[Schedule, ...] = ()
+    called: tuple[Called, ...] = ()
     scheduled_refused: bool = False  # GitHub refused the scheduled runs of a file, or the jobs of one
-    scheduled_unread: int = 0  # scheduled runs whose workflow file was not read
+    # Files with a tool and a schedule that were not asked about, files at the commit of a scheduled run that were
+    # not read, and files at the release that call others and were not read.
+    scheduled_unread: int = 0
     scheduled_permission: str | None = None  # the one that the token lacks for these reads, if GitHub said so
     other_jobs: tuple[str, ...] = ()  # required checks whose name a job without a tool can have too
 
@@ -133,8 +153,17 @@ class WorkflowFile:
 
     @property
     def is_callable(self) -> bool:
-        trigger = self.content.get("on")
-        return trigger == "workflow_call" or (isinstance(trigger, (dict, list)) and "workflow_call" in trigger)
+        return "workflow_call" in self._triggers
+
+    @property
+    def is_only_called(self) -> bool:
+        """Whether it has no runs of its own. GitHub then names its jobs "caller / job"."""
+        return self.is_callable and all(trigger == "workflow_call" for trigger in self._triggers)
+
+    @property
+    def _triggers(self) -> list:
+        triggers = self.content.get("on")
+        return list(triggers) if isinstance(triggers, (dict, list)) else [triggers]
 
 
 def _workflow_file(path: str, content: dict) -> WorkflowFile:
@@ -261,7 +290,9 @@ def _osv_scan(file: WorkflowFile, ids: list[str], job: dict) -> _Recorded | None
 def _result(job: dict, recorded: _Recorded, event: str) -> str:
     if not recorded.certain:
         return "unclear"
-    if job["conclusion"] in ("skipped", "cancelled"):
+    # The conclusion of the step comes first: a job can be cancelled after the step ended.
+    is_open = recorded.step is None or recorded.step["conclusion"] is None
+    if is_open and job["conclusion"] in ("skipped", "cancelled"):
         return "not-run"
     if recorded.step is None:
         if job["conclusion"] is None:
@@ -467,7 +498,7 @@ def _files_at(client: Any, repo: str, runs: dict[str, dict], sizes: dict[str, in
 def _with_schedules(
     client: Any, repo: str, files: list[WorkflowFile], sizes: dict[str, int], read: ToolsRead
 ) -> ToolsRead:
-    """Adds the newest scheduled run of each of these files that has a schedule. `files` name a tool.
+    """Adds the newest scheduled run of the first MAX_SCHEDULED of these files with a schedule. `files` name a tool.
 
     A run is judged with the file at its own commit, which can differ from the one at the release.
     """
@@ -476,6 +507,8 @@ def _with_schedules(
         return read_optional(lambda: _newest_scheduled(client, repo, file.path), _PERMISSION)
 
     files = [file for file in files if is_scheduled(file.content)]
+    not_asked = len(files[MAX_SCHEDULED:])
+    files = files[:MAX_SCHEDULED]
     listed = _in_parallel(newest, files)
     runs = {file.path: answer.answer for file, answer in zip(files, listed) if answer.answer is not None}
     jobs = dict(zip(runs, _in_parallel(lambda run: read_jobs(client, repo, run), runs.values())))
@@ -495,8 +528,34 @@ def _with_schedules(
             for tool, kind in file.tools
         ),
         scheduled_refused=not all(answer.allowed for answer in answers),
-        scheduled_unread=unread,
+        scheduled_unread=read.scheduled_unread + not_asked + unread,
         scheduled_permission=next((each.missing_permission for each in answers if each.missing_permission), None),
+    )
+
+
+def _called(files: list[WorkflowFile]) -> tuple[Called, ...]:
+    """For each file with a schedule and without a tool, the tools of the nearest file with one that it can start.
+
+    A file with a tool and a schedule is left out, because its own scheduled runs are asked for.
+    """
+    callers: dict[str, list[str]] = {}
+    for file in files:
+        for path in called_files(file.content):
+            callers.setdefault(path, []).append(file.path)
+    with_tool = {file.path: file for file in files if file.tools and file.is_callable}
+    starts: dict[str, str] = {}  # a file -> the nearest one with a tool that it can start
+    to_visit = deque((path, path) for path in with_tool)
+    while to_visit:
+        path, target = to_visit.popleft()
+        for caller in callers.get(path, ()):
+            if caller not in starts:
+                starts[caller] = target
+                to_visit.append((caller, target))
+    return tuple(
+        Called(tool, kind, starts[file.path], file.path)
+        for file in files
+        if file.path in starts and not file.tools and is_scheduled(file.content)
+        for tool, kind in with_tool[starts[file.path]].tools
     )
 
 
@@ -508,10 +567,18 @@ def _other_jobs(names: Iterable[str], files: list[WorkflowFile], found: Iterable
 
     A job whose name is only an expression can have any name, so it counts only if no job with a tool has the
     name as it is written. The jobs of CodeQL's default setup have no file, and are known from their record.
+    A name that is not compared, because of MAX_NAME_COMPARISONS, counts as one that another job can have.
     """
+    files = [file for file in files if not file.is_only_called]
+    size, room = sum(file.names.size for file in files), MAX_NAME_COMPARISONS
     in_setup = {run.job for run in found if run.workflow == DEFAULT_SETUP}
     others = []
     for name in names:
+        cost = size * (1 + len(name) // 50)
+        if cost > room:
+            others.append(name)
+            continue
+        room -= cost
         with_tool, without = {"exact"} if name in in_setup else set(), set()
         for file in files:
             for key, kind in file.names.fitting(name):
@@ -555,10 +622,16 @@ def read_tools(client: Any, snapshot: ReleaseSnapshot) -> ToolsRead:
         else:
             found += judge_run(file, repo, run, jobs.answer)
 
+    # The files without a tool matter only if they can start one that has a tool, or if a check is required.
+    others = [(path, text) for path, text in texts if text is not None and not may_name_tool(text)]
+    calling = [each for each in others if _CALL in each[1]] if any(file.is_callable for file in files) else []
+    callers, unread_callers = _parsed(calling)
+    readable += callers
+    called = _called(readable)
     required = snapshot.settings.rules.required_checks
-    if required:  # only then do the files without a tool matter
-        others = [(path, text) for path, text in texts if text is not None and not may_name_tool(text)]
-        readable += _parsed(others)[0]
+    if required:
+        done = {path for path, _ in calling}
+        readable += _parsed((path, text) for path, text in others if path not in done)[0]
     read = ToolsRead(
         runs=replace(listed, answer=total),
         found=tuple(found),
@@ -570,6 +643,8 @@ def read_tools(client: Any, snapshot: ReleaseSnapshot) -> ToolsRead:
         unread_workflows=unread_workflows,
         unread_runs=unread_runs,
         all_runs_listed=all_listed or not listed.allowed,
+        called=called,
+        scheduled_unread=unread_callers,
         other_jobs=_other_jobs(required, readable, found),
     )
     return _with_schedules(client, repo, files, {path: len(text or "") for path, text in texts}, read)

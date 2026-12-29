@@ -147,6 +147,13 @@ def test_the_required_checks_have_their_own_result(rules, protected, result, of_
     assert place(graph, "branch-rules")["result"] == of_branch
 
 
+def test_a_null_list_of_required_checks_hides_only_these():
+    rule = {**CLASSIC, "requiredStatusCheckContexts": None}
+    graph, _ = scanned(lambda routes: add_branch(routes, "main", protected=True, update_rule=rule))
+    assert place(graph, "required-checks")["result"] == "not-allowed"
+    assert place(graph, "branch-rules")["result"] == "looked"
+
+
 @pytest.mark.parametrize("answer", [not_found(), refused("Upgrade to GitHub Pro"), refused(BY_INTEGRATION)])
 def test_refused_rulesets_leave_the_required_checks_open(answer):
     def change(routes):

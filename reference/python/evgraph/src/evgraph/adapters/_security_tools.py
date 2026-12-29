@@ -222,7 +222,10 @@ _CONTROL = frozenset(
     }
 )  # fmt: skip
 _BEFORE_CONTROL = frozenset({"command", "builtin", "!"})
+_EXPRESSION_AND_PATH = re.compile(rf"(?:{_PLAIN})+/")
 _SIGNS = frozenset("();<>|&")
+# What the lexer treats in a special way. Without it, a line is only words with spaces in between.
+_FOR_LEXER = re.compile(r"""[\\'"();<>|&]|[^\S \t]""")
 _QUOTED_OR_ESCAPED = re.compile(r"""\\.|'[^']*'|"(?:[^"\\]|\\.)*\"""")
 _REDIRECTION = re.compile(r">&|<&|&>|>\|")
 # A line up to its comment. Only a "#" at the start of a word starts one. It stops early at an open quote.
@@ -278,30 +281,47 @@ class _Line:
     joined: bool  # "a && b": the line fails if one of its commands fails
 
 
+def _may_be_control(word: str) -> bool:
+    """Whether an expression can make the word a command that changes how the script goes on.
+
+    It can be anything, also nothing. With a "/" right after it, or before it, the word is a path.
+    """
+    before, expression, _ = word.partition(_PLAIN)
+    if not expression or _EXPRESSION_AND_PATH.match(word, len(before)):
+        return False
+    return any(command.startswith(before.lower()) for command in (*_CONTROL, *_BEFORE_CONTROL, "set", "shopt"))
+
+
 def _is_control(part: list[str]) -> bool:
     for i, word in enumerate(part):
-        if word and not word.replace(_UNKNOWN, "").replace(_PLAIN, ""):  # only expressions: can be any command
+        word = word.lstrip("@")  # it only hides the command from the log
+        if _may_be_control(word):
             return True
-        word = word.lstrip("@").lower()  # Windows ignores the case, and "@" only hides the command from the log
+        word = word.lower()  # Windows ignores the case
         if word in _BEFORE_CONTROL or _ASSIGNMENT.match(word):
             continue
         if word == "set":
-            return any(option.startswith("+") for option in part[i:])
+            return any(option.startswith("+") or _PLAIN in option for option in part[i:])
         if word == "shopt":
             return any(re.match(r"-\w*[uo]", option) for option in part[i:])
         return word in _CONTROL
     return False
 
 
-def _split(line: str) -> _Line | None:
-    """None if the line cannot be split, for example in the middle of a text over several lines."""
-    if len(line) > _LINE_LENGTH:
-        return None
+def _lexer(line: str) -> shlex.shlex:
     # Quoted and escaped signs are ordinary characters, but the lexer does not tell them apart.
     plain = _QUOTED_OR_ESCAPED.sub(lambda text: re.sub(r"[();<>|&]", "_", text[0]), line)
     lexer = shlex.shlex(plain, posix=True, punctuation_chars=True)
     lexer.commenters = ""
     lexer.whitespace_split = True
+    return lexer
+
+
+def _split(line: str) -> _Line | None:
+    """None if the line cannot be split, for example in the middle of a text over several lines."""
+    if len(line) > _LINE_LENGTH:
+        return None
+    words = _lexer(line) if _FOR_LEXER.search(line) else line.split()
     parts: list[list[str]] = [[]]
     outside = [True]  # for each part: whether it stands in no bracket, so that "exit" ends the script
     signs = set()
@@ -309,7 +329,7 @@ def _split(line: str) -> _Line | None:
     hides = _UNKNOWN in line or line.count("`") % 2 == 1
     opened = 0
     try:
-        for word in lexer:
+        for word in words:
             if not word or not _SIGNS.issuperset(word):
                 parts[-1].append(word)
                 hides = hides or word == "{"

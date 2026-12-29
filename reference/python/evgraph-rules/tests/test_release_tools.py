@@ -74,10 +74,15 @@ def schedule(tool="CodeQL", file="scan.yml", listed=True):
     return {"tool": tool, "kind": KINDS[tool], "workflow": FOLDER + file, "run_listed": listed}
 
 
-def on_schedule(*runs, entries=(), result="looked"):
+def calls(tool="CodeQL", file="scan.yml", by="night.yml"):
+    return {"tool": tool, "kind": KINDS[tool], "workflow": FOLDER + file, "called_by": FOLDER + by}
+
+
+def on_schedule(*runs, entries=(), result="looked", called=(), on_commit=(), tools=None):
     runs = [{**run, "scheduled": True, "event": "schedule", "as_of": "scan"} for run in runs]
-    found = {"result": result, "schedules": list(entries), "as_of": "scan"}
-    return release_graph([pull()], lookups={"scheduled-tools": found}, scheduled=runs)
+    found = {"result": result, "schedules": list(entries), "called": list(called), "as_of": "scan"}
+    lookups = {"scheduled-tools": found, **({} if tools is None else {"security-tools": tools})}
+    return release_graph([pull()], lookups=lookups, scheduled=runs, tool_runs=on_commit)
 
 
 def only(rule, graph):
@@ -312,7 +317,7 @@ SCHEDULED = [
      "GitHub did not show evgraph all scheduled workflow runs and their jobs"),
     # incomplete
     (on_schedule(entries=[schedule(listed=False)], result="incomplete"), UNKNOWN, None,
-     "Evgraph did not recognize a scheduled run of a known security tool, "
+     "Today, evgraph did not recognize a scheduled run of a known security tool, "
      "but it may not have seen all workflow files and scheduled runs"),
     # a run without a recognized tool
     (on_schedule(entries=[schedule(), schedule("gosec", "b.yml", False)]), UNKNOWN, None,
@@ -321,12 +326,31 @@ SCHEDULED = [
      "GitHub lists scheduled runs of scan.yml and b.yml, but evgraph did not recognize a known security tool in them"),
     # no run
     (on_schedule(entries=[schedule(listed=False)]), NOT_MET, NOT_THERE,
-     "scan.yml has a schedule and names CodeQL, but GitHub lists no completed scheduled run of it"),
+     "At the release, scan.yml has a schedule and names CodeQL; "
+     "today GitHub lists no completed scheduled run of it"),
     (on_schedule(entries=[schedule(listed=False), schedule("gosec", listed=False)]), NOT_MET, NOT_THERE,
-     "scan.yml has a schedule and names CodeQL and gosec, but GitHub lists no completed scheduled run of it"),
+     "At the release, scan.yml has a schedule and names CodeQL and gosec; "
+     "today GitHub lists no completed scheduled run of it"),
     (on_schedule(entries=[schedule(listed=False), schedule("gosec", "b.yml", False)]), NOT_MET, NOT_THERE,
-     "Workflow files with a schedule name CodeQL (scan.yml) and gosec (b.yml), "
-     "but GitHub lists no completed scheduled run of these files"),
+     "At the release, workflow files with a schedule name CodeQL (scan.yml) and gosec (b.yml); "
+     "today GitHub lists no completed scheduled run of these files"),
+    # a scheduled file that calls one with a tool
+    (on_schedule(called=[calls(), calls("gosec")]), UNKNOWN, None,
+     "At the release, night.yml has a schedule and can start scan.yml, which names CodeQL and gosec; "
+     "evgraph did not look at the scheduled runs of night.yml"),
+    (on_schedule(entries=[schedule(listed=False)], called=[calls(file="a.yml"), calls(file="a.yml", by="week.yml")]),
+     UNKNOWN, None, "At the release, night.yml and week.yml have a schedule and can start a.yml, which names CodeQL; "
+     "evgraph did not look at the scheduled runs of night.yml and week.yml"),
+    (on_schedule(called=[calls(), calls("gosec", "b.yml", "week.yml")]), UNKNOWN, None,
+     "At the release, night.yml and week.yml have a schedule and can start workflow files that name CodeQL (scan.yml) "
+     "and gosec (b.yml); evgraph did not look at the scheduled runs of night.yml and week.yml"),
+    # the default setup of CodeQL
+    *((on_schedule(entries=entries, on_commit=[ran("CodeQL", result, file=DEFAULT_SETUP)]), UNKNOWN, None,
+       "GitHub lists a run of CodeQL's default setup for the released commit. It does not mark scheduled runs of this "
+       "setup, so evgraph could not tell whether there are any")
+      for entries in ([], [schedule(listed=False)]) for result in ("finished", "not-run")),
+    (on_schedule(on_commit=[ran()]), NOT_MET, NOT_THERE,
+     "Evgraph did not recognize a scheduled run of a known security tool"),
     # no schedule
     (on_schedule(), NOT_MET, NOT_THERE, "Evgraph did not recognize a scheduled run of a known security tool"),
 ]
@@ -393,13 +417,33 @@ def test_a_finding_cites_its_runs():
     assert cited(rule, on_schedule(older, *runs[:2])) == ["scheduledtoolrun_1_1", "scheduledtoolrun_1_2"]
     assert cited(rule, on_schedule(ran(result="steps-deleted"))) == ["scheduledtoolrun_1_1", scheduled]
     assert cited(rule, on_schedule()) == [scheduled]
+    # A report calls everything of today that cites the scheduled lookup. These sentences give their own times.
+    for own in ({"entries": [schedule(listed=False)]}, {"called": [calls()]}, {"result": "incomplete"}):
+        assert cited(rule, on_schedule(**own)) == []
+        assert cited(rule, on_schedule(**own, tools={"result": "looked"})) == [lookup]
+    assert cited(rule, on_schedule(on_commit=[ran(file=DEFAULT_SETUP)])) == ["toolrun_1_1"]
+
+
+@pytest.mark.parametrize("names, scanning, statement", [
+    ([""], [], "A rule on the branch main requires a check without a readable name; "
+     "evgraph could not tell which tool it runs"),
+    (["", "lint"], [], "The branch main requires 2 checks, for example lint; "
+     "evgraph could not tell that one of them runs a security tool"),
+    (["", " "], [], "The branch main requires 2 checks; evgraph could not tell that one of them runs a security tool"),
+    ([], [""], "A rule on the branch main requires results of a tool without a readable name; "
+     "evgraph does not know what that name stands for"),
+])
+def test_names_that_are_empty_after_cleaning(names, scanning, statement):
+    runs = [job("", "gosec")] if "" in names else []
+    graph = required(*names, runs=runs, scanning=scanning)
+    assert answer(only(SecurityCheckRequiredByBranchRule, graph)) == (UNKNOWN, None, statement)
 
 
 def test_runs_on_the_commit_and_scheduled_runs_are_kept_apart():
     assert only(CodeAnalysisRanOnReleaseRule, on_commit()).outcome is NOT_MET
     both = release_graph(
         [pull()],
-        lookups={"scheduled-tools": {"result": "looked", "schedules": [], "as_of": "scan"}},
+        lookups={"scheduled-tools": {"result": "looked", "schedules": [], "called": [], "as_of": "scan"}},
         tool_runs=[ran()],
     )
     assert only(ScheduledSecurityScanRanRule, both).outcome is NOT_MET

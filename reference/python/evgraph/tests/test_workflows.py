@@ -59,6 +59,9 @@ def test_words_stay_words():
     "jobs: {}\n? {a: b}\n: c\n",
     "jobs: {}\njobs: {}\n",  # GitHub refuses a key that is there twice
     "jobs: {a: {}}\nx: *nothing\n",
+    "jobs: {'': {}}\n",  # GitHub refuses a job without an id
+    "jobs: {~: {}}\n",
+    "jobs: {a: {}, : {}}\n",
     'jobs: {}\nx: "\\UFFFFFFFF"\n',
     "jobs: {}\nx: \x00\n",
     "%YAML 9" + "9" * 5000 + ".1\n---\njobs: {}\n",

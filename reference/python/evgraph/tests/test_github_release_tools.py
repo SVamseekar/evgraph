@@ -465,6 +465,14 @@ def test_a_workflow_that_cannot_be_read(text):
     assert f"{RUNS}/1/jobs" not in client.requests
 
 
+def test_a_workflow_with_jobs_without_an_id_is_not_read():
+    empty = "  '':\n    steps: []\n"
+    text = CODEQL.replace("  scan:\n", f"{empty}  ~:\n")
+    graph, _ = scanned(workflow(text, job(11, "", *STEPS)))
+    assert tool_runs(graph) == []
+    assert (lookup(graph)["named"], lookup(graph)["unread_workflows"]) == ([], 1)
+
+
 @pytest.mark.parametrize("answer", [
     {"text": CODEQL, "isTruncated": True}, {"text": None, "isTruncated": False}])
 def test_a_workflow_that_did_not_come_whole(answer):
@@ -847,7 +855,7 @@ GOSEC = SCHEDULED.replace("uses: github/codeql-action/analyze@v4", "run: gosec .
 PLAIN = "on:\n  schedule:\n    - cron: '0 0 * * 0'\njobs:\n  test:\n    steps:\n      - run: make\n"
 OTHER = ".github/workflows/other.yml"
 NIGHTLY = scheduled_runs(FILE)
-NO_SCHEDULE = "No workflow file at the release has a schedule and names a known security tool"
+NO_SCHEDULE = "Evgraph did not recognize a known security tool in a workflow file at the release that has a schedule"
 
 
 def on_a_schedule(text=SCHEDULED, *jobs, **run):

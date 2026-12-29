@@ -356,7 +356,7 @@ SCHEDULED = [
     *((on_schedule(entries=entries, tools=tools), UNKNOWN, reason,
        f"{seen}. {why}, so evgraph could not tell whether CodeQL's default setup ran, which can have a schedule too")
       for entries, seen in (
-          ([], "No workflow file at the release has a schedule and names a known security tool"),
+          ([], "Evgraph did not recognize a known security tool in a workflow file at the release that has a schedule"),
           ([schedule(listed=False)], "At the release, scan.yml has a schedule and names CodeQL; "
            "today GitHub lists no completed scheduled run of it"))
       for tools, reason, why in (
@@ -369,12 +369,12 @@ SCHEDULED = [
           ({"older_than_90_days": True}, DELETED, "GitHub removes old runs after some time"))),
     # what else was not read says nothing about it
     (on_schedule(tools={"result": "incomplete", "unread_runs": 1}), NOT_MET, NOT_THERE,
-     "No workflow file at the release has a schedule and names a known security tool"),
+     "Evgraph did not recognize a known security tool in a workflow file at the release that has a schedule"),
     (on_schedule(on_commit=[ran()]), NOT_MET, NOT_THERE,
-     "No workflow file at the release has a schedule and names a known security tool"),
+     "Evgraph did not recognize a known security tool in a workflow file at the release that has a schedule"),
     # no schedule
     (on_schedule(), NOT_MET, NOT_THERE,
-     "No workflow file at the release has a schedule and names a known security tool"),
+     "Evgraph did not recognize a known security tool in a workflow file at the release that has a schedule"),
 ]
 
 

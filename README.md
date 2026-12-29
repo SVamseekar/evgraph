@@ -286,7 +286,8 @@ What happens when someone finds a vulnerability?
   RV.1.1  GitHub did not show evgraph the Dependabot alerts (as of today, not at the release).
           Private vulnerability reporting is switched off (as of today, not at the release).
           Reason: not there; not allowed to look.
-  RV.1.2  No workflow file at the release has a schedule and names a known security tool.
+  RV.1.2  Evgraph did not recognize a known security tool in a workflow file at the release that has
+          a schedule.
           Reason: not there.
   RV.2.1  There is no published advisory to compare (as of today, not at the release).
           No published advisory. This does not say whether there were vulnerabilities (as of today,
@@ -494,11 +495,12 @@ What to know about the answers:
   for the newest completed scheduled run of each workflow file at the release that has
   a schedule and names a known tool. The run may have looked at newer code than that of
   the release. A scheduled scan of an image or a website counts too, and the report then
-  says that it may have checked other code. Evgraph does not look for a schedule that was
-  added after the release.
-  "Not there" means that no workflow file at the release has a schedule and names a known
-  tool, or that GitHub lists no completed scheduled run of those that do. Sometimes evgraph
-  could not tell, for example when:
+  says that it may have checked other code. A scan by a ZAP action counts only with
+  `fail_action: true`. Without it, the answer is "could not tell". Evgraph does not look
+  for a schedule that was added after the release.
+  "Not there" means that evgraph did not recognize a known tool in a workflow file at the
+  release that has a schedule, or that GitHub lists no completed scheduled run of the files
+  in which it did. Sometimes evgraph could not tell, for example when:
   - CodeQL's default setup ran on the released commit, or may have. It can have a
     schedule, and GitHub does not mark its scheduled runs. It may have run when GitHub
     did not show the runs of the released commit or listed only a part of them, or when

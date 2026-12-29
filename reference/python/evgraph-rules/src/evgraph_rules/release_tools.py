@@ -41,7 +41,9 @@ _REMOVES_OLD = "GitHub removes old runs after some time"
 _CUT = "GitHub sent only part of the list of files or of workflow runs"
 _NONE_TODAY = "Today, evgraph did not recognize a scheduled run of a known security tool"
 # Evgraph asks only for the runs of files at the release. It would not see a schedule that was added later.
-_NO_SCHEDULE = "No workflow file at the release has a schedule and names a known security tool"
+_NO_SCHEDULE = (
+    "Evgraph did not recognize a known security tool in a workflow file at the release that has a schedule"
+)
 _DEFAULT_SETUP = "dynamic/"  # the start of the "workflow" of a run of CodeQL's default setup, which has no file
 # The conclusions of a check that show that it ran. One that was cancelled may not have started.
 _RAN = frozenset({"success", "failure", "neutral", "timed_out"})

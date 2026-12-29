@@ -111,7 +111,9 @@ def load_workflow(text: str) -> dict | None:
     except Exception:  # a hostile text raises more than PyYAML's own errors, such as RecursionError
         return None
     jobs = table_of(found).get("jobs")
-    return found if isinstance(jobs, dict) and not _is_too_large(jobs) else None
+    if not isinstance(jobs, dict) or not all(map(text_of, jobs)):  # each job needs an id
+        return None
+    return None if _is_too_large(jobs) else found
 
 
 def is_scheduled(workflow: dict) -> bool:

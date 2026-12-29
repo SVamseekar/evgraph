@@ -84,6 +84,7 @@ def test_rules_of_classic_protection():
     rule = {
         "requiredApprovingReviewCount": 0,
         "requiresCodeOwnerReviews": True,
+        "requiredStatusCheckContexts": [],
         "allowsForcePushes": False,
         "allowsDeletions": False,
     }
@@ -92,6 +93,86 @@ def test_rules_of_classic_protection():
     assert (found["result"], found["code_owners"], found["approval_in_some_cases"]) == ("looked", True, True)
     assert found["blocks_force_push"] and found["blocks_deletion"]
     assert found["pull_request"] is None  # GitHub does not tell
+
+
+CLASSIC = {
+    "requiredApprovingReviewCount": 0,
+    "requiresCodeOwnerReviews": False,
+    "allowsForcePushes": True,
+    "allowsDeletions": True,
+    "requiredStatusCheckContexts": [],
+}
+
+
+def checks_rule(*names):
+    return {"type": "required_status_checks",
+            "parameters": {"required_status_checks": [{"context": name} for name in names]}}
+
+
+def test_required_checks():
+    rules = [checks_rule("scan", "build"),
+             {"type": "code_scanning", "parameters": {"code_scanning_tools": [{"tool": "CodeQL"}]}}]
+    classic = {**CLASSIC, "requiredStatusCheckContexts": ["lint", "scan"]}
+    graph, client = scanned(
+        lambda routes: add_branch(routes, "main", rules=rules, protected=True, update_rule=classic))
+    assert place(graph, "required-checks") == {
+        "place": "required-checks",
+        "result": "looked",
+        "branch": "main",
+        "checks": ["build", "lint", "scan"],
+        "other_jobs": [],
+        "code_scanning_tools": ["CodeQL"],
+        "as_of": "scan",
+    }
+    assert ("release_v1.1.0", "LOOKED_AT", "lookup_required-checks") in {
+        (e.source_id, e.type, e.target_id) for e in graph.edges
+    }
+    assert client.requests.count("ref:refs/heads/main") == 1
+    assert client.requests.count(f"{BASE}/rules/branches/main") == 1
+    assert any("requiredStatusCheckContexts" in query for query in client.queries)
+
+
+@pytest.mark.parametrize("rules, protected, result, of_branch", [
+    ([{"type": "required_status_checks"}], False, "unclear", "looked"),
+    ([{"type": "workflows", "parameters": {"workflows": []}}], False, "unclear", "looked"),
+    ([{"type": "pull_request"}], False, "looked", "unclear"),
+    ([{"type": "code_scanning"}], True, "not-allowed", "not-allowed"),
+    ([], True, "not-allowed", "not-allowed"),
+])
+def test_the_required_checks_have_their_own_result(rules, protected, result, of_branch):
+    rules = [*rules, checks_rule("scan")]
+    graph, _ = scanned(lambda routes: add_branch(routes, "main", rules=rules, protected=protected))
+    found = place(graph, "required-checks")
+    assert (found["result"], found["checks"]) == (result, ["scan"])
+    assert place(graph, "branch-rules")["result"] == of_branch
+
+
+def test_a_null_list_of_required_checks_hides_only_these():
+    rule = {**CLASSIC, "requiredStatusCheckContexts": None}
+    graph, _ = scanned(lambda routes: add_branch(routes, "main", protected=True, update_rule=rule))
+    assert place(graph, "required-checks")["result"] == "not-allowed"
+    assert place(graph, "branch-rules")["result"] == "looked"
+
+
+@pytest.mark.parametrize("answer", [not_found(), refused("Upgrade to GitHub Pro"), refused(BY_INTEGRATION)])
+def test_refused_rulesets_leave_the_required_checks_open(answer):
+    def change(routes):
+        classic = {**CLASSIC, "requiredStatusCheckContexts": ["lint"]}
+        add_branch(routes, "main", protected=True, update_rule=classic)
+        routes[f"{BASE}/rules/branches/main"] = answer
+
+    found = place(scanned(change)[0], "required-checks")
+    assert (found["result"], found["checks"]) == ("not-allowed", ["lint"])
+
+
+def test_names_of_required_checks_are_cleaned():
+    names = ["scan jo@example.org", "scan\u202e", "scan", "b jo@example.org", "b mo@example.org"]
+    tools = [{"tool": "jo@example.org"}, {"tool": "mo@example.org"}]
+    rules = [checks_rule(*names), {"type": "code_scanning", "parameters": {"code_scanning_tools": tools}}]
+    found = place(scanned(lambda routes: add_branch(routes, "main", rules=rules))[0], "required-checks")
+    assert found["checks"] == ["b [email removed]", "scan", "scan [email removed]"]
+    assert found["other_jobs"] == ["b [email removed]", "scan"]  # each stands for two names
+    assert found["code_scanning_tools"] == ["[email removed]"]
 
 
 def test_protection_that_is_not_shown_is_not_absent():
@@ -215,6 +296,10 @@ def test_a_failure_stops_the_report(route):
     (f"{BASE}/rules/branches/main", [{}]),
     (f"{BASE}/rules/branches/main", [{"type": "pull_request", "parameters": None}]),
     (f"{BASE}/rules/branches/main", [{"type": "pull_request", "parameters": {}}]),
+    (f"{BASE}/rules/branches/main", [{"type": "required_status_checks", "parameters": None}]),
+    (f"{BASE}/rules/branches/main", [checks_rule(5)]),
+    (f"{BASE}/rules/branches/main", [{"type": "code_scanning", "parameters": {"code_scanning_tools": [{}]}}]),
+    ("ref:refs/heads/main", {"refUpdateRule": {**CLASSIC, "requiredStatusCheckContexts": [5]}}),
     (f"{BASE}/environments", {"environments": [{"name": None, "protection_rules": []}]}),
     (f"{BASE}/environments", {"environments": [{"name": "x", "protection_rules": None}]}),
     (f"{BASE}/environments", {"environments": [{"name": "x", "protection_rules": {}}]}),

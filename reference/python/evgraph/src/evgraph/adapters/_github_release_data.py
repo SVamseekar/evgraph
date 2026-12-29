@@ -21,6 +21,7 @@ from evgraph.adapters._records import tag_signature_kind
 if TYPE_CHECKING:
     from evgraph.adapters._github_files import FilesRead, TextChange
     from evgraph.adapters._github_records import SettingsRead, VulnerabilitiesRead
+    from evgraph.adapters._github_tools import ToolsRead
 
 MAX_COMMITS = 1000
 
@@ -63,7 +64,10 @@ def parse_github_time(value: str) -> datetime:
     moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if moment.tzinfo is None:  # it would be read in the time zone of this machine
         raise ValueError("expected a time with its zone")
-    return moment.astimezone(timezone.utc)
+    try:
+        return moment.astimezone(timezone.utc)
+    except OverflowError as exc:  # before the year 1 or after 9999
+        raise ValueError("expected a time that the calendar has") from exc
 
 
 def _version_key(tag: str) -> tuple[str, tuple] | None:
@@ -360,10 +364,10 @@ class ReleaseSnapshot:
     pulls: tuple[PullInfo, ...]
     pull_for_commit: dict[str, int]
     release_checks: tuple[CheckInfo, ...]
-    workflow_runs: OptionalRead | None = None  # None means that evgraph did not ask
-    files: FilesRead | None = None  # the same
+    files: FilesRead | None = None  # None means that evgraph did not ask
     settings: SettingsRead | None = None  # the same
     vulnerabilities: VulnerabilitiesRead | None = None  # the same
+    tools: ToolsRead | None = None  # the same
     design_changes: tuple[TextChange, ...] = ()  # the last change to each threat model that was looked at
     # What is known of those commits only because they changed a threat model. The release did not bring it.
     design_pulls: tuple[PullInfo, ...] = ()
@@ -618,8 +622,10 @@ def fetch_release(
         raise GitHubError(required_read_message(exc, private=private), status=exc.status) from exc
     if not extended:
         return snapshot
+    from evgraph.adapters._github_tools import read_tools  # that module imports this one
+
     # After every required read, so that a missing required permission is reported first.
-    return replace(snapshot, workflow_runs=_read_workflow_runs(client, snapshot))
+    return replace(snapshot, tools=read_tools(client, snapshot))
 
 
 def _with_design_changes(client: Any, snapshot: ReleaseSnapshot) -> ReleaseSnapshot:
@@ -647,14 +653,6 @@ def _with_design_changes(client: Any, snapshot: ReleaseSnapshot) -> ReleaseSnaps
         design_pulls=tuple(_read_pulls(client, repo, numbers, _NO_FRAMEWORK)),
         design_pull_for_commit=pull_for_commit,
     )
-
-
-def _read_workflow_runs(client: Any, snapshot: ReleaseSnapshot) -> OptionalRead:
-    """Whether this token is shown the workflow runs of the released commit."""
-    path = f"/repos/{snapshot.repo}/actions/runs"
-    params = {"head_sha": snapshot.range.release.commit_sha, "per_page": 1}
-    # The count is taken inside the read, so that an answer of the wrong form stops the report.
-    return read_optional(lambda: client.get(path, params)["total_count"], "actions: read")
 
 
 def _read_snapshot(client: Any, repo: str, tag: str | None, since: str | None) -> ReleaseSnapshot:

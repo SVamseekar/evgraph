@@ -45,6 +45,7 @@ from evgraph.adapters._project_files import (
     exact_versions,
     release_file_kind,
 )
+from evgraph.adapters._records import WORKFLOW_PATH
 
 MAX_DOCUMENTS = 2000
 MAX_TEXT_BYTES = 512_000  # GitHub cuts a longer text
@@ -58,6 +59,7 @@ _HEADING_ENDINGS = (".md", ".markdown", ".rst")
 _SYMBOLIC_LINK = "120000"
 _SUBMODULE = "160000"
 _POLICY = "security-policy"
+_TEST_FOLDERS = frozenset({"test", "tests", "spec", "__tests__"})
 _PULLS_OF_LANDED = "associatedPullRequests(first: 10) { nodes { number } }"
 _POLICY_FOLDERS = (".github", "", "docs")  # GitHub uses the first of these
 
@@ -101,6 +103,10 @@ class FilesRead:
     release_file_count: int
     owner_policy: str | None  # looked or not-allowed; None if it was not needed
     digests: tuple[tuple[str, str | None], ...] = ()  # name and digest of each file of the release
+    # Path and text of each workflow file that is no link. The text is None if it did not come whole.
+    workflows: tuple[tuple[str, str | None], ...] = field(default=(), repr=False)
+    test_folders: tuple[str, ...] = ()  # those in the top folder
+    test_folders_not_followed: tuple[str, ...] = ()  # links and submodules there with such a name
 
 
 def _is_link(entry: dict) -> bool:
@@ -310,7 +316,9 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
 
     documents = [entry for entry in entries if not _is_link(entry) and wants_text(entry["path"])]
     links = [entry for entry in entries if _is_link(entry) and is_searched(entry["path"])]
-    to_read = {entry["path"]: entry for entry in (*documents[:MAX_DOCUMENTS], *links[:MAX_DOCUMENTS])}
+    workflows = [entry for entry in entries if not _is_link(entry) and WORKFLOW_PATH.fullmatch(entry["path"])]
+    wanted = (*documents[:MAX_DOCUMENTS], *links[:MAX_DOCUMENTS], *workflows[:MAX_DOCUMENTS])
+    to_read = {entry["path"]: entry for entry in wanted}
     for entry in entries:
         path = entry["path"]
         if path == owner_file or ("/" not in path and kinds.get(path) in ("version-file", "build-file")):
@@ -355,6 +363,13 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
         release_file_count=len(digests),
         owner_policy=owner_policy,
         digests=digests,
+        workflows=tuple((entry["path"], texts.get(entry["path"])) for entry in workflows),
+        test_folders=tuple(sorted(folders & _TEST_FOLDERS)),
+        test_folders_not_followed=tuple(
+            entry["path"]
+            for entry in listed
+            if entry["path"] in _TEST_FOLDERS and (_is_link(entry) or entry["mode"] == _SUBMODULE)
+        ),
     )
 
 
@@ -381,7 +396,12 @@ def _earlier_text(found: FoundFile, answer: dict | None) -> str | None:
 
 def _read_at(client: Any, repo: str, path: str, shas: list[str]) -> list[dict | None]:
     """What GitHub sends for one path at each commit."""
-    names = [json.dumps(f"{sha}:{path}") for sha in shas]
+    return read_places(client, repo, [(sha, path) for sha in shas])
+
+
+def read_places(client: Any, repo: str, places: list[tuple[str, str]]) -> list[dict | None]:
+    """What GitHub sends for each commit and path. None if nothing is there."""
+    names = [json.dumps(f"{sha}:{path}") for sha, path in places]
     selections = [f"object(expression: {name}) {{ ... on Blob {{ text isTruncated }} }}" for name in names]
     return _query(client, repo, selections, listed="file", missing_ok=True)
 

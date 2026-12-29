@@ -36,6 +36,10 @@ from evgraph_rules import ChangeHasPullRequestRule, ReleaseHistoryContinuousRule
 cli = importlib.import_module("evgraph_cli.main")
 scan_module = importlib.import_module("evgraph.scan")
 NOW = datetime(2026, 2, 1, tzinfo=timezone.utc)
+_FAKES = Path(__file__).resolve().parents[2] / "evgraph" / "tests" / "github_fakes.py"
+_SPEC = importlib.util.spec_from_file_location("github_fakes", _FAKES)
+fakes = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(fakes)
 MODEL_CARD_DIR = Path(__file__).resolve().parents[4] / "examples" / "model_card_deployment"
 
 
@@ -323,10 +327,6 @@ def clean_release(monkeypatch):
 
     Gives the stand-in for GitHub, whose answers a test can change.
     """
-    path = Path(__file__).resolve().parents[2] / "evgraph" / "tests" / "github_fakes.py"
-    spec = importlib.util.spec_from_file_location("github_fakes", path)
-    fakes = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(fakes)
     routes = fakes.range_routes([fakes.commit("a")])
     fakes.add_pull(routes, 7, ["a"], reviews=[fakes.review(1)], runs=[fakes.check_run(11)])
     fakes.add_checks(routes, "new", [fakes.check_run(12)])
@@ -341,13 +341,14 @@ def _rules_about_files():
     return [*found_only, "design-document-change-reviewed"]
 
 
-# The repository of these tests has no rules, environments, private reporting, advisories or alerts, and its
-# release has no signature, no files and can be changed, so these are not met.
+# The repository of these tests has no rules, environments, private reporting, advisories, alerts or scheduled
+# scans, and its release has no signature, no files and can be changed, so these are not met.
 SETTINGS_RULES = [
     "advisory-agrees-with-database",
     "approval-required-by-branch-rule",
     "attestation-listed-for-release-files",
     "branch-rule-limits-changes",
+    "code-analysis-required-by-branch-rule",
     "code-owner-review-required-by-branch-rule",
     "code-signed-by-person",
     "dependabot-alerts-fixed",
@@ -357,6 +358,10 @@ SETTINGS_RULES = [
     "private-reporting-enabled",
     "provenance-or-sbom-attestation-listed",
     "release-immutable",
+    "required-security-check-ran-on-release",
+    "scheduled-security-scan-ran",
+    "security-check-required-by-branch-rule",
+    "security-test-required-by-branch-rule",
     "tag-rule-limits-changes",
 ]
 
@@ -367,24 +372,72 @@ def _ignore(rule_ids):
 
 ANALYSIS = "code-analysis-ran-on-release"
 UPDATES = ["build-tool-update-merged", "dependency-update-merged"]
-NOT_LOOKED = f"evgraph: gate: {ANALYSIS}: INCONCLUSIVE: Evgraph did not look for a code analysis tool"
+# GitHub lists no workflow run for the release of these tests, and it was published long ago.
+TOOLS = [ANALYSIS, "dependency-scan-ran-on-release", "security-test-ran-on-release", "security-tool-ran-on-release"]
+NO_RUNS = [
+    f"evgraph: gate: {rule_id}: INCONCLUSIVE: GitHub lists no workflow run for the released commit; "
+    "it removes old ones after some time"
+    for rule_id in TOOLS
+]
 
 
 @pytest.mark.parametrize(
     "arguments, code, reasons",
     [
         (["--strict", "--framework", "none"], 0, []),
-        (["--strict", *_ignore(UPDATES)], 1, [NOT_LOOKED]),
-        (["--strict", *_ignore([*UPDATES, ANALYSIS])], 0, []),
+        (["--strict", *_ignore(UPDATES)], 1, NO_RUNS),
+        (["--strict", *_ignore([*UPDATES, *TOOLS])], 0, []),
         ([], 0, []),
     ],
 )
 def test_gate_of_a_clean_release(demo_pack, clean_release, capsys, arguments, code, reasons):
-    """With any framework, evgraph says that it did not look for code analysis, and --strict fails on that."""
+    """With any framework, evgraph says that it cannot tell which security tools ran, and --strict fails on that."""
     # The release has no documents, so the rules that look for one, or for its review, are left out.
     ignored = _ignore([*_rules_about_files(), *SETTINGS_RULES])
     assert main(["release", "--repo", "o/r", "--gate", *arguments, *ignored]) == code
     assert [line for line in capsys.readouterr().err.splitlines() if ": gate: " in line] == reasons
+
+
+SCAN = """on:
+  push:
+  schedule:
+    - cron: '0 0 * * 0'
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: github/codeql-action/analyze@v4
+      - run: govulncheck ./...
+      - uses: google/clusterfuzzlite/actions/run_fuzzers@v1
+"""
+ABOUT_TOOLS = [
+    *TOOLS,
+    "code-analysis-required-by-branch-rule",
+    "required-security-check-ran-on-release",
+    "scheduled-security-scan-ran",
+    "security-check-required-by-branch-rule",
+    "security-test-required-by-branch-rule",
+    "security-tool-named-in-workflow",
+]
+
+
+def test_strict_gate_passes_when_known_tools_ran(demo_pack, clean_release, capsys):
+    """No rule about tools fails for every release: each can be met, so none of them is ignored here."""
+    routes, path = clean_release.routes, ".github/workflows/scan.yml"
+    steps = ("Run actions/checkout@v7", "Run github/codeql-action/analyze@v4", "Run govulncheck ./...",
+             "Run google/clusterfuzzlite/actions/run_fuzzers@v1")
+    fakes.add_workflow(routes, path, SCAN)
+    fakes.add_run(routes, 1, path, fakes.job(12, "scan", *steps))
+    fakes.add_scheduled_run(routes, 2, path, SCAN, fakes.job(21, "scan", *steps))
+    fakes.add_checks(routes, "new", [fakes.check_run(12, "scan")])
+    required = {"required_status_checks": [{"context": "scan"}]}
+    fakes.add_branch(routes, "main", rules=[{"type": "required_status_checks", "parameters": required}])
+
+    others = [rule_id for rule_id in [*_rules_about_files(), *SETTINGS_RULES] if rule_id not in ABOUT_TOOLS]
+    ignored = _ignore([*others, *UPDATES])
+    assert main(["release", "--repo", "o/r", "--gate", "--strict", *ignored]) == 0
+    assert [line for line in capsys.readouterr().err.splitlines() if ": gate: " in line] == []
 
 
 def test_gate_fails_for_a_release_without_documents_only_with_a_framework(demo_pack, clean_release, capsys):
@@ -408,7 +461,7 @@ def test_gate_fails_on_a_setting_that_is_not_met(demo_pack, clean_release, capsy
 
 
 def test_an_update_that_was_not_found_fails_the_gate_only_with_strict(demo_pack, clean_release, capsys):
-    ignored = _ignore([*_rules_about_files(), *SETTINGS_RULES, ANALYSIS])
+    ignored = _ignore([*_rules_about_files(), *SETTINGS_RULES, *TOOLS])
     assert main(["release", "--repo", "o/r", "--gate", *ignored]) == 0
     capsys.readouterr()
     assert main(["release", "--repo", "o/r", "--gate", "--strict", *ignored]) == 1
@@ -422,7 +475,7 @@ def test_help_names_the_kinds_of_rules_that_can_fail_with_a_framework(monkeypatc
     with pytest.raises(SystemExit):
         main(["release", "--help"])
     text = " ".join(capsys.readouterr().out.split())
-    assert "settings, signatures, attestations, advisories or handled alerts is not met" in text
+    assert "security tools, settings, signatures, attestations, advisories or handled alerts is not met" in text
 
 
 ALERTS = "/repos/o/r/dependabot/alerts"

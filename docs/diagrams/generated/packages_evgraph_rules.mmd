@@ -13,8 +13,6 @@ classDiagram
   }
   class release_checks {
   }
-  class release_code_analysis {
-  }
   class release_design {
   }
   class release_documents {
@@ -29,6 +27,8 @@ classDiagram
   }
   class release_settings {
   }
+  class release_tools {
+  }
   class release_updates {
   }
   class release_vulnerabilities {
@@ -38,7 +38,6 @@ classDiagram
   evgraph_rules --> model_version_has_training_provenance
   evgraph_rules --> release_changes
   evgraph_rules --> release_checks
-  evgraph_rules --> release_code_analysis
   evgraph_rules --> release_design
   evgraph_rules --> release_documents
   evgraph_rules --> release_files
@@ -46,11 +45,11 @@ classDiagram
   evgraph_rules --> release_integrity
   evgraph_rules --> release_reviews
   evgraph_rules --> release_settings
+  evgraph_rules --> release_tools
   evgraph_rules --> release_updates
   evgraph_rules --> release_vulnerabilities
   release_changes --> _release_graph
   release_checks --> _release_graph
-  release_code_analysis --> _release_graph
   release_design --> _release_graph
   release_design --> release_documents
   release_design --> release_reviews
@@ -60,5 +59,8 @@ classDiagram
   release_integrity --> _release_graph
   release_reviews --> _release_graph
   release_settings --> _release_graph
+  release_tools --> _release_graph
+  release_tools --> release_checks
+  release_tools --> release_settings
   release_updates --> _release_graph
   release_vulnerabilities --> _release_graph

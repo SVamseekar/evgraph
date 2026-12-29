@@ -39,8 +39,9 @@ def pr(approvals=1, owners=False, reviewers=None, last_push=False):
     return pull_request(parameters)
 
 
-def classic(approvals=0, owners=False, force=False, delete=False):
+def classic(approvals=0, owners=False, force=False, delete=False, checks=()):
     return {
+        "requiredStatusCheckContexts": None if checks is None else list(checks),
         "requiredApprovingReviewCount": approvals,
         "requiresCodeOwnerReviews": owners,
         "allowsForcePushes": force,
@@ -150,6 +151,76 @@ def test_a_pull_request_rule_without_parameters_leaves_the_approvals_open(active
     assert (found.unclear, found.complete) == (unclear, complete)
     if unclear:
         assert found.pull_request is True
+
+
+def checks_rule(*names):
+    required = [{"context": name, "integration_id": 15368} for name in names]
+    return {"type": "required_status_checks", "parameters": {"required_status_checks": required}}
+
+
+def scanning_rule(*tools):
+    return {"type": "code_scanning", "parameters": {"code_scanning_tools": [{"tool": tool} for tool in tools]}}
+
+
+@pytest.mark.parametrize("active, rule, checks, tools", [
+    ([], None, (), ()),
+    ([], classic(), (), ()),
+    ([checks_rule("scan"), scanning_rule("CodeQL")], classic(checks=["lint", "scan"]), ("lint", "scan"), ("CodeQL",)),
+    ([checks_rule("b", "a"), checks_rule("a", "c")], None, ("a", "b", "c"), ()),
+    ([scanning_rule("Trivy", "CodeQL"), scanning_rule("CodeQL")], None, (), ("CodeQL", "Trivy")),
+    ([checks_rule(), scanning_rule()], None, (), ()),
+    (None, classic(checks=["scan"]), ("scan",), ()),  # rulesets refused, classic protection shown
+])
+def test_required_checks_come_from_both_systems(active, rule, checks, tools):
+    found = branch_rules(active, rule is not None, rule)
+    assert (found.required_checks, found.code_scanning_tools, found.checks_unclear) == (checks, tools, False)
+
+
+def test_required_checks_of_rulesets_stay_when_classic_protection_is_hidden():
+    found = branch_rules([checks_rule("scan")], True, None)
+    assert (found.required_checks, found.complete) == (("scan",), False)
+
+
+@pytest.mark.parametrize("active, rule", [
+    ([{"type": "required_status_checks"}], None),
+    ([{"type": "code_scanning"}], None),
+    ([{"type": "required_status_checks", "parameters": {}}], None),
+    ([{"type": "code_scanning", "parameters": {}}], None),
+    ([{"type": "workflows"}], None),
+    ([{"type": "workflows", "parameters": {"workflows": [{"path": ".github/workflows/scan.yml"}]}}], None),
+])
+def test_checks_that_github_does_not_name(active, rule):
+    found = branch_rules([*active, checks_rule("scan")], rule is not None, rule)
+    assert (found.checks_unclear, found.required_checks, found.unclear) == (True, ("scan",), False)
+
+
+def test_required_checks_that_classic_protection_does_not_list():
+    """GitHub sends an empty list where no check is required, so null is not "none"."""
+    found = branch_rules([checks_rule("scan")], True, classic(checks=None))
+    assert (found.checks_hidden, found.checks_unclear, found.complete) == (True, False, True)
+    assert found.required_checks == ("scan",)
+    assert branch_rules([], True, classic()).checks_hidden is False
+    assert branch_rules([], False, None).checks_hidden is False
+
+
+def test_a_pull_request_rule_without_parameters_says_nothing_about_checks():
+    assert branch_rules([{"type": "pull_request"}], False, None).checks_unclear is False
+
+
+@pytest.mark.parametrize("active, rule", [
+    *(([{"type": kind, "parameters": parameters}], None)
+      for kind, name, key in (("required_status_checks", "required_status_checks", "context"),
+                              ("code_scanning", "code_scanning_tools", "tool"))
+      for parameters in (None, [], "x", {name: None}, {name: "x"}, {name: {}}, {name: [None]}, {name: ["x"]},
+                         {name: [{}]}, {name: [{key: None}]}, {name: [{key: 5}]})),
+    ([], {key: value for key, value in classic().items() if key != "requiredStatusCheckContexts"}),
+    ([], {**classic(), "requiredStatusCheckContexts": "scan"}),
+    ([], classic(checks=[None])),
+    ([], classic(checks=[5])),
+])
+def test_required_checks_of_the_wrong_form(active, rule):
+    with pytest.raises((KeyError, TypeError)):
+        branch_rules(active, rule is not None, rule)
 
 
 def encoded(content):

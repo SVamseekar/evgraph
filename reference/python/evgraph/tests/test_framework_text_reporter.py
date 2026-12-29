@@ -16,13 +16,18 @@ from github_fakes import (
     POLICY,
     FakeClient,
     add_attestations,
+    add_branch,
     add_checks,
     add_files,
     add_history,
     add_pull,
     add_release_files,
+    add_run,
+    add_scheduled_run,
+    add_workflow,
     check_run,
     commit,
+    job,
     not_found,
     owner_repo,
     range_routes,
@@ -93,15 +98,15 @@ Demo Rules 1.0. The mapping was not reviewed by an expert.
 Who looked?
   D.1  A second person who can push approved 1 of 4 changes before merge. No such approval: #8, #9,
        6400000.
-       Evgraph did not look for a code analysis tool.
+       GitHub lists no workflow run for the released commit; it removes old ones after some time.
        Recorded by GitHub. Does not show that the reviewer looked for problems.
   Not visible from here:
   D.2  Did not look: evgraph does not check this yet.
 
 How was it built?
   Not visible from here:
-  D.3  Evgraph did not look for a code analysis tool.
-       Reason: did not look.
+  D.3  GitHub lists no workflow run for the released commit; it removes old ones after some time.
+       Reason: GitHub no longer has it, or may not.
 
 Cannot be seen in a repository: 1 task
   D.4
@@ -141,7 +146,7 @@ def test_nothing_approved_is_not_visible():
     who = text.split("Who looked?\n")[1].split("\n\n")[0]
     assert who.startswith("  Not visible from here:\n  D.1  No second person who can push approved any of 2 changes")
     assert "before merge: #1, #2." in who
-    assert "Reason: not there; did not look." in who
+    assert "Reason: not there; GitHub no longer has it, or may not." in who
     assert "Recorded by GitHub" not in text
 
 
@@ -244,9 +249,9 @@ def test_related_rules_come_last_and_are_no_evidence():
     text = framework_report(small_routes(), content).to_text()
     assert """\
   Not visible from here:
-  D.1  Evgraph did not look for a code analysis tool.
+  D.1  GitHub lists no workflow run for the released commit; it removes old ones after some time.
        Related: v1.0.0 is part of v1.1.0's history.
-       Reason: did not look.
+       Reason: GitHub no longer has it, or may not.
 """ in text
 
 
@@ -282,10 +287,10 @@ def test_failed_release_check_is_not_called_invisible():
        Recorded by GitHub. Does not show that the reviewer looked closely.
   D.2  v1.1.0: not every check that finished before release had passed by then (1 did not pass: lint
        (failure)).
-       Evgraph did not look for a code analysis tool.
-       Reason: did not look.
+       GitHub lists no workflow run for the released commit; it removes old ones after some time.
+       Reason: GitHub no longer has it, or may not.
   Not visible from here:
-  D.1  Evgraph did not look""" in text
+  D.1  GitHub lists no workflow run""" in text
 
 
 def test_approval_by_a_deleted_account_is_not_called_invisible():
@@ -446,9 +451,9 @@ def test_missing_permission_is_in_the_first_lines():
 def test_affected_tasks_say_so_and_the_others_stay():
     text = flat(framework_report(without_actions(), PACK))
     assert "approved 1 of 4 changes before merge" in text
-    assert ("D.3 Code analysis: GitHub did not show evgraph the workflow runs of the released commit. "
+    assert ("D.3 GitHub did not show evgraph the workflow runs of the released commit. "
             "Reason: not allowed to look.") in text
-    assert "did not look for a code analysis tool" not in text
+    assert "GitHub lists no workflow run" not in text
 
 
 def test_no_line_without_a_known_permission():
@@ -628,3 +633,63 @@ def test_signatures_and_immutability_are_not_marked_as_of_today():
     assert "D.1 The only commit has no signature that GitHub verified. GitHub marks the release as immutable" in text
     assert "The release can still be deleted. Recorded by GitHub." in text
     assert "as of today" not in text
+
+
+SCAN = """on:
+  push:
+  schedule:
+    - cron: "0 0 * * 0"
+jobs:
+  scan:
+    steps:
+      - uses: actions/checkout@v7
+      - uses: github/codeql-action/analyze@v4
+"""
+SCAN_FILE = ".github/workflows/scan.yml"
+SCAN_STEPS = ("Run actions/checkout@v7", "Run github/codeql-action/analyze@v4")
+
+
+def scanned_routes(*, rule=None):
+    """CodeQL ran on the release, in the job "scan", and later on a schedule. `rule` is one of the branch."""
+    routes = range_routes([commit("a")])
+    add_workflow(routes, SCAN_FILE, SCAN)
+    add_run(routes, 1, SCAN_FILE, job(11, "scan", *SCAN_STEPS))
+    add_scheduled_run(routes, 2, SCAN_FILE, SCAN, job(21, "scan", *SCAN_STEPS))
+    add_checks(routes, "new", [check_run(11, "scan")])
+    add_branch(routes, "main", rules=[] if rule is None else [{"type": rule[0], "parameters": rule[1]}])
+    return routes
+
+
+REQUIRES_CHECK = ("required_status_checks", {"required_status_checks": [{"context": "scan"}]})
+REQUIRES_RESULTS = ("code_scanning", {"code_scanning_tools": [{"tool": "CodeQL"}]})
+REQUIRED = "security-check-required-by-branch-rule"
+REQUIRED_RAN = "required-security-check-ran-on-release"
+OF_THAT_NAME = "Today, a rule on the branch main requires the check scan; on the released commit, a job of that name"
+
+
+@pytest.mark.parametrize("branch_rule, rule_id, sentence", [
+    (None, "security-tool-ran-on-release", "CodeQL ran and finished on the released commit."),
+    (REQUIRES_CHECK, REQUIRED, f"{OF_THAT_NAME} ran CodeQL."),
+    (REQUIRES_CHECK, REQUIRED_RAN,
+     f"{OF_THAT_NAME} is set up to run CodeQL. CodeQL ran and finished on the released commit."),
+    (REQUIRES_RESULTS, REQUIRED, f"A rule on the branch main requires results of CodeQL{TODAY}."),
+    (REQUIRES_RESULTS, REQUIRED_RAN, "Today, a rule on the branch main requires results of CodeQL. "
+     "CodeQL ran and finished on the released commit."),
+])
+def test_what_is_required_and_what_ran_each_say_their_own_time(branch_rule, rule_id, sentence):
+    text = flat(framework_report(scanned_routes(rule=branch_rule), only(rule_id)))
+    assert f"D.1 {sentence} Recorded by GitHub." in text
+
+
+def test_a_scheduled_scan_is_marked_as_of_today():
+    text = flat(framework_report(scanned_routes(), only("scheduled-security-scan-ran")))
+    said = "A scheduled run of CodeQL that started on 2026-01-20 finished, on the branch main"
+    assert f"D.1 {said}{TODAY}. Recorded by GitHub." in text
+
+
+@pytest.mark.parametrize("use, after", [("counts", "Found only."), ("related", "Reason: not there.")])
+def test_a_test_folder_is_found_only_or_related(use, after):
+    content = catalog(task("D.1", rule("security-test-plan-found"), rule("test-folder-found", use)))
+    text = flat(framework_report(with_files({"tests/test_a.py": "x"}), content))
+    said = "The top folder has a folder named tests."
+    assert f"{'Related: ' if use == 'related' else ''}{said} {after}" in text

@@ -101,7 +101,8 @@ pip install -e reference/python/evgraph-ssdf   # optional: report a release by N
 - [`evgraph-rules`](https://pypi.org/project/evgraph-rules/) — depends on
   `evgraph-core`
 - [`evgraph`](https://pypi.org/project/evgraph/) — depends on `evgraph-core`
-  and `evgraph-rules`; `mlflow>=2.0` is an optional extra for the MLflow
+  and `evgraph-rules`, and on `pyyaml>=6.0` to read workflow files (not yet
+  released); `mlflow>=2.0` is an optional extra for the MLflow
   adapter (`evgraph[mlflow]`)
 - [`evgraph-cli`](https://pypi.org/project/evgraph-cli/) — depends on
   `evgraph`
@@ -179,6 +180,9 @@ does not let them read checks.
 
 - `--since TAG` chooses what to compare with. Without it, evgraph takes the
   release before.
+- There is no report if the released commit, or the last commit of one of its pull
+  requests, has more than 1,000 check suites. GitHub lists only 1,000, so evgraph cannot
+  read all checks.
 - `--format` also accepts `json`, `markdown`, `sarif` and `oscal`. With a
   framework package installed, add `--framework none` to use them.
 - `--gate` returns exit code `1` for unmet expectations, and `--gate --strict`
@@ -186,7 +190,8 @@ does not let them read checks.
   the gate, and a first release does not pass `--gate --strict`, because there
   is no earlier release to compare it with. With a framework, plain `--gate` now
   also fails when a document or file was not found, or when a rule about
-  [settings and signatures](#settings-and-signatures) or about
+  [security tools](#known-security-tools),
+  [settings and signatures](#settings-and-signatures) or
   [advisories or alerts](#vulnerabilities-and-updates) is not met, which is so for
   nearly every release. Leave rules out with `--ignore RULE`, or use
   `--framework none`.
@@ -200,8 +205,9 @@ does not let them read checks.
 first lines of commit messages, and check names. With a framework, it also shows
 file names, headings, the hosts of links, versions of languages and build tools,
 compiler options, the names of files on the release, who signed the commits, the
-rules of a branch, the names of deployment environments, the ids of published
-advisories, and how many Dependabot alerts were handled. Treat it like the
+rules of a branch, the names of required checks, which security tools the workflow
+files name and what became of their runs, the names of deployment environments, the
+ids of published advisories, and how many Dependabot alerts were handled. Treat it like the
 repository itself. Email addresses and open alerts are never recorded.
 
 ### By framework (not yet released)
@@ -233,10 +239,14 @@ Who changed the code, and did someone else look?
           Reason: not there.
   Not visible from here:
   PW.7.2  No second person who can push approved any of 3 changes before merge: #10, #11, #12.
-          Evgraph did not look for a code analysis tool.
-          Reason: not there; did not look.
+          Evgraph did not recognize a code analysis tool in the workflow runs of the released
+          commit. 14 other checks ran, for example GitHub Release, Publish evgraph-cli to PyPI and
+          Publish evgraph-rules to PyPI.
+          Reason: not there.
   PW.7.1  No rule on the branch main asks for an approval before a merge (as of today, not at the
           release).
+          No rule on the branch main requires a status check or results of code scanning (as of
+          today, not at the release).
           No code review rule found under the English names evgraph knows, in the top folder,
           .github/ or docs/.
           Reason: not there.
@@ -276,6 +286,9 @@ What happens when someone finds a vulnerability?
   RV.1.1  GitHub did not show evgraph the Dependabot alerts (as of today, not at the release).
           Private vulnerability reporting is switched off (as of today, not at the release).
           Reason: not there; not allowed to look.
+  RV.1.2  Evgraph did not recognize a known security tool in a workflow file at the release that has
+          a schedule.
+          Reason: not there.
   RV.2.1  There is no published advisory to compare (as of today, not at the release).
           No published advisory. This does not say whether there were vulnerabilities (as of today,
           not at the release).
@@ -283,7 +296,6 @@ What happens when someone finds a vulnerability?
   RV.2.2  No published advisory (as of today, not at the release).
           GitHub did not show evgraph the Dependabot alerts (as of today, not at the release).
           Reason: not there; not allowed to look.
-  RV.1.2  Did not look: evgraph does not check this yet.
 
 ...
 
@@ -299,11 +311,11 @@ it, "Found and cross-checked" that something was found and another record agrees
 with it, and "Found only" that nothing else confirms it. A task without evidence
 says why.
 
-- **26 of the 42 tasks have rules.** For 14 of them the report can show something
-  that GitHub itself recorded, such as an approval, a signature or a branch rule.
-  For RV.2.1 it can compare advisories with GitHub's reviewed database. The other 11
-  can only say "Found only". 4 more tasks are not checked yet, and 12 cannot be seen
-  in a repository at all. Evgraph does not look for code analysis tools yet.
+- **30 of the 42 tasks have rules.** The other 12 cannot be seen in a repository at
+  all. For 21 of the 30 the report can show something that GitHub itself recorded,
+  such as an approval, the run of a security tool or a branch rule. For RV.2.1 it can
+  compare advisories with GitHub's reviewed database. The other 8 can only say "Found
+  only".
 - "As of today, not at the release" marks what may have changed since the
   release, such as the files attached to it, the settings of the repository, and its
   advisories and alerts.
@@ -322,21 +334,17 @@ says why.
 With a framework, only text output is available. `--gate` still counts the
 findings of every rule, also of rules that the framework report does not show.
 When the gate fails, evgraph prints up to five reasons to stderr.
-`--framework none --format json` lists the findings of every rule except
-`code-analysis-ran-on-release` and the rules about documents, files, settings,
-signatures, advisories, alerts and updates, which speak only when a framework is
-used.
-
-**With a framework, `--gate --strict` fails for every release for now.** Evgraph
-does not look for code analysis tools yet, so `code-analysis-ran-on-release`
-always answers "could not tell". To leave that rule out, add
-`--ignore code-analysis-ran-on-release` or use `--framework none`.
+`--framework none --format json` lists the findings of every rule except those
+about security tools, documents, files, settings, signatures, advisories, alerts and
+updates, which speak only when a framework is used.
 
 **Plain `--gate` now also fails when a document or file was not found, or when a
-rule about settings, signatures, advisories or alerts is not met**, which is so for
-nearly every release. A project without a published advisory is such a case. Leave
-rules out with `--ignore RULE`, or use `--framework none`. The ids of the rules are
-in the
+rule about security tools, settings, signatures, advisories or alerts is not met**,
+which is so for nearly every release. A project without a published advisory is such
+a case, and one that uses only tools that evgraph does not know can be another.
+`--gate --strict` also fails when evgraph could not tell. What this means for security
+tools is [below](#known-security-tools). Leave rules out with `--ignore RULE`, or use
+`--framework none`. The ids of the rules are in the
 [list of rules](reference/python/evgraph-rules/README.md#main-features).
 
 #### Documents and files
@@ -411,6 +419,126 @@ with all its parents. It names a commit only if the text that commit left is the
 released one, and only if the pull request behind it did not leave the text as it
 was. Otherwise it says that it could not tell, for example when the file was only
 moved.
+
+#### Known security tools
+
+Only for a report by framework, evgraph also looks for security tools that it knows.
+This is the list of 2026-12-26:
+
+| Tool | Command or action that evgraph recognizes |
+| --- | --- |
+| **Code analysis** | |
+| CodeQL | `github/codeql-action/analyze`, and GitHub's default setup, which has no workflow file |
+| Semgrep | `semgrep scan`, `semgrep ci`, `semgrep/semgrep-action` |
+| Bandit | `bandit`, `PyCQA/bandit-action` |
+| gosec | `gosec`, `securego/gosec` with `args` |
+| Snyk Code | `snyk code test`, also as the `command` of an action in `snyk/actions` |
+| **Dependency scanning** | |
+| govulncheck | `govulncheck`, also with `go run`; `golang/govulncheck-action` |
+| OSV-Scanner | `osv-scanner scan`, `google/osv-scanner-action`, also its reusable workflow |
+| pip-audit | `pip-audit`, `pypa/gh-action-pip-audit` |
+| npm audit | `npm audit`, but not `npm audit fix` or `npm audit signatures` |
+| Trivy | `trivy fs`, `trivy repo`, `trivy image` and `aquasecurity/trivy-action`, if they look for vulnerabilities |
+| Grype | `grype`, `anchore/scan-action` |
+| Snyk | `snyk test`, and the actions in `snyk/actions` except `setup` and `iac` |
+| **Security testing** | |
+| ZAP | `zaproxy/action-baseline`, `zaproxy/action-full-scan`, `zaproxy/action-api-scan` |
+| Go fuzzing | `go test` with `-fuzz` |
+| cargo-fuzz | `cargo fuzz run` |
+| ClusterFuzzLite, CIFuzz | their action `run_fuzzers` |
+
+**How a tool is recognized.** Evgraph reads the workflow files at the released commit
+and looks for steps with one of these commands or actions. Then it asks GitHub for the
+runs of these files on that commit and finds the same steps in GitHub's record. A tool
+is never taken from the name of a job: a job named "CodeQL" can do anything. For
+CodeQL's default setup, GitHub's own record of the run is enough.
+
+This is a part of a report:
+
+```bash
+evgraph release v2.108.0 --repo cli/cli --framework ssdf
+```
+
+```text
+  PO.3.3  CodeQL and govulncheck ran and finished on the released commit.
+          Recorded by GitHub. Does not show that records are complete, reviewed or kept.
+```
+
+What to know about the answers:
+
+- **"Ran and finished" says nothing about what the tool found.** Evgraph does not read
+  the results. It also does not say that anybody looked at them.
+- **A tool that is not on the list is not recognized.** Neither is a tool that starts
+  in another way, for example in a script file, with `make`, in an action of the
+  repository or in a container. The report then says that evgraph did not recognize a
+  tool. It does not say that there was none.
+- **Evgraph says "could not tell" when the record does not settle it.** For example:
+  - The step failed. Many tools fail when they find a problem, but something else can
+    have gone wrong.
+  - The file can hide a failure, for example with `continue-on-error` or `|| true`.
+    `semgrep ci` hides its own errors unless it has `--no-suppress-errors`. So can the
+    ZAP actions without `fail_action: true`, and `anchore/scan-action` with
+    `fail-build: false`.
+  - The run may have looked at other code: a pull request started it, or the job checks
+    out another commit or repository, or does not check out this one before the tool runs.
+    `PyCQA/bandit-action`, `golang/govulncheck-action` (unless `repo-checkout` is
+    `false`), OSV-Scanner's reusable workflow and the fuzzing actions fetch the code
+    themselves.
+  - The tool looks at a container image, a list of parts (SBOM), a website or a remote
+    repository. This is always so for ZAP, `trivy image` and `snyk/actions/docker`, and for
+    Grype unless it is pointed at files. Evgraph cannot see whether an image or a website
+    was made from the released commit.
+  - GitHub no longer shows the run or its steps. It deletes them after some time.
+    When the release is older than 90 days, evgraph therefore does not say "not there"
+    about the runs of the released commit.
+- **Scheduled scans are those of today**, not of the day of the release. Evgraph asks
+  for the newest completed scheduled run of each workflow file at the release that has
+  a schedule and names a known tool. The run may have looked at newer code than that of
+  the release. A scheduled scan of an image or a website counts too, and the report then
+  says that it may have checked other code. A scan by a ZAP action counts only with
+  `fail_action: true`. Without it, the answer is "could not tell". Evgraph does not look
+  for a schedule that was added after the release.
+  "Not there" means that evgraph did not recognize a known tool in a workflow file at the
+  release that has a schedule, or that GitHub lists no completed scheduled run of the files
+  in which it did. Sometimes evgraph could not tell, for example when:
+  - CodeQL's default setup ran on the released commit, or may have. It can have a
+    schedule, and GitHub does not mark its scheduled runs. It may have run when GitHub
+    did not show the runs of the released commit or listed only a part of them, or when
+    the release is older than 90 days, because GitHub deletes old runs.
+  - A file with a schedule names no tool itself, but can start another workflow file
+    that does.
+- **Required checks are those of today too.** Evgraph reads which checks the rules of
+  the branch require, and looks on the released commit for a job of that name that
+  names a known tool. If a job without one can have the same name, evgraph could not
+  tell. In rules that require results of code scanning, it knows only CodeQL.
+- **A test folder counts by its name only**: `test`, `tests`, `spec` or `__tests__` in
+  the top folder.
+
+Known limits:
+
+- Evgraph reads the newest 10 runs of each workflow file, and asks for the scheduled runs
+  of at most 20 files. A workflow file that is very long or deeply nested is not read. If
+  something was left out, evgraph does not say "not there" about what it can hide.
+- Evgraph reads the commands of a step, but does not run them. It can miss a tool whose
+  name is in a variable, or a script that puts other code in an unusual folder. It knows a
+  checkout of this repository only by `actions/checkout`. If a script fetches the code,
+  the answer is "could not tell".
+- A step that checks out other code counts even if GitHub skipped it. The answer is then
+  "could not tell".
+- The 90 days count from the day the release was published. If the released commit is
+  much older, GitHub may have deleted runs without evgraph noticing.
+- A required check is known only by its name. If another app reports a check of the same
+  name, evgraph notices that only when this check is on the released commit.
+
+**How many requests this needs.** Most releases need a few more: one for the list of
+runs, at least one for each run that evgraph reads, and about two for each file with a tool
+and a schedule. In seven releases tried, it was 1 to 14 requests out of 40 to 406 in all.
+
+**The gate.** Each of the 11 rules can make plain `--gate` fail, when its answer is "not
+there": no known tool, no scheduled scan, no rule that requires one, or no test folder.
+"Could not tell" makes only `--gate --strict` fail. A scan step that failed is such a
+case, so these rules let it pass plain `--gate`. The ids are in the
+[list of rules](reference/python/evgraph-rules/README.md#main-features).
 
 #### Settings and signatures
 
@@ -512,7 +640,8 @@ These keys belong to the job. On a private repository evgraph stops without the 
 three are optional. On a private repository, GitHub does not show the deployment environments and
 workflow runs without `actions: read`, and does not show the attestations without
 `attestations: read`. The report by framework is still made, and its first lines name a missing
-permission that evgraph needed.
+permission that evgraph needed. Without the workflow runs, evgraph could not tell which security
+tools ran.
 
 Without `vulnerability-alerts: read`, GitHub does not show the handled Dependabot alerts. The report
 is still made. The tasks about alerts then name this permission; the first lines of the report do not.

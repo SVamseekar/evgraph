@@ -61,7 +61,7 @@ _MANIFESTS = frozenset(
     }
 )
 _REQUIREMENTS = re.compile(r"requirements[^/]*\.(?:txt|in)")
-_WORKFLOW = re.compile(r"\.github/workflows/[^/]+\.ya?ml")
+WORKFLOW_PATH = re.compile(r"\.github/workflows/[^/]+\.ya?ml")
 
 
 def busiest_branch(bases: Iterable[str], default: str) -> str:
@@ -84,12 +84,34 @@ class BranchRules:
     blocks_deletion: bool = False
     # For certain files, by a code owner, or of the last push. Tells more than `approvals` only if that is 0.
     approval_in_some_cases: bool = False
+    required_checks: tuple[str, ...] = ()  # by name, from both systems
+    code_scanning_tools: tuple[str, ...] = ()  # whose results a rule requires
+    checks_unclear: bool = False  # GitHub did not say, or these two do not hold, all that a rule requires
+    checks_hidden: bool = False  # classic protection was shown, but not which checks it requires
 
 
 def _count(value: object) -> int:
     if not isinstance(value, int) or isinstance(value, bool):
         raise TypeError("expected a number of approvals")
     return value
+
+
+def _required_names(active: list[dict], kind: str, field: str, key: str) -> tuple[set[str], bool]:
+    """What the rules of this type require, and whether one of them does not say it."""
+    rules = [rule.get("parameters", {}) for rule in active if rule["type"] == kind]
+    if not all(isinstance(parameters, dict) for parameters in rules):
+        raise TypeError("expected the parameters of a rule")
+    lists = [parameters[field] for parameters in rules if field in parameters]
+    if not all(isinstance(entries, list) for entries in lists):
+        raise TypeError("expected a list of what a rule requires")
+    return _names(entry[key] for entries in lists for entry in entries), len(lists) < len(rules)
+
+
+def _names(values: Iterable[object]) -> set[str]:
+    names = list(values)
+    if not all(isinstance(name, str) for name in names):
+        raise TypeError("expected a name")
+    return set(names)
 
 
 def branch_rules(active: list[dict] | None, classic_enabled: bool | None, update_rule: dict | None) -> BranchRules:
@@ -99,7 +121,8 @@ def branch_rules(active: list[dict] | None, classic_enabled: bool | None, update
     protection.enabled of the branch, or None if unknown. `update_rule` is GraphQL's refUpdateRule, which is
     null both when there is no classic protection and when it is not shown. A rule of the wrong form raises
     KeyError or TypeError, because it must not pass for one that asks for nothing. Only its parameters may
-    be missing, by GitHub's own description, and then the result is unclear.
+    be missing, by GitHub's own description, and then the result is unclear. For the required checks it is also
+    unclear if a rule requires whole workflows. Classic protection can give null in place of its list of checks.
     """
     seen = {rule["type"] for rule in active or ()}
     pull_request_rules = [rule for rule in active or () if rule["type"] == "pull_request"]
@@ -113,6 +136,11 @@ def branch_rules(active: list[dict] | None, classic_enabled: bool | None, update
         any(parameters.get("require_code_owner_review") is True for parameters in asked)
         or classic.get("requiresCodeOwnerReviews") is True
     )
+    checks, checks_open = _required_names(active or [], "required_status_checks", "required_status_checks", "context")
+    tools, tools_open = _required_names(active or [], "code_scanning", "code_scanning_tools", "tool")
+    contexts = [] if update_rule is None else update_rule["requiredStatusCheckContexts"]
+    if not (contexts is None or isinstance(contexts, list)):
+        raise TypeError("expected a list of required checks")
     return BranchRules(
         complete=active is not None and (classic_enabled is False or update_rule is not None),
         unclear=len(asked) < len(pull_request_rules),
@@ -129,6 +157,10 @@ def branch_rules(active: list[dict] | None, classic_enabled: bool | None, update
             for parameters in asked
             for reviewer in parameters.get("required_reviewers") or ()
         ),
+        required_checks=tuple(sorted(checks | _names(contexts or ()))),
+        code_scanning_tools=tuple(sorted(tools)),
+        checks_unclear=checks_open or tools_open or "workflows" in seen,
+        checks_hidden=contexts is None,
     )
 
 
@@ -304,7 +336,7 @@ def update_kinds(paths: Iterable[str]) -> set[str]:
     kinds = set()
     for path in paths:
         name = path.rpartition("/")[2]
-        if _WORKFLOW.fullmatch(path) or name in ("action.yml", "action.yaml"):
+        if WORKFLOW_PATH.fullmatch(path) or name in ("action.yml", "action.yaml"):
             kinds.add("workflows")
         elif name in _MANIFESTS or _REQUIREMENTS.fullmatch(name):
             kinds.add("components")

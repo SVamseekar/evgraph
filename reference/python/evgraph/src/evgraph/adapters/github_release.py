@@ -14,6 +14,9 @@ answer does not settle the question. "not-allowed" means that GitHub did not sho
 this token; "missing_permission" is added only when GitHub says that the token
 lacks a permission.
 
+In the lookup "files", "test_folders" holds the folders in the top folder that have a usual name for tests, and
+"test_folders_not_followed" the links and submodules there with such a name.
+
 For a framework report the release is also linked by HAS_FILE to one File node per
 kind of document or file that was recognized: in the repository at the release, on
 the release, or in the owner's .github repository. Its "as_of" is "release", or
@@ -39,6 +42,16 @@ A framework report also looks at these places:
   approvals and code owners only: GitHub did not say what a rule about pull requests asks for.
   "pull_request" is null if evgraph
   could not tell: GitHub does not say whether classic protection asks for a pull request.
+- "required-checks": what the rules of the same "branch" require: "checks", the names of the status checks, and
+  "code_scanning_tools", the tools whose results a code scanning rule names. "not-allowed" means that not all rules
+  were shown, or that GitHub left out which checks one requires; what was seen is recorded all the same. "unclear"
+  means that a rule came without its list, or that one requires whole workflows, which are not recorded. "other_jobs"
+  holds the names among "checks" that do not tell which job is meant: a job without a tool of evgraph's list can have
+  the name too, in some workflow file at the release that evgraph could read, or two required names look equal without
+  what is removed from texts. A job whose name in the file is only an expression counts only if no job with such a
+  tool has the name as it is written. The jobs of a file that only other workflows can start do not count, because
+  GitHub names them after the calling job. Names that were not compared, because there are too many names and jobs,
+  are in "other_jobs" too.
 - "tag-rules": the types of the rules that apply to the tag. "unclear" means that the
   repository has rulesets for tags, but GitHub lists no rule for this tag.
 - "signatures": who signed the commits of the release, counted from GitHub's own check, and
@@ -62,6 +75,55 @@ A framework report also looks at these places:
   each has "update_by", and "update_kinds" with "components", "workflows", both or neither, by the names
   of its files. "update_files_incomplete" is true if evgraph did not see all of them, as it reads the
   first 100. A person's account with the name of such a bot does not count.
+- "security-tools": which tools of evgraph's list the workflow files at the release name, and what became of
+  them in the workflow runs that GitHub lists for the released commit. "runs" is the number of these runs, or
+  null if GitHub did not show them. "named" holds one entry for each file and tool: "tool", "kind", "workflow",
+  "run_listed" for whether GitHub lists a run of that file for the commit (null if GitHub did not show that), and
+  "callable" for whether other workflows can call the file, in which case its tool can have run without a run of
+  the file. "incomplete" means that the list of files was cut, that the commit has more runs than the 1,000 that
+  GitHub lists, or that something was not read: "unread_workflows" counts files that evgraph could not read, and
+  "unread_runs" the runs of a workflow with a tool whose jobs it did not read. It reads the newest 10 of each
+  workflow, scheduled ones after all others. "default_setup_listed" says whether GitHub lists a run of CodeQL's
+  default setup for the commit (null if GitHub did not show that); such a setup has no file, and GitHub does not mark
+  its scheduled runs.
+  "list_version" is the date of the list. GitHub deletes old runs and their steps after some time, so
+  "older_than_90_days" says whether the release was published more than 90 days before the scan.
+
+- "scheduled-tools": the newest completed scheduled run of each workflow file at the release that names a tool of the
+  list and a schedule, as of the scan. "schedules" holds one entry for each of these files and tools: "tool",
+  "kind", "workflow", and "run_listed" for whether GitHub lists such a run (null if GitHub did not show that).
+  "called" holds the tools that a file with a schedule names only through others: "called_by" is the file with the
+  schedule, whose runs are not asked for, and "workflow" the file with the "tool" that it can start, directly or
+  through further files. "not-allowed" means that GitHub did not show the scheduled runs of a file, or the jobs of
+  one. "incomplete" means that the list of files was cut, that evgraph could not read a workflow file, at the
+  release or at the commit of a scheduled run, or that more than 20 files have a tool and a schedule: evgraph asks
+  for the runs of the first 20, and "schedules" has only these.
+
+The release is linked by HAS_TOOL_RUN to one ToolRun node per step that names such a tool, in a job that GitHub
+recorded for the released commit. If the recorded steps do not tell which job of the file it was, there is one
+node for each tool of the jobs that it can be. It is linked by HAS_SCHEDULED_TOOL_RUN to the same nodes for the
+newest scheduled runs. These have "scheduled" true and "as_of" "scan", and are judged with the workflow file at the
+commit of the run, which can name other tools than the one at the release. A run on the released commit that is also
+the newest scheduled one has both nodes. "kind" is "code-analysis", "dependency-scanning" or
+"security-testing", "run_started_at" is when the run was created, also if it ran again later, "started_at" is the
+start of the job, and "result" is one of these:
+
+- "finished": the step succeeded, and nothing in the file shows that a failure would be hidden or that the
+  tool looked at something else than the code of the commit. It does not say whether the tool found something.
+- "failed": the step failed. That can be the tool, or something else in the same step.
+- "not-run": the step was skipped or cancelled, or its job was, and GitHub shows no conclusion of the step.
+- "running": GitHub had recorded no conclusion yet.
+- "other-code": the step succeeded, but it may have looked at something else than the released code: the run was for
+  an event such as a pull request, the job checks out another commit or repository, no step before this one checked
+  out this repository, or the tool looks at an image, a list of parts or an address.
+- "unclear": the step succeeded, but the file may hide a failure, or GitHub gave the step another conclusion, or
+  the recorded steps did not match the file in exactly one way, or there are no steps and the recorded job can be
+  one that does not name the tool.
+- "steps-deleted": GitHub shows no steps of the job, although it ended and was not skipped or cancelled.
+
+GitHub's default setup of CodeQL has no file. Its jobs are judged by their own conclusion, and "workflow" is then
+"dynamic/github-code-scanning/codeql". One that succeeded for a pull request is "other-code". The default setup has
+no entry in "named", and none in "schedules", because GitHub does not record its runs as scheduled ones.
 
 The release is linked by HAS_ADVISORY to one Advisory node per published advisory: "ghsa_id", "severity"
 (null if none is published), "published_at", "fixed_versions", "released" and "database". "fixed_versions"
@@ -87,7 +149,7 @@ import unicodedata
 import uuid
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote
 
@@ -95,6 +157,8 @@ from evgraph.adapters._github_client import GitHubError
 from evgraph.adapters._github_files import MAX_CHANGES, FilesRead, FoundFile
 from evgraph.adapters._github_records import SettingsRead, VulnerabilitiesRead
 from evgraph.adapters._github_release_data import CheckInfo, ReleaseInfo, ReleaseSnapshot, fetch_release
+from evgraph.adapters._github_tools import ToolRun
+from evgraph.adapters._security_tools import LIST_VERSION
 from evgraph_core import (
     AdapterError,
     AdapterInvocation,
@@ -150,7 +214,17 @@ ASSUMPTIONS = [
             "or of the default branch if there are none, at the time of the scan"
         ),
     ),
+    Assumption(
+        id="GHR-007",
+        statement=(
+            "a security tool is recognized by a known action or command in a workflow file, together with "
+            "GitHub's record of that step; a tool outside evgraph's list is not recognized"
+        ),
+    ),
 ]
+
+# GitHub deletes what it holds about old workflow runs after some time. For logs its default is 90 days.
+_RUNS_MAY_BE_DELETED = timedelta(days=90)
 
 # A character of a domain label: ASCII letters, digits, "_" and "-", and anything beyond ASCII except spaces
 # and general punctuation. "\w" alone misses the combining marks that many scripts are written with.
@@ -319,6 +393,9 @@ class _Builder:
             self._settings(target, self.snapshot.settings)
         if vulnerabilities is not None:
             self._vulnerabilities(target, vulnerabilities)
+        if self.snapshot.tools is not None:
+            self._tool_runs(target, self.snapshot.tools.found, scheduled=False)
+            self._tool_runs(target, self.snapshot.tools.scheduled, scheduled=True)
 
         return EvidenceGraph(
             graph_id=f"scan_{self.observed_at.isoformat()}_{uuid.uuid4().hex[:6]}",
@@ -372,22 +449,96 @@ class _Builder:
     def _lookups(self, release_id: str, sha: str) -> None:
         lookups = [{"place": place, "result": "looked"} for place in ("changes", "reviews", "checks")]
         if self.extended:
-            lookups.append(self._code_analysis())
+            lookups.append(self._security_tools())
         for attributes in lookups:
             self._looked_at(release_id, f"commits/{sha}", attributes)
+        if self.extended:
+            self._looked_at(release_id, "actions", self._scheduled_tools())
 
     def _looked_at(self, release_id: str, page: str, attributes: dict, repo: str | None = None) -> None:
         node = self._node(f"lookup_{attributes['place']}", "Lookup", page, attributes, repo)
         self._edge(release_id, "LOOKED_AT", node)
 
-    def _code_analysis(self) -> dict:
-        runs = self.snapshot.workflow_runs
-        if runs.allowed:  # evgraph does not look for a code analysis tool yet
-            return {"place": "code-analysis", "result": "did-not-look"}
-        attributes = {"place": "code-analysis", "result": "not-allowed"}
-        if runs.missing_permission is not None:
-            attributes["missing_permission"] = runs.missing_permission
-        return attributes
+    def _security_tools(self) -> dict:
+        tools = self.snapshot.tools
+        unread = tools.unread_workflows or tools.unread_runs or not tools.all_runs_listed
+        is_whole = self.snapshot.files.complete and not unread
+        permission = tools.runs.missing_permission
+        return {
+            "place": "security-tools",
+            "result": "not-allowed" if not tools.runs.allowed else "looked" if is_whole else "incomplete",
+            "runs": tools.runs.answer,
+            "named": [
+                {
+                    "tool": named.tool,
+                    "kind": named.kind,
+                    "workflow": clean_text(named.workflow),
+                    "run_listed": named.run_listed,
+                    "callable": named.callable,
+                }
+                for named in tools.named
+            ],
+            "unread_workflows": tools.unread_workflows,
+            "unread_runs": tools.unread_runs,
+            "default_setup_listed": tools.default_setup_listed,
+            "list_version": LIST_VERSION,
+            "older_than_90_days": self.observed_at - self.snapshot.range.release.published_at > _RUNS_MAY_BE_DELETED,
+            **({} if permission is None else {"missing_permission": permission}),
+        }
+
+    def _scheduled_tools(self) -> dict:
+        tools = self.snapshot.tools
+        unread = tools.unread_workflows or tools.scheduled_unread or not self.snapshot.files.complete
+        permission = tools.scheduled_permission
+        return {
+            "place": "scheduled-tools",
+            "result": "not-allowed" if tools.scheduled_refused else "incomplete" if unread else "looked",
+            "schedules": [
+                {
+                    "tool": schedule.tool,
+                    "kind": schedule.kind,
+                    "workflow": clean_text(schedule.workflow),
+                    "run_listed": schedule.run_listed,
+                }
+                for schedule in tools.schedules
+            ],
+            "called": [
+                {
+                    "tool": called.tool,
+                    "kind": called.kind,
+                    "workflow": clean_text(called.workflow),
+                    "called_by": clean_text(called.called_by),
+                }
+                for called in tools.called
+            ],
+            "as_of": "scan",
+            **({} if permission is None else {"missing_permission": permission}),
+        }
+
+    def _tool_runs(self, release_id: str, found: tuple[ToolRun, ...], *, scheduled: bool) -> None:
+        # One run can be on the released commit and also be the newest scheduled one, so the ids differ.
+        prefix, edge = ("scheduledtoolrun", "HAS_SCHEDULED_TOOL_RUN") if scheduled else ("toolrun", "HAS_TOOL_RUN")
+        numbers: Counter[int] = Counter()
+        for run in found:
+            numbers[run.job_id] += 1
+            page = f"actions/runs/{run.run_id}/job/{run.job_id}"
+            node = self._node(f"{prefix}_{run.job_id}_{numbers[run.job_id]}", "ToolRun", page, {
+                "tool": run.tool,
+                "kind": run.kind,
+                "workflow": clean_text(run.workflow),
+                "job": clean_text(run.job),
+                "job_id": run.job_id,
+                "run_id": run.run_id,
+                "result": run.result,
+                "event": clean_text(run.event),
+                "branch": None if run.branch is None else clean_text(run.branch),
+                "commit_sha": run.commit_sha,
+                "run_started_at": _iso(run.run_started_at),
+                "started_at": _iso(run.started_at),
+                "scheduled": scheduled,
+                "as_of": "scan" if scheduled else "release",
+            })
+            self._edge(release_id, edge, node)
 
     def _files(self, release_id: str, files: FilesRead) -> None:
         release = self.snapshot.range.release
@@ -404,6 +555,8 @@ class _Builder:
             "has_c_files": files.has_c_files,
             "unread_documents": files.unread_documents,
             "unread_places": [clean_text(path) for path in files.unread_places],
+            "test_folders": list(files.test_folders),
+            "test_folders_not_followed": list(files.test_folders_not_followed),
         })
         looked_at("release-files", release_page, {
             "result": "looked", "count": files.release_file_count, "as_of": release_files_as_of})
@@ -452,6 +605,17 @@ class _Builder:
             "pull_request": rules.pull_request,
             "blocks_force_push": rules.blocks_force_push,
             "blocks_deletion": rules.blocks_deletion,
+            "as_of": "scan",
+        })
+        all_shown = rules.complete and not rules.checks_hidden
+        checks_result = "not-allowed" if not all_shown else "unclear" if rules.checks_unclear else "looked"
+        cleaned = Counter(clean_text(name) for name in rules.required_checks)
+        looks_equal = {name for name, count in cleaned.items() if count > 1}  # one name in the graph, but two checks
+        looked_at("required-checks", "rules", checks_result, {
+            "branch": clean_text(settings.branch),
+            "checks": sorted(cleaned),
+            "other_jobs": sorted(looks_equal | {clean_text(name) for name in self.snapshot.tools.other_jobs}),
+            "code_scanning_tools": sorted({clean_text(tool) for tool in rules.code_scanning_tools}),
             "as_of": "scan",
         })
         tag_result = "not-allowed" if not settings.tag_rules_shown else "unclear" if tag_rules is None else "looked"

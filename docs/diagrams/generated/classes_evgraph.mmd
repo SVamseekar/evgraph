@@ -28,10 +28,20 @@ classDiagram
     approvals : int
     blocks_deletion : bool
     blocks_force_push : bool
+    checks_hidden : bool
+    checks_unclear : bool
     code_owners : bool
+    code_scanning_tools : tuple[str, ...]
     complete : bool
     pull_request : bool | None
+    required_checks : tuple[str, ...]
     unclear : bool
+  }
+  class Called {
+    called_by : str
+    kind : str
+    tool : str
+    workflow : str
   }
   class CheckInfo {
     completed_at : datetime | None
@@ -73,8 +83,11 @@ classDiagram
     has_c_files : bool
     owner_policy : str | None
     release_file_count : int
+    test_folders : tuple[str, ...]
+    test_folders_not_followed : tuple[str, ...]
     unread_documents : int
     unread_places : tuple[str, ...]
+    workflows : tuple[tuple[str, str | None], ...]
   }
   class FoundFile {
     blob : str | None
@@ -125,6 +138,10 @@ classDiagram
     since : str | None
     tag : str | None
   }
+  class JobNames {
+    size : int
+    fitting(recorded: str) list[tuple[object, str]]
+  }
   class MLflowAdapter {
     assumptions : list
     evidence_level : STRUCTURAL
@@ -158,6 +175,13 @@ classDiagram
     approval_path : Path
     deployment_path : Path
     model_card_path : Path
+  }
+  class NamedTool {
+    callable : bool
+    kind : str
+    run_listed : bool | None
+    tool : str
+    workflow : str
   }
   class NoRulesDiscoveredError {
   }
@@ -213,8 +237,8 @@ classDiagram
     release_checks : tuple[CheckInfo, ...]
     repo : str
     settings : SettingsRead | None
+    tools : ToolsRead | None
     vulnerabilities : VulnerabilitiesRead | None
-    workflow_runs : OptionalRead | None
   }
   class Report {
     findings : tuple[Finding, ...]
@@ -262,6 +286,12 @@ classDiagram
     strength : EvidenceStrength
     unknown : tuple[Finding, ...]
   }
+  class Schedule {
+    kind : str
+    run_listed : bool | None
+    tool : str
+    workflow : str
+  }
   class Section {
     has_text : bool
     heading : str
@@ -303,16 +333,65 @@ classDiagram
     looked_at : int | None
     path : str
   }
+  class ToolRun {
+    branch : str | None
+    commit_sha : str
+    event : str
+    job : str
+    job_id : int
+    kind : str
+    result : str
+    run_id : int
+    run_started_at : datetime | None
+    started_at : datetime | None
+    tool : str
+    workflow : str
+  }
+  class ToolsRead {
+    all_runs_listed : bool
+    called : tuple[Called, ...]
+    default_setup_listed : bool | None
+    found : tuple[ToolRun, ...]
+    named : tuple[NamedTool, ...]
+    other_jobs : tuple[str, ...]
+    runs
+    scheduled : tuple[ToolRun, ...]
+    scheduled_permission : str | None
+    scheduled_refused : bool
+    scheduled_unread : int
+    schedules : tuple[Schedule, ...]
+    unread_runs : int
+    unread_workflows : int
+  }
   class UpdateInfo {
     bot : str
     incomplete : bool
     kinds : tuple[str, ...]
     number : int
   }
+  class Use {
+    clear : bool
+    fetches : bool
+    kind : str
+    other_code : bool
+    tool : str
+  }
   class VulnerabilitiesRead {
     advisories : tuple[AdvisoryInfo, ...] | None
     alerts
     updates : tuple[UpdateInfo, ...]
+  }
+  class WorkflowFile {
+    callers : dict[str, Use]
+    checkouts : dict[str, list[int]]
+    content : dict
+    is_callable : bool
+    is_only_called : bool
+    matches : dict[tuple, tuple[str, list[int]] | None]
+    names
+    path : str
+    tools : list[tuple[str, str]]
+    uses : dict[str, list[tuple[int, Use]]]
   }
   class _Builder {
     edges : list[EvidenceEdge]
@@ -327,10 +406,27 @@ classDiagram
     is_about_one(finding: Finding) bool
     statement(finding: Finding) str
   }
+  class _Line {
+    clear : bool
+    hides : bool
+    joined : bool
+    parts : list[list[str]]
+  }
+  class _Loader {
+    depth : int
+    compose_node(parent: yaml.Node | None, index: object) yaml.Node
+    construct_mapping(node: yaml.MappingNode, deep: bool) dict
+    flatten_mapping(node: yaml.MappingNode) None
+  }
   class _NoRedirect {
     redirect_request() None
   }
   class _Problem {
+  }
+  class _Recorded {
+    certain : bool
+    step : dict | None
+    use
   }
   GitHubRefused --|> GitHubError
   VulnerabilitiesRead --> AlertsRead : alerts
@@ -338,8 +434,11 @@ classDiagram
   ReleaseSnapshot --> CommitRange : range
   SettingsRead --> OptionalRead : environments
   SettingsRead --> OptionalRead : private_reporting
+  ToolsRead --> OptionalRead : runs
   CommitRange --> ReleaseInfo : release
   SettingsRead --> BranchRules : rules
+  _Recorded --> Use : use
+  WorkflowFile --> JobNames : names
   FrameworkResult --> Pack : pack
   RuleResult --> RuleLink : link
   TaskResult --> Task : task

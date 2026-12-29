@@ -5,7 +5,6 @@ from evgraph_rules.model_version_has_training_provenance import (
 )
 from evgraph_rules.release_changes import ChangeHasPullRequestRule
 from evgraph_rules.release_checks import ChecksPassedBeforeMergeRule, ReleaseChecksPassedRule
-from evgraph_rules.release_code_analysis import CodeAnalysisRanOnReleaseRule
 from evgraph_rules.release_design import DesignDocumentChangeReviewedRule
 from evgraph_rules.release_documents import (
     CodeReviewRuleFoundRule,
@@ -45,6 +44,19 @@ from evgraph_rules.release_settings import (
     PrivateReportingEnabledRule,
     TagRuleLimitsChangesRule,
 )
+from evgraph_rules.release_tools import (
+    CodeAnalysisRanOnReleaseRule,
+    CodeAnalysisRequiredByBranchRule,
+    DependencyScanRanOnReleaseRule,
+    RequiredSecurityCheckRanOnReleaseRule,
+    ScheduledSecurityScanRanRule,
+    SecurityCheckRequiredByBranchRule,
+    SecurityTestRanOnReleaseRule,
+    SecurityTestRequiredByBranchRule,
+    SecurityToolNamedInWorkflowRule,
+    SecurityToolRanOnReleaseRule,
+    TestFolderFoundRule,
+)
 from evgraph_rules.release_updates import BuildToolUpdateMergedRule, DependencyUpdateMergedRule
 from evgraph_rules.release_vulnerabilities import (
     AdvisoryAgreesWithDatabaseRule,
@@ -68,6 +80,7 @@ __all__ = [
     "ChecksPassedBeforeMergeRule",
     "ChecksumFileOnReleaseRule",
     "CodeAnalysisRanOnReleaseRule",
+    "CodeAnalysisRequiredByBranchRule",
     "CodeOwnerReviewRequiredByBranchRule",
     "CodeOwnersFileFoundRule",
     "CodeReviewRuleFoundRule",
@@ -76,6 +89,7 @@ __all__ = [
     "DatasetManifestCompleteRule",
     "DependabotAlertsFixedRule",
     "DependabotAlertsHandledRule",
+    "DependencyScanRanOnReleaseRule",
     "DependencyUpdateMergedRule",
     "DesignDocumentChangeReviewedRule",
     "EnvironmentHasProtectionRulesRule",
@@ -88,17 +102,25 @@ __all__ = [
     "ReleaseChecksPassedRule",
     "ReleaseHistoryContinuousRule",
     "ReleaseImmutableRule",
+    "RequiredSecurityCheckRanOnReleaseRule",
     "SbomFileOnReleaseRule",
+    "ScheduledSecurityScanRanRule",
     "SecureCodingStandardFoundRule",
     "SecureSettingsFoundRule",
+    "SecurityCheckRequiredByBranchRule",
     "SecurityCriteriaFoundRule",
     "SecurityDecisionRecordFoundRule",
     "SecurityPolicyFoundRule",
     "SecurityRequirementsFoundRule",
     "SecurityTestPlanFoundRule",
+    "SecurityTestRanOnReleaseRule",
+    "SecurityTestRequiredByBranchRule",
     "SecurityToolListFoundRule",
+    "SecurityToolNamedInWorkflowRule",
+    "SecurityToolRanOnReleaseRule",
     "SignatureFileOnReleaseRule",
     "StyleGuideFoundRule",
     "TagRuleLimitsChangesRule",
+    "TestFolderFoundRule",
     "ThreatModelFoundRule",
 ]

@@ -80,9 +80,15 @@ MAPPING = {
 LINKS = {
     "PO.1.2": [("security-requirements-found", True)],
     "PO.2.1": [("code-owner-review-required-by-branch-rule", True), ("code-owners-file-found", True)],
-    "PO.3.1": [("security-tool-list-found", True)],
+    "PO.3.1": [
+        ("security-check-required-by-branch-rule", True),
+        ("security-tool-list-found", True),
+        ("security-tool-named-in-workflow", False),
+    ],
     "PO.3.2": [("build-tool-update-merged", True)],
-    "PO.4.1": [("security-criteria-found", True)],
+    "PO.3.3": [("security-tool-ran-on-release", True)],
+    "PO.4.1": [("security-check-required-by-branch-rule", True), ("security-criteria-found", True)],
+    "PO.4.2": [("required-security-check-ran-on-release", True)],
     "PO.5.1": [("environment-has-protection-rules", True)],
     "PS.1.1": [
         ("change-reviewed-by-second-person", True),
@@ -102,19 +108,29 @@ LINKS = {
     "PW.1.2": [("security-decision-record-found", True)],
     "PW.2.1": [("design-document-change-reviewed", True)],
     "PW.4.1": [("dependency-update-merged", True), ("lockfile-found", True)],
-    "PW.4.4": [("dependabot-alerts-handled", True)],
+    "PW.4.4": [("dependency-scan-ran-on-release", True), ("dependabot-alerts-handled", True)],
     "PW.5.1": [("secure-coding-standard-found", True), ("style-guide-found", False)],
     "PW.6.1": [("exact-build-tool-version-found", True)],
     "PW.6.2": [("compiler-safety-option-found", True)],
-    "PW.7.1": [("approval-required-by-branch-rule", True), ("code-review-rule-found", True)],
+    "PW.7.1": [
+        ("approval-required-by-branch-rule", True),
+        ("code-analysis-required-by-branch-rule", True),
+        ("code-review-rule-found", True),
+    ],
     "PW.7.2": [
         ("change-reviewed-by-second-person", True),
         ("code-analysis-ran-on-release", True),
         ("approval-covers-merged-code", False),
     ],
-    "PW.8.1": [("security-test-plan-found", True)],
+    "PW.8.1": [
+        ("security-test-required-by-branch-rule", True),
+        ("security-test-plan-found", True),
+        ("test-folder-found", False),
+    ],
+    "PW.8.2": [("security-test-ran-on-release", True)],
     "PW.9.2": [("secure-settings-found", True)],
     "RV.1.1": [("dependabot-alerts-handled", True), ("private-reporting-enabled", True)],
+    "RV.1.2": [("scheduled-security-scan-ran", True)],
     "RV.1.3": [("security-policy-found", True)],
     "RV.2.1": [("advisory-agrees-with-database", True), ("advisory-published", True)],
     "RV.2.2": [("fixed-version-released", True), ("dependabot-alerts-fixed", True)],
@@ -126,9 +142,13 @@ EXAMPLES = {
     ("PO.1.2", "security-requirements-found"): "PO.1.2.2",
     ("PO.2.1", "code-owner-review-required-by-branch-rule"): "PO.2.1.7",
     ("PO.2.1", "code-owners-file-found"): "PO.2.1.7",
+    ("PO.3.1", "security-check-required-by-branch-rule"): "PO.3.1.2",
     ("PO.3.1", "security-tool-list-found"): "PO.3.1.2",
     ("PO.3.2", "build-tool-update-merged"): "PO.3.2.5",
+    ("PO.3.3", "security-tool-ran-on-release"): "PO.3.3.1",
+    ("PO.4.1", "security-check-required-by-branch-rule"): "PO.4.1.3",
     ("PO.4.1", "security-criteria-found"): "PO.4.1.3",
+    ("PO.4.2", "required-security-check-ran-on-release"): "PO.4.2.1",
     ("PS.1.1", "code-signed-by-person"): "PS.1.1.3",
     ("PS.2.1", "checksum-file-on-release"): "PS.2.1.1",
     ("PS.3.1", "release-immutable"): "PS.3.1.1",
@@ -136,20 +156,27 @@ EXAMPLES = {
     ("PS.3.2", "sbom-file-on-release"): "PS.3.2.1",
     ("PW.1.2", "security-decision-record-found"): "PW.1.2.2",
     ("PW.2.1", "design-document-change-reviewed"): "PW.2.1.2",
+    ("PW.4.4", "dependency-scan-ran-on-release"): "PW.4.4.2",
     ("PW.4.4", "dependabot-alerts-handled"): "PW.4.4.1",
     ("PW.5.1", "style-guide-found"): "PW.5.1.7",
     ("PW.6.2", "compiler-safety-option-found"): "PW.6.2.7",
     ("PW.7.1", "approval-required-by-branch-rule"): "PW.7.1.1",
+    ("PW.7.1", "code-analysis-required-by-branch-rule"): "PW.7.1.2",
     ("PW.7.1", "code-review-rule-found"): "PW.7.1.1",
     ("PW.7.2", "change-reviewed-by-second-person"): "PW.7.2.1",
     ("PW.7.2", "code-analysis-ran-on-release"): "PW.7.2.4",
+    ("PW.8.1", "security-test-required-by-branch-rule"): "PW.8.1.1",
     ("PW.8.1", "security-test-plan-found"): "PW.8.1.1",
+    ("PW.8.2", "security-test-ran-on-release"): "PW.8.2.5",
     ("PW.9.2", "secure-settings-found"): "PW.9.2.2",
     ("RV.1.1", "dependabot-alerts-handled"): "RV.1.1.1",
+    ("RV.1.2", "scheduled-security-scan-ran"): "RV.1.2.1",
     ("RV.1.3", "security-policy-found"): "RV.1.3.1",
     ("RV.2.2", "fixed-version-released"): "RV.2.2.4",
 }
 OWN_JUDGEMENTS = {
+    ("PO.3.1", "security-tool-named-in-workflow"):
+        "a workflow file shows which tools are used, not which must be",
     ("PO.5.1", "environment-has-protection-rules"): "protection rules limit what can reach an environment",
     ("PS.1.1", "change-reviewed-by-second-person"):
         "an approval by a second person limits who can change the code alone",
@@ -167,11 +194,70 @@ OWN_JUDGEMENTS = {
     ("PW.6.1", "exact-build-tool-version-found"): "an exact version shows which tool the project chose",
     ("PW.7.2", "approval-covers-merged-code"):
         "an approval of an earlier commit does not show that the merged code was reviewed",
+    ("PW.8.1", "test-folder-found"):
+        "a test folder shows that tests exist, not that security testing was decided",
     ("RV.1.1", "private-reporting-enabled"): "a private channel lets users report a vulnerability",
     ("RV.2.1", "advisory-agrees-with-database"):
         "two records that agree on severity show that the vulnerability was studied",
     ("RV.2.1", "advisory-published"): "a published severity shows that the risk was looked at",
     ("RV.2.2", "dependabot-alerts-fixed"): "an alert recorded as fixed shows a response",
+}
+
+# What each rule looks for, in words. A rule says the same in every task.
+LOOKS_FOR = {
+    "advisory-agrees-with-database": "A published advisory that agrees with GitHub's reviewed database",
+    "advisory-published": "A published security advisory with a severity",
+    "approval-covers-merged-code": "The approval is on the last commit of the pull request",
+    "approval-required-by-branch-rule": "A rule on the branch that asks for an approval before a merge",
+    "attestation-listed-for-release-files": "An attestation that GitHub lists for a file on the release",
+    "branch-rule-limits-changes": "A rule on the branch that limits how it can be changed",
+    "build-tool-update-merged":
+        "A merged pull request by Dependabot or Renovate that changes a workflow or an action",
+    "change-reviewed-by-second-person": "A second person's approval before merge",
+    "checksum-file-on-release": "A file on the release that is named like a checksum file",
+    "code-analysis-ran-on-release": "A known code analysis tool ran on the released commit",
+    "code-analysis-required-by-branch-rule": "A rule on the branch that requires a known code analysis tool",
+    "code-owner-review-required-by-branch-rule": "A rule on the branch that asks for a review by a code owner",
+    "code-owners-file-found": "A code owners file that names an owner",
+    "code-review-rule-found": "A written rule for code review",
+    "code-signed-by-person": "A signature by a person that GitHub verified, on a commit or the tag",
+    "compiler-safety-option-found": "A safety option of the compiler in a build file",
+    "dependabot-alerts-fixed": "A Dependabot alert that GitHub records as fixed",
+    "dependabot-alerts-handled": "A Dependabot alert that GitHub records as fixed or dismissed",
+    "dependency-scan-ran-on-release": "A known dependency scanner ran on the released commit",
+    "dependency-update-merged":
+        "A merged pull request by Dependabot or Renovate that changes a file that names components",
+    "design-document-change-reviewed": "An approval of the last change to a threat model",
+    "environment-has-protection-rules": "A deployment environment on GitHub that has protection rules",
+    "exact-build-tool-version-found": "An exact version of a build tool in a version file",
+    "fixed-version-released": "A release with the number of a fixed version that a published advisory names",
+    "lockfile-found": "A lockfile in the top folder",
+    "private-reporting-enabled": "Private vulnerability reporting that is switched on",
+    "provenance-or-sbom-attestation-listed":
+        "A provenance or SBOM attestation that GitHub lists for a file on the release",
+    "release-immutable": "A release that GitHub marks as immutable",
+    "required-security-check-ran-on-release": "A security tool that the branch requires ran on the released commit",
+    "sbom-file-on-release": "A file on the release that is named like an SBOM",
+    "scheduled-security-scan-ran": "A scheduled run of a known security tool",
+    "secure-coding-standard-found": "A written secure coding standard",
+    "secure-settings-found": "A written description of secure settings",
+    "security-check-required-by-branch-rule": "A rule on the branch that requires a known security tool",
+    "security-criteria-found": "Written security criteria",
+    "security-decision-record-found": "A written record of a security decision",
+    "security-policy-found": "A written security policy",
+    "security-requirements-found": "Written security requirements",
+    "security-test-plan-found": "A written plan for security testing",
+    "security-test-ran-on-release": "A known fuzzing or dynamic testing tool ran on the released commit",
+    "security-test-required-by-branch-rule":
+        "A rule on the branch that requires a known fuzzing or dynamic testing tool",
+    "security-tool-list-found": "A written list of security tools",
+    "security-tool-named-in-workflow": "A workflow file that names a known security tool",
+    "security-tool-ran-on-release": "A known security tool ran on the released commit",
+    "signature-file-on-release": "A file on the release that is named like a signature",
+    "style-guide-found": "A written style guide",
+    "tag-rule-limits-changes": "A rule on the release tag that limits how it can be changed",
+    "test-folder-found": "A test folder in the top folder",
+    "threat-model-found": "A written threat model",
 }
 
 
@@ -202,6 +288,17 @@ def test_tasks_match_the_agreed_mapping():
 
 def test_tasks_have_the_agreed_rules():
     assert {t.id: [(link.rule_id, link.counts) for link in t.rules] for t in PACK.tasks if t.rules} == LINKS
+
+
+def test_links_say_what_the_rule_looks_for():
+    said = {(link.rule_id, link.looks_for) for task in PACK.tasks for link in task.rules}
+    assert said == set(LOOKS_FOR.items())
+
+
+def test_every_visible_task_has_a_rule_that_counts():
+    """The report would else say that evgraph does not check the task yet."""
+    counted = {task.id for task in PACK.tasks if any(link.counts for link in task.rules)}
+    assert counted == {task_id for task_id, (strongest, _, _) in MAPPING.items() if strongest is not None}
 
 
 def test_every_linked_rule_exists_and_is_strong_enough():

@@ -65,10 +65,15 @@ def release_graph(
     files=(),
     release: dict | None = None,
     advisories=(),
+    tool_runs=(),
+    scheduled=(),
 ) -> EvidenceGraph:
     """`pulls` come from pull(); `commits` and `rewritten` are (sha, subject) pairs; `lookups` maps place to a result, or to the
     lookup's attributes. `files` are File attributes; a "repo" among them is the repository that holds the file.
-    `release` are more attributes of the target release. `advisories` are Advisory attributes."""
+    `release` are more attributes of the target release. `advisories` are Advisory attributes.
+    An "id" among the attributes of a release check is that of its job.
+    `tool_runs` are ToolRun attributes of the released commit, and `scheduled` those of scheduled runs, with
+    "run_started_at" for the start of the run and "started_at" for that of the job."""
     target = "release_v1.1.0"
     nodes = [
         node(
@@ -140,8 +145,9 @@ def release_graph(
             add(pull_id, "REVIEWED_BY", f"review_{next(_ids)}", "Review", attributes)
         for attributes in item["checks"]:
             add(pull_id, "CHECKED_BY", f"check_{next(_ids)}", "Check", attributes)
-    for attributes in release_checks:
-        add(target, "CHECKED_BY", f"check_{next(_ids)}", "Check", attributes)
+    for item in release_checks:
+        attributes = dict(item)
+        add(target, "CHECKED_BY", f"check_{attributes.pop('id', None) or next(_ids)}", "Check", attributes)
     for place, result in (lookups or {}).items():
         attributes = result if isinstance(result, dict) else {"result": result}
         add(target, "LOOKED_AT", f"lookup_{place}", "Lookup", {"place": place, **attributes})
@@ -155,4 +161,13 @@ def release_graph(
         link(target, "HAS_FILE", node_id)
     for attributes in advisories:
         add(target, "HAS_ADVISORY", f"advisory_{attributes['ghsa_id']}", "Advisory", attributes)
+    numbered: Counter[str] = Counter()
+    for prefix, edge_type, runs in (
+        ("toolrun", "HAS_TOOL_RUN", tool_runs),
+        ("scheduledtoolrun", "HAS_SCHEDULED_TOOL_RUN", scheduled),
+    ):
+        for attributes in runs:
+            name = f"{prefix}_{attributes['job_id']}"
+            numbered[name] += 1
+            add(target, edge_type, f"{name}_{numbered[name]}", "ToolRun", attributes)
     return EvidenceGraph(graph_id="g", created_at=NOW, nodes=tuple(nodes), edges=tuple(edges))

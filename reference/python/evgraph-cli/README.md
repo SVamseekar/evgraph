@@ -24,7 +24,8 @@ and the library can never drift in behavior. A missing approval timestamp stays 
   adapter over a CSV file and prints a `Report`.
 - **`evgraph release [TAG]`** — *not yet released.* Reports what GitHub recorded
   about one release: changes, reviews and checks. With a framework it also looks
-  for documents and files, for [settings and
+  for documents and files, for [known security
+  tools](https://github.com/SVamseekar/evgraph#known-security-tools), for [settings and
   signatures](https://github.com/SVamseekar/evgraph#settings-and-signatures), and for
   [advisories, handled alerts and dependency
   updates](https://github.com/SVamseekar/evgraph#vulnerabilities-and-updates). It
@@ -46,8 +47,8 @@ and the library can never drift in behavior. A missing approval timestamp stays 
   findings at all (nothing was checked, so nothing can pass).
 - **`--gate --strict`** — also return exit code `1` when gate evaluation finds
   inconclusive evidence. For `evgraph release` with a framework, plain `--gate` now
-  also fails when a document or file was not found, or when a rule about settings,
-  signatures, advisories or alerts is not met; see below.
+  also fails when a document or file was not found, or when a rule about security
+  tools, settings, signatures, advisories or alerts is not met; see below.
 - **`--ignore RULE_ID`** (`release` only, with `--gate`) — leaves a rule out of
   the gate decision. Repeat it for more rules.
 
@@ -55,15 +56,10 @@ For `evgraph release`, the gate counts every rule, also ones that a report by
 framework does not show. When the gate fails with a framework, up to five reasons
 are printed to stderr, each on a line that starts with `evgraph: gate: `.
 
-With a framework, `--gate --strict` fails for every release for now: evgraph does
-not look for code analysis tools yet, so `code-analysis-ran-on-release` always
-answers "could not tell". To leave that rule out, add
-`--ignore code-analysis-ran-on-release` or use `--framework none`, where the rule
-says nothing.
-
-Plain `--gate` now also fails when a document or file was not found, or when a
-rule about settings, signatures, advisories or alerts is not met, which is so for
-nearly every release. Leave rules out with `--ignore RULE`, or use
+With a framework, plain `--gate` now also fails when a document or file was not found,
+or when a rule about security tools, settings, signatures, advisories or alerts is not
+met, which is so for nearly every release. A scan step that failed is "could not tell",
+which only `--gate --strict` counts. Leave rules out with `--ignore RULE`, or use
 `--framework none`. The ids are in the [list of
 rules](https://github.com/SVamseekar/evgraph/blob/main/reference/python/evgraph-rules/README.md).
 
@@ -81,8 +77,8 @@ returns `0`, even when the report contains unmet evidence expectations. Use
 `--gate` when a shell script or CI pipeline should trip on those findings, and
 `--gate --strict` when inconclusive findings should also trip the gate. For
 `evgraph release` with a framework, plain `--gate` now also fails when a document
-or file was not found, or when a rule about settings and signatures is not met,
-which is so for nearly every release. Leave rules out with `--ignore RULE`, or use
+or file was not found, or when a rule about security tools, settings, signatures,
+advisories or alerts is not met, which is so for nearly every release. Leave rules out with `--ignore RULE`, or use
 `--framework none`.
 
 - `0` — the command completed and no requested gate tripped.
@@ -120,8 +116,8 @@ pip install -e reference/python/evgraph-cli
 ## Dependencies
 
 - [`evgraph`](https://pypi.org/project/evgraph/) — installed automatically
-  as a dependency, which in turn pulls in `evgraph-core` and
-  `evgraph-rules`.
+  as a dependency, which in turn pulls in `evgraph-core`, `evgraph-rules` and
+  `pyyaml` (not yet released).
 
 `pytest>=7` is required for the test suite
 (`pip install "evgraph-cli[test]"`).

@@ -28,13 +28,14 @@ class FakeClient:
     "<sha>:docs/a.md", is keyed by "object:<expression>". The commits of one path have the key
     "/repos/o/r/commits?path=<path>", with "&sha=<sha>" added where that route is given. A branch or tag
     asked for by its full name has the key "ref:refs/heads/<branch>" or "ref:refs/tags/<tag>". A read that
-    asks for one type of attestation has the key "<path>?predicate_type=<type>".
+    asks for one type of attestation has the key "<path>?predicate_type=<type>". A list that is asked for page
+    by page is cut into pages, and ends at 1,000 entries as GitHub's lists of workflow runs do.
     """
 
     def __init__(self, routes: dict) -> None:
         self.routes = routes
         self.requests: list[str] = []
-        self.params: dict[str, dict | None] = {}  # of the last read of all pages, by path
+        self.params: dict[str, dict | None] = {}  # of the last read, by path
         self.queries: list[str] = []
 
     def _answer(self, route: str):
@@ -47,6 +48,14 @@ class FakeClient:
         return answer
 
     def get(self, path, params=None):
+        self.params[path] = params
+        if "page" in (params or {}):
+            start = (params["page"] - 1) * params["per_page"]
+            end = min(start + params["per_page"], 1000)
+            answer = self._answer(path)
+            if not isinstance(answer, dict):
+                return answer
+            return {key: value[start:end] if isinstance(value, list) else value for key, value in answer.items()}
         if "path" not in (params or {}):
             return self._answer(path)
         route = f"{path}?path={params['path']}"
@@ -267,6 +276,63 @@ def add_history(routes, path, *versions, parents=None, start=None) -> None:
     routes[f"/repos/o/r/commits?path={path}" + (f"&sha={sha(start)}" if start else "")] = listed
 
 
+def add_workflow(routes, path, text) -> None:
+    """A workflow file at the release tag, beside the files that are there already."""
+    listing = routes[f"/repos/o/r/git/trees/{sha('new')}"]["tree"]
+    listing.append(tree_entry(path, size=len(text.encode()), blob=hashlib.sha1(path.encode()).hexdigest()))
+    routes[f"object:{listing[-1]['sha']}"] = {"text": text, "isTruncated": False}
+
+
+def job(number, name, *steps, conclusion="success") -> dict:
+    """GitHub's record of a job. A step is a name, or a pair of name and conclusion."""
+    pairs = [(step, "success") if isinstance(step, str) else step for step in steps]
+    if pairs:
+        pairs = [("Set up job", "success"), *pairs, ("Complete job", "success")]
+    return {
+        "id": number,
+        "name": name,
+        "conclusion": conclusion,
+        "started_at": "2026-01-09T00:01:00Z",
+        "steps": [{"name": step, "conclusion": result} for step, result in pairs],
+    }
+
+
+def _run(routes, number, path, jobs, event, on, branch, at) -> dict:
+    routes[f"/repos/o/r/actions/runs/{number}/jobs"] = {"total_count": len(jobs), "jobs": list(jobs)}
+    return {
+        "id": number,
+        "path": path,
+        "event": event,
+        "head_sha": sha(on),
+        "head_branch": branch,
+        "created_at": at,
+        "run_started_at": at,
+    }
+
+
+def add_run(
+    routes, number, path, *jobs, event="push", on="new", branch="main", at="2026-01-09T00:00:00Z"
+) -> None:
+    """A run of a workflow for the released commit, with the record of its jobs."""
+    listed = routes["/repos/o/r/actions/runs"]
+    listed["workflow_runs"].append(_run(routes, number, path, jobs, event, on, branch, at))
+    listed["total_count"] += 1
+
+
+def scheduled_runs(path) -> str:
+    """The route of the scheduled runs of a workflow file."""
+    return f"/repos/o/r/actions/workflows/{quote(path.rpartition('/')[2], safe='')}/runs"
+
+
+def add_scheduled_run(
+    routes, number, path, text, *jobs, on="later", branch="main", at="2026-01-20T00:00:00Z"
+) -> None:
+    """The newest scheduled run of a workflow, with its jobs and the file at its commit."""
+    run = _run(routes, number, path, jobs, "schedule", on, branch, at)
+    routes[scheduled_runs(path)] = {"total_count": 9, "workflow_runs": [run]}
+    routes[f"object:{sha(on)}:{path}"] = {"text": text, "isTruncated": False}
+
+
 def add_release_files(routes, *names, size=10) -> None:
     """The files of the release. GitHub lists no attestation for any of them; see add_attestations."""
     routes["/repos/o/r/releases/1/assets"] = [
@@ -338,7 +404,7 @@ def range_routes(new, old=(), *, status="ahead", tag="v1.1.0", previous="v1.0.0"
     """Two releases of o/r with `new` commits between them, and `old` ones only in the previous."""
     routes = {
         "/repos/o/r": {"full_name": "o/r", "default_branch": "main"},
-        "/repos/o/r/actions/runs": {"total_count": 0},
+        "/repos/o/r/actions/runs": {"total_count": 0, "workflow_runs": []},
         "/repos/o/r/rulesets": [],
         "/repos/o/r/environments": {"total_count": 0, "environments": []},
         "/repos/o/r/private-vulnerability-reporting": {"enabled": False},

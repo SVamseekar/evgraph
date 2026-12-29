@@ -49,8 +49,8 @@ by convention.
   name, entirely independent of any one adapter's implementation — so it
   applies unmodified to any future adapter (a different model registry, for
   example) that produces the same shape.
-- **43 rules about a GitHub release** — *not yet released.* They read the graph
-  of `evgraph release` and stay silent about everything else. Seven are about its
+- **53 rules about a GitHub release** — *not yet released.* They read the graph
+  of `evgraph release` and stay silent about everything else. Six are about its
   history, changes and checks:
 
   | Rule | What it expects |
@@ -61,7 +61,27 @@ by convention.
   | `approval-covers-merged-code` | Such an approval is on the pull request's last commit |
   | `checks-passed-before-merge` | Every check that finished before the merge had passed by then |
   | `release-checks-passed` | Every check on the released commit that finished before the release had passed by then |
-  | `code-analysis-ran-on-release` | Code analysis ran on the released commit. For now it only says that evgraph did not look for a tool, or that GitHub did not show evgraph the workflow runs, and only when a framework is used |
+
+  11 more are about security tools and tests, and answer only when a framework is
+  used. The [main README](https://github.com/SVamseekar/evgraph#known-security-tools)
+  has the list of known tools and says how evgraph recognizes them.
+
+  | Rule | What it expects |
+  | --- | --- |
+  | `code-analysis-ran-on-release` | A known code analysis tool ran and finished on the released commit |
+  | `dependency-scan-ran-on-release` | A known dependency scanner ran and finished on the released commit |
+  | `security-test-ran-on-release` | A known tool for fuzzing or dynamic testing ran and finished on the released commit |
+  | `security-tool-ran-on-release` | A known security tool of any kind ran and finished on the released commit |
+  | `scheduled-security-scan-ran` | A scheduled run of a known security tool finished |
+  | `security-check-required-by-branch-rule` | A rule of the branch requires a check that runs a known security tool, or the results of one |
+  | `code-analysis-required-by-branch-rule` | The same for a known code analysis tool |
+  | `security-test-required-by-branch-rule` | The same for a known tool for fuzzing or dynamic testing |
+  | `required-security-check-ran-on-release` | A security tool that the rules of the branch require today ran and finished on the released commit |
+  | `security-tool-named-in-workflow` | A workflow file at the release names a known security tool |
+  | `test-folder-found` | The top folder has a folder with a usual name for tests |
+
+  "Finished" says nothing about what a tool found. When a step failed or evgraph could
+  not tell what a run did, the finding is inconclusive.
 
   19 more are about documents and files, and answer only when a framework is
   used. The [main README](https://github.com/SVamseekar/evgraph#documents-and-files)
@@ -135,13 +155,14 @@ by convention.
   unclear, the finding is inconclusive and has no reason, for example when the
   only approval is by an account that no longer exists.
 - **Evidence strength** — *not yet released.* The release rules declare an
-  `evidence_strength`. The seven rules in the first table, the ten about settings and
-  signatures, `design-document-change-reviewed`, `fixed-version-released` and the
+  `evidence_strength`. The six rules in the first table, nine of those about security
+  tools, the ten about settings and signatures, `design-document-change-reviewed`, `fixed-version-released` and the
   four about alerts and updates have `EvidenceStrength.RECORDED_BY_PLATFORM`: they
   read what GitHub itself recorded. `advisory-agrees-with-database` has
   `EvidenceStrength.CROSS_CHECKED`: it compares two records, which are not always
-  independent. The other 19 have `EvidenceStrength.FOUND_ONLY`: nothing else confirms
-  what they found. The field
+  independent. The other 21, among them `security-tool-named-in-workflow` and
+  `test-folder-found`, have `EvidenceStrength.FOUND_ONLY`: nothing else confirms what
+  they found. The field
   is optional, but only a rule that has it can be linked from a framework pack.
   Such a rule should return one finding per change, because reports by framework
   count findings.

@@ -201,8 +201,6 @@ classDiagram
   }
   class release_checks {
   }
-  class release_code_analysis {
-  }
   class release_design {
   }
   class release_documents {
@@ -217,6 +215,8 @@ classDiagram
   }
   class release_settings {
   }
+  class release_tools {
+  }
   class release_updates {
   }
   class release_vulnerabilities {
@@ -226,7 +226,6 @@ classDiagram
   evgraph_rules --> model_version_has_training_provenance
   evgraph_rules --> release_changes
   evgraph_rules --> release_checks
-  evgraph_rules --> release_code_analysis
   evgraph_rules --> release_design
   evgraph_rules --> release_documents
   evgraph_rules --> release_files
@@ -234,11 +233,11 @@ classDiagram
   evgraph_rules --> release_integrity
   evgraph_rules --> release_reviews
   evgraph_rules --> release_settings
+  evgraph_rules --> release_tools
   evgraph_rules --> release_updates
   evgraph_rules --> release_vulnerabilities
   release_changes --> _release_graph
   release_checks --> _release_graph
-  release_code_analysis --> _release_graph
   release_design --> _release_graph
   release_design --> release_documents
   release_design --> release_reviews
@@ -248,6 +247,9 @@ classDiagram
   release_integrity --> _release_graph
   release_reviews --> _release_graph
   release_settings --> _release_graph
+  release_tools --> _release_graph
+  release_tools --> release_checks
+  release_tools --> release_settings
   release_updates --> _release_graph
   release_vulnerabilities --> _release_graph
 ```
@@ -331,11 +333,17 @@ classDiagram
     several : str
   }
   class CodeAnalysisRanOnReleaseRule {
-    evidence_strength : RECORDED_BY_PLATFORM
     id : str
+    kinds : frozenset
     name : str
-    reasoning_class : CONSISTENCY
-    evaluate(graph: EvidenceGraph) list[Finding]
+    what : str
+  }
+  class CodeAnalysisRequiredByBranchRule {
+    id : str
+    kinds : frozenset
+    name : str
+    question : str
+    what : str
   }
   class CodeOwnerReviewRequiredByBranchRule {
     id : str
@@ -385,6 +393,12 @@ classDiagram
     last : str
     name : str
     states : tuple
+  }
+  class DependencyScanRanOnReleaseRule {
+    id : str
+    kinds : frozenset
+    name : str
+    what : str
   }
   class DependencyUpdateMergedRule {
     id : str
@@ -495,12 +509,23 @@ classDiagram
     reasoning_class : CONSISTENCY
     evaluate(graph: EvidenceGraph) list[Finding]
   }
+  class RequiredSecurityCheckRanOnReleaseRule {
+    id : str
+    name : str
+    second_place : str
+  }
   class SbomFileOnReleaseRule {
     id : str
     kind : str
     name : str
     one : str
     several : str
+  }
+  class ScheduledSecurityScanRanRule {
+    id : str
+    name : str
+    place : str
+    second_place : str
   }
   class SecureCodingStandardFoundRule {
     id : str
@@ -513,6 +538,14 @@ classDiagram
     kind : str
     label : str
     name : str
+  }
+  class SecurityCheckRequiredByBranchRule {
+    id : str
+    kinds : frozenset
+    name : str
+    question : str
+    undecided : str
+    what : str
   }
   class SecurityCriteriaFoundRule {
     id : str
@@ -544,11 +577,36 @@ classDiagram
     label : str
     name : str
   }
+  class SecurityTestRanOnReleaseRule {
+    id : str
+    kinds : frozenset
+    name : str
+    what : str
+  }
+  class SecurityTestRequiredByBranchRule {
+    id : str
+    kinds : frozenset
+    name : str
+    question : str
+    what : str
+  }
   class SecurityToolListFoundRule {
     id : str
     kind : str
     label : str
     name : str
+  }
+  class SecurityToolNamedInWorkflowRule {
+    evidence_strength : FOUND_ONLY
+    id : str
+    name : str
+    second_place : str
+  }
+  class SecurityToolRanOnReleaseRule {
+    id : str
+    kinds : frozenset
+    name : str
+    what : str
   }
   class SignatureFileOnReleaseRule {
     id : str
@@ -567,6 +625,13 @@ classDiagram
     id : str
     name : str
     place : str
+  }
+  class TestFolderFoundRule {
+    evidence_strength : FOUND_ONLY
+    id : str
+    name : str
+    place : str
+    reasoning_class : HEURISTIC
   }
   class ThreatModelFoundRule {
     id : str
@@ -597,6 +662,10 @@ classDiagram
     reasoning_class : CONSISTENCY
     evaluate(graph: EvidenceGraph) list[Finding]
   }
+  class _RanOnReleaseRule {
+    kinds : frozenset[str]
+    what : str
+  }
   class _ReleaseFileRule {
     one : str
     place : str
@@ -607,6 +676,28 @@ classDiagram
     absent : str
     label : str
     place : str
+  }
+  class _RequiredByBranchRule {
+    kinds : frozenset[str]
+    place : str
+    question : str
+    undecided : str
+    what : str
+  }
+  class _RequiredCheck {
+    name : str
+    runs : list[EvidenceNode]
+    unsure : list[EvidenceNode]
+    may_run(kinds: frozenset[str]) bool
+    of_kinds(kinds: frozenset[str]) list[EvidenceNode]
+  }
+  class _ToolRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    place : str
+    reasoning_class : CONSISTENCY
+    second_place : str | None
+    evaluate(graph: EvidenceGraph) list[Finding]
   }
   class _UpdateRule {
     evidence_strength : RECORDED_BY_PLATFORM
@@ -647,6 +738,19 @@ classDiagram
   EnvironmentHasProtectionRulesRule --|> LookupRule
   PrivateReportingEnabledRule --|> LookupRule
   TagRuleLimitsChangesRule --|> LookupRule
+  CodeAnalysisRanOnReleaseRule --|> _RanOnReleaseRule
+  CodeAnalysisRequiredByBranchRule --|> _RequiredByBranchRule
+  DependencyScanRanOnReleaseRule --|> _RanOnReleaseRule
+  RequiredSecurityCheckRanOnReleaseRule --|> SecurityCheckRequiredByBranchRule
+  ScheduledSecurityScanRanRule --|> _ToolRule
+  SecurityCheckRequiredByBranchRule --|> _RequiredByBranchRule
+  SecurityTestRanOnReleaseRule --|> _RanOnReleaseRule
+  SecurityTestRequiredByBranchRule --|> _RequiredByBranchRule
+  SecurityToolNamedInWorkflowRule --|> _ToolRule
+  SecurityToolRanOnReleaseRule --|> _RanOnReleaseRule
+  TestFolderFoundRule --|> _ToolRule
+  _RanOnReleaseRule --|> _ToolRule
+  _RequiredByBranchRule --|> _ToolRule
   BuildToolUpdateMergedRule --|> _UpdateRule
   DependencyUpdateMergedRule --|> _UpdateRule
   AdvisoryAgreesWithDatabaseRule --|> _AdvisoryRule
@@ -679,9 +783,15 @@ classDiagram
   }
   class _github_release_data {
   }
+  class _github_tools {
+  }
   class _project_files {
   }
   class _records {
+  }
+  class _security_tools {
+  }
+  class _workflows {
   }
   class dataset_manifest {
   }
@@ -733,17 +843,27 @@ classDiagram
   _github_files --> _github_client
   _github_files --> _github_release_data
   _github_files --> _project_files
+  _github_files --> _records
   _github_records --> _github_client
   _github_records --> _github_release_data
   _github_records --> _records
   _github_release_data --> _github_client
   _github_release_data --> _github_files
   _github_release_data --> _github_records
+  _github_release_data --> _github_tools
   _github_release_data --> _records
+  _github_tools --> _github_client
+  _github_tools --> _github_files
+  _github_tools --> _github_release_data
+  _github_tools --> _security_tools
+  _github_tools --> _workflows
+  _workflows --> _security_tools
   github_release --> _github_client
   github_release --> _github_files
   github_release --> _github_records
   github_release --> _github_release_data
+  github_release --> _github_tools
+  github_release --> _security_tools
   framework --> model
   gate --> report
   packs --> discovery
@@ -812,10 +932,20 @@ classDiagram
     approvals : int
     blocks_deletion : bool
     blocks_force_push : bool
+    checks_hidden : bool
+    checks_unclear : bool
     code_owners : bool
+    code_scanning_tools : tuple[str, ...]
     complete : bool
     pull_request : bool | None
+    required_checks : tuple[str, ...]
     unclear : bool
+  }
+  class Called {
+    called_by : str
+    kind : str
+    tool : str
+    workflow : str
   }
   class CheckInfo {
     completed_at : datetime | None
@@ -857,8 +987,11 @@ classDiagram
     has_c_files : bool
     owner_policy : str | None
     release_file_count : int
+    test_folders : tuple[str, ...]
+    test_folders_not_followed : tuple[str, ...]
     unread_documents : int
     unread_places : tuple[str, ...]
+    workflows : tuple[tuple[str, str | None], ...]
   }
   class FoundFile {
     blob : str | None
@@ -909,6 +1042,10 @@ classDiagram
     since : str | None
     tag : str | None
   }
+  class JobNames {
+    size : int
+    fitting(recorded: str) list[tuple[object, str]]
+  }
   class MLflowAdapter {
     assumptions : list
     evidence_level : STRUCTURAL
@@ -942,6 +1079,13 @@ classDiagram
     approval_path : Path
     deployment_path : Path
     model_card_path : Path
+  }
+  class NamedTool {
+    callable : bool
+    kind : str
+    run_listed : bool | None
+    tool : str
+    workflow : str
   }
   class NoRulesDiscoveredError {
   }
@@ -997,8 +1141,8 @@ classDiagram
     release_checks : tuple[CheckInfo, ...]
     repo : str
     settings : SettingsRead | None
+    tools : ToolsRead | None
     vulnerabilities : VulnerabilitiesRead | None
-    workflow_runs : OptionalRead | None
   }
   class Report {
     findings : tuple[Finding, ...]
@@ -1046,6 +1190,12 @@ classDiagram
     strength : EvidenceStrength
     unknown : tuple[Finding, ...]
   }
+  class Schedule {
+    kind : str
+    run_listed : bool | None
+    tool : str
+    workflow : str
+  }
   class Section {
     has_text : bool
     heading : str
@@ -1087,16 +1237,65 @@ classDiagram
     looked_at : int | None
     path : str
   }
+  class ToolRun {
+    branch : str | None
+    commit_sha : str
+    event : str
+    job : str
+    job_id : int
+    kind : str
+    result : str
+    run_id : int
+    run_started_at : datetime | None
+    started_at : datetime | None
+    tool : str
+    workflow : str
+  }
+  class ToolsRead {
+    all_runs_listed : bool
+    called : tuple[Called, ...]
+    default_setup_listed : bool | None
+    found : tuple[ToolRun, ...]
+    named : tuple[NamedTool, ...]
+    other_jobs : tuple[str, ...]
+    runs
+    scheduled : tuple[ToolRun, ...]
+    scheduled_permission : str | None
+    scheduled_refused : bool
+    scheduled_unread : int
+    schedules : tuple[Schedule, ...]
+    unread_runs : int
+    unread_workflows : int
+  }
   class UpdateInfo {
     bot : str
     incomplete : bool
     kinds : tuple[str, ...]
     number : int
   }
+  class Use {
+    clear : bool
+    fetches : bool
+    kind : str
+    other_code : bool
+    tool : str
+  }
   class VulnerabilitiesRead {
     advisories : tuple[AdvisoryInfo, ...] | None
     alerts
     updates : tuple[UpdateInfo, ...]
+  }
+  class WorkflowFile {
+    callers : dict[str, Use]
+    checkouts : dict[str, list[int]]
+    content : dict
+    is_callable : bool
+    is_only_called : bool
+    matches : dict[tuple, tuple[str, list[int]] | None]
+    names
+    path : str
+    tools : list[tuple[str, str]]
+    uses : dict[str, list[tuple[int, Use]]]
   }
   class _Builder {
     edges : list[EvidenceEdge]
@@ -1111,10 +1310,27 @@ classDiagram
     is_about_one(finding: Finding) bool
     statement(finding: Finding) str
   }
+  class _Line {
+    clear : bool
+    hides : bool
+    joined : bool
+    parts : list[list[str]]
+  }
+  class _Loader {
+    depth : int
+    compose_node(parent: yaml.Node | None, index: object) yaml.Node
+    construct_mapping(node: yaml.MappingNode, deep: bool) dict
+    flatten_mapping(node: yaml.MappingNode) None
+  }
   class _NoRedirect {
     redirect_request() None
   }
   class _Problem {
+  }
+  class _Recorded {
+    certain : bool
+    step : dict | None
+    use
   }
   GitHubRefused --|> GitHubError
   VulnerabilitiesRead --> AlertsRead : alerts
@@ -1122,8 +1338,11 @@ classDiagram
   ReleaseSnapshot --> CommitRange : range
   SettingsRead --> OptionalRead : environments
   SettingsRead --> OptionalRead : private_reporting
+  ToolsRead --> OptionalRead : runs
   CommitRange --> ReleaseInfo : release
   SettingsRead --> BranchRules : rules
+  _Recorded --> Use : use
+  WorkflowFile --> JobNames : names
   FrameworkResult --> Pack : pack
   RuleResult --> RuleLink : link
   TaskResult --> Task : task

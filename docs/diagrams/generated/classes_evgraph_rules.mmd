@@ -74,11 +74,17 @@ classDiagram
     several : str
   }
   class CodeAnalysisRanOnReleaseRule {
-    evidence_strength : RECORDED_BY_PLATFORM
     id : str
+    kinds : frozenset
     name : str
-    reasoning_class : CONSISTENCY
-    evaluate(graph: EvidenceGraph) list[Finding]
+    what : str
+  }
+  class CodeAnalysisRequiredByBranchRule {
+    id : str
+    kinds : frozenset
+    name : str
+    question : str
+    what : str
   }
   class CodeOwnerReviewRequiredByBranchRule {
     id : str
@@ -128,6 +134,12 @@ classDiagram
     last : str
     name : str
     states : tuple
+  }
+  class DependencyScanRanOnReleaseRule {
+    id : str
+    kinds : frozenset
+    name : str
+    what : str
   }
   class DependencyUpdateMergedRule {
     id : str
@@ -238,12 +250,23 @@ classDiagram
     reasoning_class : CONSISTENCY
     evaluate(graph: EvidenceGraph) list[Finding]
   }
+  class RequiredSecurityCheckRanOnReleaseRule {
+    id : str
+    name : str
+    second_place : str
+  }
   class SbomFileOnReleaseRule {
     id : str
     kind : str
     name : str
     one : str
     several : str
+  }
+  class ScheduledSecurityScanRanRule {
+    id : str
+    name : str
+    place : str
+    second_place : str
   }
   class SecureCodingStandardFoundRule {
     id : str
@@ -256,6 +279,14 @@ classDiagram
     kind : str
     label : str
     name : str
+  }
+  class SecurityCheckRequiredByBranchRule {
+    id : str
+    kinds : frozenset
+    name : str
+    question : str
+    undecided : str
+    what : str
   }
   class SecurityCriteriaFoundRule {
     id : str
@@ -287,11 +318,36 @@ classDiagram
     label : str
     name : str
   }
+  class SecurityTestRanOnReleaseRule {
+    id : str
+    kinds : frozenset
+    name : str
+    what : str
+  }
+  class SecurityTestRequiredByBranchRule {
+    id : str
+    kinds : frozenset
+    name : str
+    question : str
+    what : str
+  }
   class SecurityToolListFoundRule {
     id : str
     kind : str
     label : str
     name : str
+  }
+  class SecurityToolNamedInWorkflowRule {
+    evidence_strength : FOUND_ONLY
+    id : str
+    name : str
+    second_place : str
+  }
+  class SecurityToolRanOnReleaseRule {
+    id : str
+    kinds : frozenset
+    name : str
+    what : str
   }
   class SignatureFileOnReleaseRule {
     id : str
@@ -310,6 +366,13 @@ classDiagram
     id : str
     name : str
     place : str
+  }
+  class TestFolderFoundRule {
+    evidence_strength : FOUND_ONLY
+    id : str
+    name : str
+    place : str
+    reasoning_class : HEURISTIC
   }
   class ThreatModelFoundRule {
     id : str
@@ -340,6 +403,10 @@ classDiagram
     reasoning_class : CONSISTENCY
     evaluate(graph: EvidenceGraph) list[Finding]
   }
+  class _RanOnReleaseRule {
+    kinds : frozenset[str]
+    what : str
+  }
   class _ReleaseFileRule {
     one : str
     place : str
@@ -350,6 +417,28 @@ classDiagram
     absent : str
     label : str
     place : str
+  }
+  class _RequiredByBranchRule {
+    kinds : frozenset[str]
+    place : str
+    question : str
+    undecided : str
+    what : str
+  }
+  class _RequiredCheck {
+    name : str
+    runs : list[EvidenceNode]
+    unsure : list[EvidenceNode]
+    may_run(kinds: frozenset[str]) bool
+    of_kinds(kinds: frozenset[str]) list[EvidenceNode]
+  }
+  class _ToolRule {
+    evidence_strength : RECORDED_BY_PLATFORM
+    id : str
+    place : str
+    reasoning_class : CONSISTENCY
+    second_place : str | None
+    evaluate(graph: EvidenceGraph) list[Finding]
   }
   class _UpdateRule {
     evidence_strength : RECORDED_BY_PLATFORM
@@ -390,6 +479,19 @@ classDiagram
   EnvironmentHasProtectionRulesRule --|> LookupRule
   PrivateReportingEnabledRule --|> LookupRule
   TagRuleLimitsChangesRule --|> LookupRule
+  CodeAnalysisRanOnReleaseRule --|> _RanOnReleaseRule
+  CodeAnalysisRequiredByBranchRule --|> _RequiredByBranchRule
+  DependencyScanRanOnReleaseRule --|> _RanOnReleaseRule
+  RequiredSecurityCheckRanOnReleaseRule --|> SecurityCheckRequiredByBranchRule
+  ScheduledSecurityScanRanRule --|> _ToolRule
+  SecurityCheckRequiredByBranchRule --|> _RequiredByBranchRule
+  SecurityTestRanOnReleaseRule --|> _RanOnReleaseRule
+  SecurityTestRequiredByBranchRule --|> _RequiredByBranchRule
+  SecurityToolNamedInWorkflowRule --|> _ToolRule
+  SecurityToolRanOnReleaseRule --|> _RanOnReleaseRule
+  TestFolderFoundRule --|> _ToolRule
+  _RanOnReleaseRule --|> _ToolRule
+  _RequiredByBranchRule --|> _ToolRule
   BuildToolUpdateMergedRule --|> _UpdateRule
   DependencyUpdateMergedRule --|> _UpdateRule
   AdvisoryAgreesWithDatabaseRule --|> _AdvisoryRule

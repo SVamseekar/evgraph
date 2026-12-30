@@ -9,9 +9,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-# "~~not this~~". A longer run of "~" is an underline or a fence.
+# "~~not this~~", without a space inside at the ends. A longer run of "~" is an underline or a fence.
 _STRUCK = re.compile(
-    r"(?<!~)~~(?!~)(?:(?!(?<!~)~~(?!~)|\n\s*\n|\n\0).)*(?<!~)~~(?!~)|<(del|strike|s)>[^<]*</\1>",
+    r"(?<!~)~~(?![~\s])(?:(?!(?<!~)~~(?!~)|\n\s*\n|\n\0).)*(?<![~\s])~~(?!~)|<(del|strike|s)>[^<]*</\1>",
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -19,6 +19,7 @@ _STRUCK = re.compile(
 def _said(text: str) -> str:
     """The text without what is struck through."""
     return _STRUCK.sub(" ", text)
+
 
 # --- security policies ---
 
@@ -48,19 +49,23 @@ _NEGATION = re.compile(
     re.IGNORECASE,
 )
 # It may not be there: not yet, not any more, or only perhaps.
-_DOUBT = re.compile(
-    r"\b(?:(?:if|when|where) (?:it is |this is )?(?:enabled|available)|plan(?:s|ned|ning)? to|hop(?:e|es|ing) to"
+_DOUBT = (
+    r"(?:if|when|where) (?:it is |this is )?(?:enabled|available)|plan(?:s|ned|ning)? to|hop(?:e|es|ing) to"
     r"|will be (?:enabled|available|supported|added|set up|turned on|switched on)|in the future"
     r"|(?:currently|is|are) off"
     r"|removed|closed|working on|prefer(?:s|red)? (?:\w+ )?over|coming soon|soon|may be|later|once|avoid|stopped"
     r"|we used to|used to (?:be|accept)|deprecated|ignored"
     r"|rejected|yet|broken|out of order|replac(?:ed|es|ing)|opposed to|previously|formerly|in the past|went through"
-    r"|(?:mov|migrat|switch|chang)(?:ed|ing) (?:away )?from|over|enable|turn on|by mistake"
-    r"|check(?:s|ed|ing)? (?:if|whether|that)|github (?:asks|encourages|recommends|suggests)"
+    r"|(?:mov|migrat|switch|chang)(?:ed|ing) (?:away )?from|(?:will|to) (?:enable|turn on) (?:it|this)|by mistake"
+    r"|github (?:asks|encourages|recommends|suggests)"
     r"|until (?:recently|now|then|last|january|february|march|april|may|june|july|august|september|october|november"
-    r"|december|v?\d+)|only for (?:maintainers|members|staff|internal)|todo)\b",
-    re.IGNORECASE,
+    r"|december|v?\d+)|only for (?:maintainers|members|staff|internal)|todo"
 )
+# In the next sentence these words mostly speak of something else: "to enable us to reproduce the issue".
+_DOUBT_HERE = re.compile(
+    rf"\b(?:{_DOUBT}|over|enable|turn on|check(?:s|ed|ing)? (?:if|whether|that))\b", re.IGNORECASE
+)
+_DOUBT_NEXT = re.compile(rf"\b(?:{_DOUBT})\b", re.IGNORECASE)
 # Words that hold a negation or a doubt and deny nothing: what is said of the public way, and set phrases.
 _HARMLESS = re.compile(
     r"\b(?:(?:instead of|rather than)(?: (?:a|an|the|in|via|through|by|as|opening|filing|creating|using))*"
@@ -250,7 +255,7 @@ def _read_sentence(sentence: str, repo: str, of_owner: bool) -> set[str]:
     links = [_linked(clause, repo, of_owner, says_report) for clause in clauses]
     elsewhere = {kind for each in links for kind in each} == {"other"}  # then its words speak of that repository
     words = [_words(clause) for clause in clauses]
-    doubted = bool(_DOUBT.search(_words(sentence)))
+    doubted = bool(_DOUBT_HERE.search(_words(sentence)))
     negated = [bool(_NEGATION.search(each)) for each in words]
     last_negated = max((n for n, holds in enumerate(negated) if holds), default=-1)
     requested = ways = None  # asked once
@@ -301,7 +306,7 @@ def _takes_back(sentence: str) -> bool:
     if sentence.startswith("|"):  # a row of a table speaks of its own subject
         return False
     words = _words(sentence)
-    return bool(_OFF.search(words) or _DOUBT.search(words) or (_NEGATION.search(words) and _ON_OR_OFF.search(words)))
+    return bool(_OFF.search(words) or _DOUBT_NEXT.search(words) or (_NEGATION.search(words) and _ON_OR_OFF.search(words)))
 
 
 _UNTIED = {"words", "advisory"}
@@ -323,16 +328,20 @@ def private_reporting(text: str, repo: str, *, of_owner: bool = False) -> str | 
     found: set[str] = set()
     previous: set[str] = set()
     before = ""
+    gap = False
     for sentence in _sentences(_with_targets(_said(text))):
+        if not sentence:  # a heading or a block of code: another way can still follow it
+            gap = True
+            continue
         said = _read_sentence(sentence, repo, of_owner)
         if said & _UNTIED and _names_other_way(before, repo):
             said = _weaker(said, _UNTIED)
         if previous & _UNTIED and _names_other_way(sentence, repo):
             previous = _weaker(previous, _UNTIED)
-        if previous & _NAMED and _takes_back(sentence):
+        if not gap and previous & _NAMED and _takes_back(sentence):
             previous = _weaker(previous, _NAMED)
         found |= previous
-        previous, before = said, sentence
+        previous, before, gap = said, sentence, False
     found |= previous
     if found & _NAMED:
         return "named"
@@ -375,7 +384,7 @@ _SHA256_ENDING = re.compile(r"[._-]sha256(?:sums?)?(?:\.txt)?\Z", re.IGNORECASE)
 # Other algorithms whose values are as long as those of SHA-256.
 _OTHER_ALGORITHM = re.compile(
     r"sha-?3|shake|sha-?512[-_/t]?256|ripemd|blake|keccak|streebog|skein|haval|kangaroo"
-    r"|(?<![a-z0-9])(?:b[23]|sm3|gost(?:94|12|2012)?|k12)(?:sums?(?![a-z])|(?![a-z0-9]))",
+    r"|(?<![a-z0-9])(?<!\d[.-])(?:b[23]|sm3|gost(?:94|12|2012)?|k12)(?:sums?(?![a-z])|(?![a-z0-9]))",
     re.IGNORECASE,
 )
 _NAMES_SHA256 = re.compile(r"(?<![\w.-])sha[-_]?(?:2[-_])?256(?:sums?)?(?![\w-]|\.\w)", re.IGNORECASE)

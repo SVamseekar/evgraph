@@ -689,8 +689,8 @@ for itself.
     private vulnerability reporting". Or nothing that evgraph takes for another way may be near
     it, such as an email address, another platform or another team. "Please submit a security
     advisory to security@example.org" does not count.
-  - If the sentence also holds a "not", an "if enabled", a "soon" or the like, evgraph mostly
-    says that it could not tell whether the policy asks for it. It looks for a list of English
+  - If the sentence, or the one after it, holds a "not", an "if enabled", a "soon" or the like,
+    evgraph mostly says that it could not tell whether the policy asks for it. It looks for a list of English
     words and a few short ones of other languages, so it can miss a denial in unusual words.
   - Fenced code blocks and `<pre>` blocks in Markdown do not count.
   - If the policy is the one in the owner's `.github` repository, a relative link is not enough,
@@ -698,9 +698,9 @@ for itself.
 - **Checksum files.** SHA-256 only, in the forms that `sha256sum`, `shasum`, BSD tools and
   `certutil` write, or one bare value in a file named after the file it speaks of, such as
   `app.zip.sha256`. Evgraph reads at most 30 checksum files, each of at most 1 MB and 5,000
-  lines. Files that GitHub recorded no SHA-256 for are left out. If the name of the file, or a
-  line without a value, names another algorithm with values of the same length, such as SHA3-256
-  or BLAKE3, evgraph leaves out the values below that do not name their algorithm themselves,
+  lines. Files that GitHub recorded no SHA-256 for are left out. If the name of the file names
+  another algorithm with values of the same length, such as SHA3-256 or BLAKE3, evgraph leaves
+  the file out. If a line without a value names one, evgraph leaves out the values below that do not name their algorithm themselves,
   until a line names SHA-256.
 - **Secure coding standard.** The names of the five code analysis tools that evgraph knows:
   CodeQL, Semgrep, Bandit, gosec and Snyk Code. A name counts wherever it stands, also in "we

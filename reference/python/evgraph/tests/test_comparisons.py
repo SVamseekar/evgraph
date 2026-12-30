@@ -299,6 +299,35 @@ def test_a_heading_ends_a_sentence_and_is_no_part_of_one():
     assert private_reporting(f"Do not wait\n\0Next\nUse {PVR}.", "o/r") == "named"
 
 
+@pytest.mark.parametrize("gap", ["\n\n", "\n\n\n\n\n", "\n\0Contact\n", "\n\n\0Contact\n\n"])
+@pytest.mark.parametrize("words, said", [
+    ("Please submit a security advisory.", None),
+    (f"Please use {PVR}.", "unclear"),
+])
+def test_another_way_is_seen_across_a_gap(gap, words, said):
+    mail = "Send it to security@example.org."
+    assert private_reporting(f"{words}{gap}{mail}", "o/r") == said
+    assert private_reporting(f"{mail}{gap}{words}", "o/r") == said
+    assert private_reporting(f"{words}{gap}Thank you.", "o/r") == "named"
+
+
+def test_a_heading_keeps_the_next_text_from_taking_back():
+    assert private_reporting(f"Report at {OWN}.\n\n\0Next\n\nOnce we receive it, we answer.", "o/r") == "named"
+    assert private_reporting(f"Report at {OWN}. It is not enabled.", "o/r") == "unclear"
+
+
+@pytest.mark.parametrize("text, said", [
+    ("Include a proof of concept to enable us to reproduce it.", "named"),
+    ("We answer over the next week.", "named"),
+    ("We check whether the report is valid.", "named"),
+    ("We will enable it in 2027.", "unclear"),
+    ("We hope to turn on the form.", "unclear"),
+    ("It has been replaced by a mailbox.", "unclear"),
+])
+def test_what_the_next_sentence_takes_back(text, said):
+    assert private_reporting(f"Report at {OWN}. {text}", "o/r") == said
+
+
 def test_only_whole_addresses_of_this_repository_are_links():
     text = (
         "#4, o/r#5, [PR #1](https://github.com/x/y/pull/1), https://github.com/o/r/pull/15, "
@@ -310,7 +339,8 @@ def test_only_whole_addresses_of_this_repository_are_links():
 
 
 def test_only_a_pair_of_two_tildes_strikes_text_through():
-    for text in ("~~~\nCodeQL\n~~~", "Title\n~~~~~~\nCodeQL\n~~~~~~", "about ~~ CodeQL", "~~a\n\nCodeQL~~"):
+    for text in ("~~~\nCodeQL\n~~~", "Title\n~~~~~~\nCodeQL\n~~~~~~", "about ~~ CodeQL", "~~a\n\nCodeQL~~", "~~ CodeQL ~~",
+                 "takes ~~ 3 days, CodeQL, ~~ 5 days"):
         assert tools_named(text) == ("CodeQL",), text
 
 
@@ -374,6 +404,11 @@ CERTUTIL_END = "CertUtil: -hashfile command completed successfully.\r\n"
 ])
 def test_checksums(name, text, stated):
     assert checksums(name, text) == stated
+
+
+def test_a_beta_version_is_no_algorithm():
+    assert checksums("sums", f"{A}  x\n# v1.0-b2, tools\n{B}  y") == {"x": {A}, "y": {B}}
+    assert checksums("sums", f"{A}  x\nb2:\n{B}  y") == {"x": {A}}
 
 
 def test_compare_checksums():

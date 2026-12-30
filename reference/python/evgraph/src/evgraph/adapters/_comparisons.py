@@ -1,7 +1,7 @@
 """What a security policy, a coding standard, a decision record and a checksum file state. Pure functions.
 
 The text comes from strangers, so every reader takes linear time. Where a reading is in doubt, the answer is the
-weaker one: a policy that is said to ask for something it rules out is the worst error.
+weaker one: a policy that is said to ask for something it does not ask for is the worst error.
 """
 
 from __future__ import annotations
@@ -11,16 +11,19 @@ from dataclasses import dataclass
 
 # --- security policies ---
 
-_REPORTING = re.compile(
-    r"private vulnerability reporting|privately[ -]reporting[ -]a[ -](?:security[ -])?vulnerability"
-    r"|private vulnerability report\b"
+_PHRASES = (
+    r"(?P<phrase>private vulnerability reporting|private vulnerability report\b"
+    r"|privately[ -]reporting[ -]a[ -](?:security[ -])?vulnerability)"
     r"|(?P<advisory>\b(?:open|submit|fil|creat)(?:e|ing)? (?:an? )?\[?(?:(?:new|draft|private|github) )*"
-    r"security advisory\b)",
-    re.IGNORECASE,
+    r"security advisory\b)"
 )
-# "We will open a security advisory" says how a fix is published, not how to report.
-_MAINTAINERS = re.compile(
-    r"\b(?:we|maintainers?|team)(?:[’']ll)?(?:\s+(?:will|shall|can|may|then|also|would))*\s+$", re.IGNORECASE
+# In the order of a sentence: who is spoken of, and the mentions. "We will open a security advisory" says how a fix
+# is published, "please open one" asks the reader.
+_MENTION = re.compile(
+    r"(?P<ours>\b(?:we(?:[’'](?:ll|re))?|maintainers|developers|team)\b"
+    r"(?!\s+(?:ask|request|prefer|encourage|invite|would like|kindly)))"
+    r"|(?P<reader>\b(?:please|you (?:can|may|should|must))\b)|" + _PHRASES,
+    re.IGNORECASE,
 )
 _GITHUB = r"(?<![\w./-])(?:https?://)?(?:www\.)?github\.com/([\w.-]+/[\w.-]+)"
 # The security page of a repository, not another page below it. It counts only next to "Report a vulnerability".
@@ -35,27 +38,54 @@ _NEGATION = re.compile(
     r"|(?:turned|switched) off)\b|n[’']t\b",
     re.IGNORECASE,
 )
-# It may not be on yet, or not at all.
-_HEDGE = re.compile(
-    r"\b(?:(?:if|when|where) (?:it is |this is )?(?:enabled|available)|plan(?:s|ned|ning)? to|in the future)\b",
+# It may not be there: not yet, not any more, or only perhaps.
+_DOUBT = re.compile(
+    r"\b(?:(?:if|when|where) (?:it is |this is )?(?:enabled|available)|plan(?:s|ned|ning)? to|in the future"
+    r"|(?:currently|is|are) off|removed|coming soon|may be|later|once|avoid|stopped|we used to|used to (?:be|accept)"
+    r"|deprecated|ignored|rejected|yet)\b",
+    re.IGNORECASE,
+)
+# Words that hold a negation or a doubt and deny nothing: what is said of the public way, and two set phrases.
+_NO_DENIAL = re.compile(
+    r"\b(?:(?:instead of|rather than)(?: (?:a|an|the|in|via|through|by|as|opening|filing|creating|using))*"
+    r" (?=public\b|(?:github )?issues?\b|e-?mail\b)|not (?=(?:in|as|via|through) (?:a |the )?public\b)"
+    r"|(?:not|don[’']t) hesitate|no later than)",
     re.IGNORECASE,
 )
 # "Not in public issues" says nothing against private reporting, unless it also speaks of being switched on.
 _OTHER_CHANNEL = re.compile(
-    r"\b(?:public\w*|issues?|discussions?|e-?mail|forum|pull requests?|tracker)\b", re.IGNORECASE
+    r"\b(?:public\w*|issues?|discussions?|e?-?mail|forum|pull requests?|tracker)\b", re.IGNORECASE
 )
 _ON_OR_OFF = re.compile(r"\b(?:enabled|available|supported|accept\w*|offer\w*|active|turned|switched)\b", re.IGNORECASE)
-# Said of the public way, so not against private reporting.
-_NOT_IN_PUBLIC = re.compile(
-    r"\b(?:(?:instead of|rather than)(?: (?:a|an|the|in|via|through|by|as|opening|filing|creating|using))*"
-    r" (?=public\b|(?:github )?issues?\b|e-?mail\b)|not (?=(?:in|as|via|through) (?:a |the )?public\b))",
+_LINK_TARGET = re.compile(r"\]\([^()\s]*\)|https?://\S+")  # "no" in an address is no negation
+# A clause that starts like this no longer goes on with the list of what not to use.
+_STARTS_ANEW = re.compile(
+    r"\W*(?:(?:and|so|then)\s+)?(?:instead|but|rather|please(?!\s+(?:do not|don[’']t))|kindly|use|report|submit|send"
+    r"|e-?mail|go|click|navigate|visit|open|file|we|you)\b",
     re.IGNORECASE,
 )
-_LINK_TARGET = re.compile(r"\]\([^()\s]*\)|https?://\S+")  # "no" in an address is no negation
+# The next sentence speaks of what was just named.
+_REFERS_BACK = re.compile(r"\W*(?:it|this|that|not|disabled|unavailable|however|but|currently)\b", re.IGNORECASE)
+
+# A request to the reader. Without one, or a statement that reports are taken this way, nothing is "named".
+_ASKS = re.compile(
+    r"\b(?:please|kindly|you (?:can|may|should|must|could)|(?:invited|encouraged|asked|requested|welcome) to"
+    r"|asks? (?:you|that|reporters)|should be reported|to report|preferred|preferably)\b",
+    re.IGNORECASE,
+)
+_STATES = re.compile(
+    r"\b(?:uses?|leverages?|accepts?|enabled|reports? (?:\w+ ){0,4}(?:via|through|using))\b", re.IGNORECASE
+)
+_ORDERS = re.compile(
+    r"(?:^|:|^(?:for|if|to|instead)\b[^,:]*[,:])[^\w:]*(?:\d+[.)][^\w:]*)?"  # no ":" here: linear time
+    r"(?:use|report|submit|open|file|create|send|go to|click|navigate|visit|disclose)\b",
+    re.IGNORECASE,
+)
+_LIST_ITEM = re.compile(r"(?:[-*+]|\d+[.)])\s")
 
 _PARAGRAPH_END = re.compile(r"\n[^\S\n]*\n|(?<!:)\n(?=[^\S\n]*(?:[-*+]|\d+[.)])\s)")  # a list stays with its lead-in
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z*\[_])")
-_CLAUSE_END = re.compile(r"[,;]\s|:\s| [-\u2013\u2014] ")
+_SENTENCE_END = re.compile(r"(?<=[.!?])(?<!^\d\.)(?<!^\d\d\.)\s+(?=[A-Z*\[_])")  # "1." ends no sentence
+_CLAUSE_END = re.compile(r"[,;]\s|:\s| [-\u2013\u2014] | (?=but )")
 
 
 def _sentences(text: str) -> list[str]:
@@ -67,12 +97,14 @@ def _sentences(text: str) -> list[str]:
     return [s for p in _PARAGRAPH_END.split(lines) for s in _SENTENCE_END.split(" ".join(p.split()))]
 
 
-def _speaks_against(clause: str) -> bool:
-    """Whether a clause that does not name private reporting may still deny it."""
-    words = _LINK_TARGET.sub(" ", clause)
-    if _HEDGE.search(words):
-        return True
-    return bool(_NEGATION.search(words)) and not (_OTHER_CHANNEL.search(words) and not _ON_OR_OFF.search(words))
+def _denies(clause: str) -> tuple[bool, bool]:
+    """Whether a clause holds a negation or a doubt, and whether all it can deny is another channel."""
+    words = _NO_DENIAL.sub("", _LINK_TARGET.sub(" ", clause))
+    if _DOUBT.search(words):
+        return True, False
+    if not _NEGATION.search(words):
+        return False, False
+    return True, bool(_OTHER_CHANNEL.search(words)) and not _ON_OR_OFF.search(words)
 
 
 def _linked(clause: str, repo: str, of_owner: bool, says_report: bool) -> list[str]:
@@ -89,36 +121,77 @@ def _linked(clause: str, repo: str, of_owner: bool, says_report: bool) -> list[s
     return found
 
 
-def _mentions(clause: str) -> bool:
-    return any(
-        not (found["advisory"] and _MAINTAINERS.search(clause, max(0, found.start() - 60), found.start()))
-        for found in _REPORTING.finditer(clause)
-    )
+def _requested(sentence: str, phrase: bool) -> bool:
+    """Whether a sentence asks the reader, or, for "private vulnerability reporting", says that it is used."""
+    words = _LINK_TARGET.sub("]", sentence)
+    if _ASKS.search(words) or (phrase and _STATES.search(words)):
+        return True
+    # "- Create a draft security advisory" is as likely a step of the maintainers.
+    return (phrase or not _LIST_ITEM.match(words)) and bool(_ORDERS.search(words))
+
+
+def _read_sentence(sentence: str, repo: str, of_owner: bool) -> set[str]:
+    """What one sentence says, taken by itself."""
+    says_report = "report a vulnerability" in sentence.lower()  # once, not for each clause
+    clauses = _CLAUSE_END.split(sentence)
+    links = [_linked(clause, repo, of_owner, says_report) for clause in clauses]
+    kinds = {kind for each in links for kind in each}
+    elsewhere = kinds == {"other"}  # then words in this sentence speak of the other repository
+    denials = [_denies(clause) for clause in clauses]
+    denied = any(holds and not other_channel for holds, other_channel in denials)
+    requested: dict[bool, bool] = {}  # asked once for each kind of mention
+    found: set[str] = set()
+    ours = False  # the maintainers are spoken of, and the reader not since
+    listed = False  # "not through public issues, ...": what follows may belong to that list
+    for clause, linked, (holds, other_channel) in zip(clauses, links, denials):
+        if _STARTS_ANEW.match(clause):
+            listed = False
+        phrase = advisory = False
+        for match in _MENTION.finditer(clause):
+            if match["ours"]:
+                ours = True
+            elif match["reader"]:
+                ours = False
+            elif match["phrase"]:
+                phrase = True
+            elif not ours:
+                advisory = True
+        here = "own" in linked or "relative-to-owner" in linked
+        if not here and (linked or (elsewhere and (phrase or advisory))):
+            found.add("elsewhere")
+        elif here or phrase or advisory:
+            if denied or listed or (holds and not other_channel) or (not here and holds):
+                found.add("unclear")
+            elif here:
+                found.add("named" if "own" in linked else "unclear")
+            else:
+                if phrase not in requested:
+                    requested[phrase] = _requested(sentence, phrase)
+                if requested[phrase]:
+                    found.add("named")
+                elif phrase:
+                    found.add("unclear")
+        listed = listed or (holds and other_channel)
+    return found
 
 
 def private_reporting(text: str, repo: str, *, of_owner: bool = False) -> str | None:
     """Whether a security policy asks for reports through GitHub's private reporting on this repository.
 
-    "named" it does, "unclear" it speaks of it and may deny it, "elsewhere" it links to another repository only,
-    None nothing was recognized. `of_owner`: the policy is the one of the owner's .github repository, so a
+    "named" it does, "unclear" it speaks of it and may not ask for it, "elsewhere" it links to another repository
+    only, None nothing was recognized. `of_owner`: the policy is the one of the owner's .github repository, so a
     relative link in it may lead there.
     """
-    found = set()
+    found: set[str] = set()
+    previous: set[str] = set()
     for sentence in _sentences(text):
-        says_report = "report a vulnerability" in sentence.lower()  # once, not for each clause
-        clauses = _CLAUSE_END.split(sentence)
-        links = [_linked(clause, repo, of_owner, says_report) for clause in clauses]
-        kinds = {kind for each in links for kind in each}
-        elsewhere = kinds == {"other"}  # then words in this sentence speak of the other repository
-        denied = any(_speaks_against(clause) for clause in clauses)
-        for clause, linked in zip(clauses, links):
-            here = "own" in linked or "relative-to-owner" in linked
-            if not here and (linked or (elsewhere and _mentions(clause))):
-                found.add("elsewhere")
-            elif here or _mentions(clause):
-                negated = _NEGATION.search(_NOT_IN_PUBLIC.sub("", _LINK_TARGET.sub(" ", clause)))
-                only_relative = here and "own" not in linked
-                found.add("unclear" if denied or negated or only_relative else "named")
+        said = _read_sentence(sentence, repo, of_owner)
+        holds, other_channel = _denies(sentence)
+        if "named" in previous and holds and not other_channel and _REFERS_BACK.match(sentence):
+            previous = previous - {"named"} | {"unclear"}
+        found |= previous
+        previous = said
+    found |= previous
     return next((each for each in ("named", "unclear", "elsewhere") if each in found), None)
 
 
@@ -155,7 +228,9 @@ _VALUE = re.compile(r"[0-9A-Fa-f]{64}")
 _SHA256_ENDING = re.compile(r"[._-]sha256(?:sums?)?(?:\.txt)?\Z", re.IGNORECASE)
 # Other algorithms whose values are as long as those of SHA-256.
 _OTHER_ALGORITHM = re.compile(
-    r"sha-?3|blake|(?<![a-z0-9])b[23](?:sums?(?![a-z])|(?![a-z0-9]))|sm3sum|keccak|streebog", re.IGNORECASE
+    r"sha-?3|sha-?512[-_/]?256|ripemd|blake|(?<![a-z0-9])b[23](?:sums?(?![a-z])|(?![a-z0-9]))"
+    r"|sm3sum|keccak|streebog",
+    re.IGNORECASE,
 )
 
 
@@ -192,7 +267,10 @@ def checksums(name: str, text: str) -> dict[str, set[str]] | None:
         return None
     stated: list[tuple[str, str]] = []  # path, value
     header = None
+    other = False  # below a heading that names another algorithm
     for line in lines:
+        if line.startswith("#"):
+            other = bool(_OTHER_ALGORITHM.search(line))
         if len(line) > _MAX_LINE:
             header = None
             continue
@@ -202,7 +280,7 @@ def checksums(name: str, text: str) -> dict[str, set[str]] | None:
                 stated.append((header, value))
         header = None
         if match := _GNU.fullmatch(line):
-            if len(match[1]) == 64:
+            if len(match[1]) == 64 and not other:
                 stated.append((match[2], match[1]))
         elif match := _BSD.fullmatch(line):
             stated.append((match[1], match[2]))

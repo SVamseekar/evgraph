@@ -67,6 +67,61 @@ def test_a_relative_link_in_the_owners_policy_can_lead_elsewhere(text, said):
     assert private_reporting(text, "o/r", of_owner=True) == said
 
 
+ELSEWHERE_LINK = "https://github.com/o/r/security"
+
+
+@pytest.mark.parametrize("text", [
+    # How maintainers publish a fix.
+    "Email security@o.org. We will confirm the problem, prepare a fix and create a GitHub security advisory.",
+    "Email us. We will fix it, create a security advisory and request a CVE.",
+    "Email us. We'll work on a fix and submit a security advisory.",
+    "Email us. When the fix is ready, we publish a release and open a security advisory.",
+    "We aim to open a security advisory within 7 days.",
+    "Core developers will open a security advisory.",
+    "1. Mail us.\n2. We confirm.\n- Create a draft security advisory\n- Release the fix",
+    "1. Mail us.\n2. Create a draft security advisory.",
+    # A list of what not to use.
+    f"Do not report through public issues, discussions, or {PVR}.",
+    f"Please do not report vulnerabilities via GitHub issues, pull requests or {PVR}; mail us.",
+    f"Please do not use GitHub issues, discussions, or {OWN} for reports. Email us.",
+    "Please do not file a public issue, or open a security advisory. Mail us.",
+    f"Don't use public channels, {PVR} included.",
+    # Not there, not yet, or not any more.
+    "Private vulnerability reporting is currently off.",
+    "Private vulnerability reporting has been removed.",
+    "Private vulnerability reporting is coming soon.",
+    "Private vulnerability reporting may be enabled later.",
+    f"Once {PVR} is enabled we will link it here.",
+    f"Avoid {PVR}.",
+    f"We stopped using {PVR}.",
+    f"We used to accept reports via {PVR}.",
+    f"Report by email, and {PVR} is deprecated.",
+    "Private vulnerability reporting.",
+    # Taken back in the next sentence.
+    f"Use {PVR} rather than a public issue. It is disabled.",
+    f"Use {OWN}. This is not enabled yet.",
+    "Private vulnerability reporting.\nNot enabled.",
+])
+def test_no_request_without_doubt_is_not_named(text):
+    assert private_reporting(text, "o/r") != "named"
+
+
+@pytest.mark.parametrize("text", [
+    f"Please do not hesitate to report it at {OWN}.",
+    f"Do not create a public issue but use {OWN}",
+    f"Please use {OWN}, and we will respond within 3 days, no later than a week.",
+    f"Use {OWN}. It keeps the report private.",
+    "**Preferred contact:** open a private security advisory on the GitHub repository",
+    "We take security seriously; please open a security advisory.",
+    "If you find a vulnerability, open a draft security advisory.",
+    f"OpenSSF Scorecard leverages GitHub's {PVR}.",
+    f"For other concerns, use this repository's [advisory flow][{PVR}].",
+    f"Please do not open a public issue, instead report it with {PVR}.",
+])
+def test_a_plain_request_is_named(text):
+    assert private_reporting(text, "o/r") == "named"
+
+
 def test_a_heading_ends_a_sentence_and_is_no_part_of_one():
     assert private_reporting("We do not\n\0Private vulnerability reporting\nanswer mail.", "o/r") is None
     assert private_reporting(f"Do not wait\n\0Next\nUse {PVR}.", "o/r") == "named"
@@ -107,6 +162,10 @@ CERTUTIL_END = "CertUtil: -hashfile command completed successfully.\r\n"
     ("x.zip.sha256", f"{A}\n{B}\n", None),
     ("sums", f"{A}  x\n" * 5_001, None),
     # Two folders: neither value speaks about the release file of that name.
+    ("SHA512-256SUMS", f"{A}  x.zip\n", None),
+    ("x-sha512_256.txt", f"{A}  x.zip\n", None),
+    ("ripemd256sums", f"{A}  x.zip\n", None),
+    ("sums", f"## BLAKE3\n{A}  x\n## SHA256\n{B}  y\n## SHA3-256\n{A}  z\n", {"y": {B}}),
     ("sums", f"{A}  arm/x\n{B}  amd/x\n{A}  y\n", {"arm/x": {A}, "amd/x": {B}, "y": {A}}),
     ("sums", f"{A}  arm/x\n{A}  amd/x\n", {"x": {A}}),
     ("sums", f"{A}  ./x\n{B}  x\n", {"x": {A, B}}),
@@ -133,7 +192,7 @@ def filled(piece):
 
 @pytest.mark.parametrize("piece", [
     "not a, private ", "[", "](", "](../", "../", "\n", "\n ", " \n", "a. A", "- a:\n", "github.com/",
-    "rather than a ", "instead of", "we will ", "we will open a security advisory ", "report a vulnerability, ",
+    "rather than a ", "Use it. It is ", "please ", "# blake3\n", ": ", ":1.", "to report: ", "for a, ","instead of", "we will ", "we will open a security advisory ", "report a vulnerability, ",
     f"not public, {PVR}, ", "http://", "if ", "plan ", " - ",
 ])
 def test_reading_a_policy_takes_time_that_grows_with_it(piece):

@@ -1499,6 +1499,42 @@
           ]
          },
          {
+          "id": "PS.2.1_ev5",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "checksum-file-agrees-with-github"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PS.2.1.1",
+            "text": "Based on NIST example PS.2.1.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PS.2.1_ev5_obj",
+            "name": "assessment-objects",
+            "prose": "A checksum file that agrees with the digests GitHub recorded"
+           }
+          ]
+         },
+         {
           "id": "PS.2.1_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
@@ -1897,6 +1933,42 @@
             "id": "PW.1.2_ev1_obj",
             "name": "assessment-objects",
             "prose": "A written record of a security decision"
+           }
+          ]
+         },
+         {
+          "id": "PW.1.2_ev2",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "security-decision-change-merged"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PW.1.2.2",
+            "text": "Based on NIST example PW.1.2.2"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.1.2_ev2_obj",
+            "name": "assessment-objects",
+            "prose": "A merged change that a security decision record links to"
            }
           ]
          },
@@ -2546,6 +2618,39 @@
             "id": "PW.5.1_ev2_obj",
             "name": "assessment-objects",
             "prose": "A written style guide"
+           }
+          ]
+         },
+         {
+          "id": "PW.5.1_ev3",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "coding-standard-tool-ran"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "a tool that the standard names and that ran shows that this part of it is used"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PW.5.1_ev3_obj",
+            "name": "assessment-objects",
+            "prose": "A code analysis tool that the standard names, run on the released commit"
            }
           ]
          },
@@ -3754,6 +3859,42 @@
             "id": "RV.1.3_ev1_obj",
             "name": "assessment-objects",
             "prose": "A written security policy"
+           }
+          ]
+         },
+         {
+          "id": "RV.1.3_ev2",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "security-policy-agrees-with-setting"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "RV.1.3.1",
+            "text": "Based on NIST example RV.1.3.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "RV.1.3_ev2_obj",
+            "name": "assessment-objects",
+            "prose": "A security policy whose private reporting is switched on"
            }
           ]
          },

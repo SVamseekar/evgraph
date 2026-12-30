@@ -476,7 +476,9 @@ def test_help_names_the_kinds_of_rules_that_can_fail_with_a_framework(monkeypatc
     with pytest.raises(SystemExit):
         main(["release", "--help"])
     text = " ".join(capsys.readouterr().out.split())
-    assert "security tools, settings, signatures, attestations, advisories or handled alerts is not met" in text
+    assert "security tools, settings, signatures, attestations, advisories or handled alerts, " in text
+    assert "or one that compares documents with GitHub's records, is not met" in text
+    assert not re.search("ssdf|nist", text, re.IGNORECASE)
 
 
 ALERTS = "/repos/o/r/dependabot/alerts"

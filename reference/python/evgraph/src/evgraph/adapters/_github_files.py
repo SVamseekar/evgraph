@@ -46,6 +46,7 @@ from evgraph.adapters._project_files import (
     release_file_kind,
 )
 from evgraph.adapters._records import WORKFLOW_PATH
+from evgraph.adapters._sbom import lockfile_kind
 
 MAX_DOCUMENTS = 2000
 MAX_TEXT_BYTES = 512_000  # GitHub cuts a longer text
@@ -392,7 +393,7 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
         lockfiles=tuple(
             Lockfile(entry["path"], entry["sha"], entry.get("size"), _is_link(entry))
             for entry in entries
-            if posixpath.basename(entry["path"]) in LOCKFILES | {"go.mod"}
+            if (name := posixpath.basename(entry["path"])) in LOCKFILES or lockfile_kind(name) is not None
         ),
         test_folders=tuple(sorted(folders & _TEST_FOLDERS)),
         test_folders_not_followed=tuple(

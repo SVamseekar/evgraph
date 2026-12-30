@@ -291,7 +291,7 @@ def test_an_sbom_is_compared():
     assert found == {
         "result": "looked", "files": 1, "read": 1, "locked": ["Cargo.lock"], "unread_lockfiles": [], "languages": [{
             "language": "Rust", "lockfile": "Cargo.lock", "lockfiles": 2, "agree": 1, "other_version": 1,
-            "not_locked": 1, "no_version": 1, "examples": ["b 2.1.0", "c 1.0.0"],
+            "not_locked": 1, "no_version": 1, "not_compared": 0, "examples": ["b 2.1.0", "c 1.0.0"],
         }], "as_of": "scan",
     }
     assert asked == [LOCK_BLOB, "asset:1"]
@@ -308,6 +308,30 @@ def test_at_most_three_examples_and_other_versions_first():
     (language,) = sboms_of(LOCK, {"app.cdx.json": sbom(*purls)})[0]["languages"]
     assert (language["other_version"], language["not_locked"]) == (2, 4)
     assert language["examples"] == ["a 9.0.0", "b 9.0.0", "0 9.0.0"]
+
+
+def test_names_are_shown_as_the_sbom_writes_them():
+    purls = ["pkg:npm/A%0Ab@1.0.0", "pkg:npm/%E2%80%8B@1.0.0", "pkg:npm/B@1.0.0"]
+    found, _ = sboms_of({"package-lock.json": '{"packages": {}}'}, {"app.cdx.json": sbom(*purls)})
+    assert found["languages"][0]["examples"] == ["A b 1.0.0", "B 1.0.0", "[no readable name] 1.0.0"]
+
+
+def test_what_was_not_compared_is_counted():
+    files = {"go.mod": "module m\nrequire x.org/a v1.0.0\nreplace x.org/b => ./b"}
+    found, _ = sboms_of(files, {"a.cdx.json": sbom("pkg:golang/x.org/a@v1.0.0", "pkg:golang/x.org/b@v9.0.0")})
+    assert (found["languages"][0]["agree"], found["languages"][0]["not_compared"]) == (1, 1)
+
+
+@pytest.mark.parametrize("path", ["bun.lock", "bun.lockb", "web/bun.lock"])
+def test_other_lockfiles_count_for_this_comparison_only(path):
+    files = {"package-lock.json": '{"packages": {}}', path: "", "pylock.toml": "", "uv.lock": 'package = []'}
+    texts = {"a.cdx.json": sbom("pkg:npm/a@1.0.0", "pkg:pypi/a@1")}
+    graph, _ = scanned(files, change=lambda routes: add_release_texts(routes, texts))
+    found = lookup(graph, "sbom-comparison")
+    assert [each["lockfiles"] for each in found["languages"]] == [2, 2]
+    assert found["unread_lockfiles"] == [*([path] if "/" not in path else []), "pylock.toml"]
+    known = {n.attributes["path"] for n in graph.nodes if n.type == "File" and n.attributes["kind"] == "lockfile"}
+    assert known == {"package-lock.json", "uv.lock"}
 
 
 def test_languages_and_their_lockfiles():
@@ -560,13 +584,13 @@ def test_no_email_address_from_these_documents():
     files = {
         f"docs/adr/{address}.md": record(7, text=address),
         f"docs/{address}/a.md": f"# Security policy\n{NAMED} Or {address}.\n# Secure coding\nCodeQL {address}",
-        "package-lock.json": '{"packages": {}}',
+        "package-lock.json": '{"packages": {}}', "uv.lock": "package = []",
     }
 
     def change(routes):
         add_release_texts(routes, {
             f"{address}.zip": "x", "checksums.txt": f"{A}  {address}.zip",
-            "sbom.json": sbom("pkg:npm/jo%40example.org@1.0.0", "pkg:npm/a%0Ab@1.0.0"),
+            "sbom.json": sbom("pkg:npm/jo%40example.org@1.0.0", "pkg:pypi/jo%40example.org@1.0", "pkg:pypi/Jo_%40example.org@2"),
         })
         routes["pullRequest:7"] = change_of("a")
 
@@ -574,8 +598,9 @@ def test_no_email_address_from_these_documents():
     assert "example.org" not in json.dumps([graph.node(f"lookup_{place}").attributes for place in PLACES])
     assert lookup(graph, "checksum-comparison")["differ"] == ["[email removed]"]
     assert lookup(graph, "policy-comparison")["path"] == "[email removed]"
-    assert lookup(graph, "sbom-comparison")["languages"][0]["examples"] == ["a", "[email removed] 1.0.0"]
-    assert "example.org" not in json.dumps(graph_to_dict(graph))
+    examples = [each["examples"] for each in lookup(graph, "sbom-comparison")["languages"]]
+    assert examples == [["[email removed] 1.0.0"], ["[email removed] 2", "[email removed] 1.0"]]
+    assert "example.org" not in json.dumps(graph_to_dict(graph)) and "example-org" not in json.dumps(graph_to_dict(graph))
 
 
 def test_the_text_of_a_document_stays_out_of_the_graph():

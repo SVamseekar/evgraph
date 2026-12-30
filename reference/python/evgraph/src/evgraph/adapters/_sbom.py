@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from urllib.parse import unquote
 
@@ -22,11 +22,26 @@ LOCKFILE_KINDS = {
     "uv.lock": "pypi",
 }
 # With one of these beside it, an SBOM can hold what the lockfile that evgraph reads does not.
-OTHER_LOCKFILE_KINDS = {"yarn.lock": "npm", "pnpm-lock.yaml": "npm", "Pipfile.lock": "pypi", "pdm.lock": "pypi"}
+_OTHER_LOCKFILE_KINDS = {
+    "yarn.lock": "npm",
+    "pnpm-lock.yaml": "npm",
+    "bun.lock": "npm",
+    "bun.lockb": "npm",
+    "Pipfile.lock": "pypi",
+    "pdm.lock": "pypi",
+}
+_PYLOCK = re.compile(r"pylock(?:\.[^./]+)?\.toml")
 
 _MAX_NAME = 300  # no real name or version is longer
 _NOT_UNDERSTOOD = (ValueError, TypeError, LookupError, AttributeError, RecursionError)
 _GO_STANDARD_LIBRARY = frozenset({"std", "stdlib"})
+
+
+def lockfile_kind(name: str) -> str | None:
+    """The package type that a file of this name locks, or None if evgraph compares none of its types."""
+    if _PYLOCK.fullmatch(name):
+        return "pypi"
+    return LOCKFILE_KINDS.get(name) or _OTHER_LOCKFILE_KINDS.get(name)
 
 
 # --- names and versions ---
@@ -39,6 +54,8 @@ def _name(kind: str, name: str) -> str:
     """The name as it is compared: some package types take several spellings for the same name."""
     if kind == "pypi":
         return re.sub(r"[-_.]+", "-", name).lower()
+    if kind == "golang":
+        name = name.replace("#", "/")
     return name if kind == "cargo" else name.lower()
 
 
@@ -55,6 +72,7 @@ _PYTHON_LETTERS = {"alpha": "a", "beta": "b", "c": "rc", "pre": "rc", "preview":
 def _python_version(version: str) -> tuple:
     """Equal for two spellings of one version, such as 2024.07.04 and 2024.7.4, or 1.0-RC.1 and 1.0rc1."""
     public, _, local = version.lower().removeprefix("v").partition("+")
+    public = re.sub(r"\A0+!", "", public)  # the epoch that a version without one has
     public = re.sub(r"(?<=\d)-(?=\d+\Z)", "post", public)  # "1.0-1" is short for "1.0.post1"
     release = re.match(r"[\d.!]*", public)[0]
     numbers = [number.lstrip("0") for number in re.findall(r"\d+|!", release)]  # a zero is empty
@@ -81,8 +99,10 @@ def _version(kind: str, version: str) -> object:
 
 @dataclass(frozen=True)
 class Sbom:
-    parts: dict[str, set[tuple[str, str | None]]]  # package type to name and version; None: no exact version
-    own: frozenset[tuple[str, str]]  # package type and name of what the SBOM is about
+    # Package type to name and version, as the SBOM writes them. None: no exact version. In the name of a Go module "#"
+    # stands before what can be the end of the module path, or a package in the module.
+    parts: dict[str, set[tuple[str, str | None]]]
+    own: frozenset[tuple[str, str]]  # package type and name, as it is compared, of what the SBOM is about
 
 
 _ADDRESS = re.compile(
@@ -90,17 +110,22 @@ _ADDRESS = re.compile(
 )
 
 
-def _part(address: object) -> tuple[str, str, str | None] | None:
-    """Package type, name and version of a component. None if evgraph does not compare its type."""
+def _part(address: object, stated: object) -> tuple[str, str, str | None] | None:
+    """Package type, name and version of a component. None if evgraph does not compare its type.
+
+    `stated` is the version that stands beside the address. It counts if the address has none.
+    """
     match = _ADDRESS.fullmatch(address) if isinstance(address, str) else None
     if match is None:
         return None
     kind, name, version = match[1].lower(), unquote(match[2]).strip("/"), unquote(match[3] or "").strip()
+    if not version and isinstance(stated, str):
+        version = stated.strip()
     if kind == "golang" and match[5] and name not in _GO_STANDARD_LIBRARY and "type=package" not in (match[4] or ""):
-        name += "/" + unquote(match[5]).strip("/")  # some tools put the end of a long module path there
+        name += "#" + unquote(match[5]).strip("/")
     if not name or len(name) > _MAX_NAME:
         return None
-    return kind, _name(kind, name), version if _is_exact(kind, version) else None
+    return kind, name, version if _is_exact(kind, version) else None
 
 
 def _components(top: list) -> Iterator[dict]:
@@ -112,11 +137,15 @@ def _components(top: list) -> Iterator[dict]:
         yield component
 
 
+def _addressed(part: dict) -> tuple[object, object]:
+    return part.get("purl"), part.get("version")
+
+
 def _cyclonedx(data: dict) -> tuple[list, list]:
     about = (data.get("metadata") or {}).get("component")
     return (
-        [each.get("purl") for each in _components(data.get("components") or []) if each.get("type") != "file"],
-        [each.get("purl") for each in _components([about] if about else [])],
+        [_addressed(each) for each in _components(data.get("components") or []) if each.get("type") != "file"],
+        [_addressed(each) for each in _components([about] if about else [])],
     )
 
 
@@ -131,7 +160,7 @@ def _spdx(data: dict) -> tuple[list, list]:
     addresses, own = [], []
     for package in packages:
         of_package = [
-            ref.get("referenceLocator")
+            (ref.get("referenceLocator"), package.get("versionInfo"))
             for ref in package.get("externalRefs") or []
             if ref.get("referenceType") == "purl"
         ]
@@ -148,13 +177,14 @@ def _read_sbom(data: dict) -> Sbom | None:
     elif str(data.get("spdxVersion")).startswith("SPDX-2."):
         addresses, own = _spdx(data)
     elif isinstance(data.get("artifacts"), list) and "descriptor" in data:  # Syft
-        addresses, own = [artifact.get("purl") for artifact in data["artifacts"]], []
+        addresses, own = [_addressed(artifact) for artifact in data["artifacts"]], []
     else:
         return None
     parts: dict[str, set[tuple[str, str | None]]] = {}
-    for kind, name, version in filter(None, map(_part, addresses)):
+    for kind, name, version in filter(None, (_part(*each) for each in addresses)):
         parts.setdefault(kind, set()).add((name, version))
-    return Sbom(parts, frozenset((kind, name) for kind, name, _ in filter(None, map(_part, own))))
+    about = filter(None, (_part(*each) for each in own))
+    return Sbom(parts, frozenset((kind, _name(kind, name)) for kind, name, _ in about))
 
 
 def read_sbom(text: str) -> Sbom | None:
@@ -170,9 +200,16 @@ def read_sbom(text: str) -> Sbom | None:
 
 @dataclass(frozen=True)
 class Locked:
+    """The names are written as they are compared."""
+
     versions: dict[str, set[str]]
-    # What is not compared: the project, the members of its workspace, and what comes from a folder or has no version.
-    own: frozenset[str]
+    own: frozenset[str]  # the project, and the members of its workspace
+    # Name and version of what the file does not settle: a package from a folder or without an exact version, with None
+    # for every version, and the required version of a Go module that is replaced.
+    unclear: frozenset[tuple[str, str | None]] = frozenset()
+    # Name and version of each crate in a folder. Cargo.lock does not tell whether it is a member of the workspace, so
+    # its name is among `own` and `unclear`: in this version it is left out, in another one it is not compared.
+    local: frozenset[tuple[str, str]] = frozenset()
 
 
 class _Entries:
@@ -182,18 +219,23 @@ class _Entries:
         self.kind = kind
         self.versions: dict[str, set[str]] = {}
         self.own: set[str] = set()
+        self.unclear: set[tuple[str, str | None]] = set()
+        self.local: set[tuple[str, str]] = set()
 
     def add(self, name: str, version: str | None) -> None:
         if version is None or not _is_exact(self.kind, version):
-            self.add_own(name)
+            self.add_unclear(name)
         else:
             self.versions.setdefault(_name(self.kind, name), set()).add(version)
 
     def add_own(self, name: str) -> None:
         self.own.add(_name(self.kind, name))
 
+    def add_unclear(self, name: str, version: str | None = None) -> None:
+        self.unclear.add((_name(self.kind, name), version))
+
     def locked(self) -> Locked:
-        return Locked(self.versions, frozenset(self.own))
+        return Locked(self.versions, frozenset(self.own), frozenset(self.unclear), frozenset(self.local))
 
 
 def _lines(text: str) -> list[str]:
@@ -227,9 +269,9 @@ def _go_statements(text: str) -> Iterator[tuple[str, list[str]]]:
 
 
 def _go_mod(text: str) -> Locked:
-    """A replaced module has the version that it is replaced with, under both names, besides the required one."""
+    """A replaced module has the version that it is replaced with, under both names."""
     found = _Entries("golang")
-    replaced: list[tuple[list[str], list[str]]] = []
+    replaced: dict[tuple[str, str | None], list[str]] = {}  # by name, and by version if it is only for that one
     has_module = False
     for verb, words in _go_statements(text):
         if verb == "module":
@@ -240,23 +282,48 @@ def _go_mod(text: str) -> Locked:
             found.add(name, version)
         elif verb == "replace":
             at = words.index("=>")
-            replaced.append((words[:at], words[at + 1 :]))
+            name, *old = words[:at]
+            replaced[name.lower(), old[0] if old else None] = words[at + 1 :]
     if not has_module:
         raise ValueError("no module")
     required = {name: set(versions) for name, versions in found.versions.items()}
-    for (name, *old), (new, *version) in replaced:
-        if old and old[0] not in required.get(name.lower(), old):
+    for (name, old), (new, *version) in replaced.items():
+        used = required.get(name)
+        if old is not None and used is not None and old not in used:
             continue  # it replaces a version that is not used
+        if old is None and any((name, each) in replaced for each in used or ()):
+            continue  # one for this version goes before it
+        found.versions.get(name, set()).difference_update(used or ())
         if _FOLDER.match(new):
-            found.versions.pop(name.lower(), None)
-            found.add_own(name)
+            found.add_unclear(name)
         else:
+            for each in used or ():
+                found.add_unclear(name, each)
             found.add(name, version[0])
             found.add(new, version[0])
+    found.versions = {name: versions for name, versions in found.versions.items() if versions}
     return found.locked()
 
 
 _IN_FOLDER = "node_modules/"
+_ARCHIVE = (".tgz", ".tar.gz", ".tar")
+_MAX_PATTERNS = 100
+
+
+def _members(workspaces: object) -> Callable[[str], bool]:
+    """Whether a folder is one of the workspace, by the patterns that package.json has for them."""
+    if isinstance(workspaces, dict):
+        workspaces = workspaces.get("packages")
+    patterns = [each for each in workspaces if isinstance(each, str)] if isinstance(workspaces, list) else []
+    patterns = [each.removeprefix("./") for each in patterns[:_MAX_PATTERNS]]
+    whole = frozenset(each for each in patterns if "*" not in each)
+    starts = tuple(each.partition("*")[0] for each in patterns if "*" in each and not each.startswith("!"))
+    return lambda folder: not folder.startswith("../") and (folder in whole or folder.startswith(starts))
+
+
+def _is_from_folder(entry: dict) -> bool:
+    resolved = entry.get("resolved") or ""
+    return bool(entry.get("link")) or (resolved.startswith("file:") and not resolved.endswith(_ARCHIVE))
 
 
 def _npm(text: str) -> Locked:
@@ -269,14 +336,20 @@ def _npm(text: str) -> Locked:
         raise ValueError("no lockfile")
     if packages is not None and not isinstance(packages, dict):
         raise ValueError("expected packages by path")
+    is_member = _members((packages or {}).get("", {}).get("workspaces"))
     for path, entry in (packages or {}).items():
         _, is_installed, folder = path.rpartition(_IN_FOLDER)
-        names = {name for name in (entry.get("name"), folder if is_installed else None) if name}  # two for an alias
-        for name in names:
-            if is_installed and not entry.get("link"):
+        if not is_installed:  # the project, or a folder that an installed link leads to
+            if entry.get("name") and (not path or is_member(path)):
+                found.add_own(entry["name"])
+            continue
+        for name in {folder, entry.get("name") or folder}:  # two for an alias
+            if not _is_from_folder(entry):
                 found.add(name, entry.get("version"))
-            else:
+            elif is_member(entry.get("resolved") or ""):
                 found.add_own(name)
+            else:
+                found.add_unclear(name)
     waiting = [] if packages else [dependencies or {}]  # the older form
     while waiting:
         for name, entry in waiting.pop().items():
@@ -293,8 +366,8 @@ _TABLE = re.compile(r"(\[\[?)([^\[\]]+)\]\]?(?:\s*#.*)?")
 _FIELD = re.compile(r"(name|version|source|type)\s*=\s*(\S.*)")
 _STRING = re.compile(r"""(?:"([^"\\]*)"|'([^']*)')(?:\s*#.*)?""")
 _NO_PACKAGES = re.compile(r"package\s*=\s*\[\s*\]")
-_SOURCE = re.compile(r"\{\s*(\w+)\s*=")
-_LOCAL_SOURCES = frozenset({"editable", "virtual", "directory"})
+_SOURCE = re.compile(r"""\{\s*(\w+)\s*=\s*["']([^"']*)""")
+_FOLDER_SOURCES = frozenset({"editable", "virtual", "directory"})
 
 
 def _string(value: str) -> str:
@@ -304,41 +377,64 @@ def _string(value: str) -> str:
     return match[1] if match[2] is None else match[2]
 
 
-def _packages(text: str) -> list[dict[str, str]]:
-    """The fields of each [[package]], as they are written, with those of [package.source] as "source.type"."""
+def _packages(text: str) -> tuple[list[dict[str, str]], set[str]]:
+    """The fields of each [[package]], as they are written, and the members of the workspace that uv.lock names.
+
+    A field of [package.source] has a name such as "source.type".
+    """
     packages: list[dict[str, str]] = []
+    members: set[str] = set()
     table = ""
-    is_empty = False
+    is_empty = in_members = False
     for line in _lines(text):
         if match := _TABLE.fullmatch(line):
             table = match[2].strip()
             if table == "package" and match[1] == "[[":
                 packages.append({})
+        elif table == "manifest":
+            in_members = in_members or re.match(r"members\s*=", line) is not None
+            if in_members:
+                members.update(re.findall(r'"([^"]+)"', line))
+                in_members = not line.endswith("]")
         elif not table:
             is_empty = is_empty or bool(_NO_PACKAGES.fullmatch(line))
         elif packages and table in ("package", "package.source") and (match := _FIELD.fullmatch(line)):
             packages[-1].setdefault(match[1] if table == "package" else f"source.{match[1]}", match[2])
     if not packages and not is_empty:
         raise ValueError("no packages")
-    return packages
+    return packages, members
 
 
-def _is_local(name: str, package: dict[str, str]) -> bool:
-    """Whether a package comes from a folder and not from a registry."""
+def _folder(name: str, package: dict[str, str]) -> str | None:
+    """The folder that a package comes from, or None if it comes from elsewhere. Only uv.lock always names it."""
     if name == "Cargo.lock":
-        return "source" not in package
+        return None if "source" in package else ""
     if name == "poetry.lock":
-        return "source.type" in package and _string(package["source.type"]) == "directory"
-    return _SOURCE.match(package["source"])[1] in _LOCAL_SOURCES if "source" in package else False
+        return "" if _string(package.get("source.type", '""')) == "directory" else None
+    if "source" not in package:
+        return None
+    source, value = _SOURCE.match(package["source"]).groups()
+    return value if source in _FOLDER_SOURCES else None
 
 
 def _toml(name: str, text: str) -> Locked:
     """Cargo.lock, poetry.lock or uv.lock, line by line: Python 3.10 cannot read TOML, and tools write one form."""
     found = _Entries(LOCKFILE_KINDS[name])
-    for package in _packages(text):
-        own_name = _string(package["name"])
+    packages, members = _packages(text)
+    for package in packages:
+        package_name = _string(package["name"])
         version = _string(package["version"]) if "version" in package else None
-        found.add(own_name, None if _is_local(name, package) else version)
+        folder = _folder(name, package)
+        if folder is None:
+            found.add(package_name, version)
+        elif folder == "." or package_name in members:
+            found.add_own(package_name)
+        else:
+            found.add_unclear(package_name)
+            if name == "Cargo.lock":
+                found.add_own(package_name)
+                if version is not None:
+                    found.local.add((package_name, version))
     return found.locked()
 
 
@@ -360,38 +456,100 @@ def read_lockfile(name: str, text: str) -> Locked | None:
 class SbomCompared:
     kind: str
     agree: int
-    other_version: tuple[str, ...]  # "name version" as in the SBOM: the lockfile has the name with other versions
-    not_locked: tuple[str, ...]  # the same: the lockfile has no entry with the name
-    no_version: int  # names without an exact version in the SBOM
+    other_version: tuple[tuple[str, str], ...]  # name and version as in the SBOM: the lockfile has only other versions
+    not_locked: tuple[tuple[str, str], ...]  # the same: the lockfile has no entry with the name
+    no_version: int  # names for which the SBOM has no exact version
+    not_compared: int  # components whose version the lockfile does not settle
+
+
+class _Comparison:
+    """The components of one package type against one lockfile."""
+
+    def __init__(self, kind: str, lock: Locked, about: set[str]) -> None:
+        self.kind = kind
+        self.lock = lock
+        self.about = about
+        self.versions = {name: {_version(kind, each) for each in found} for name, found in lock.versions.items()}
+        self.unclear = {name for name, _ in lock.unclear}
+        self.unclear_versions = {(name, _version(kind, each)) for name, each in lock.unclear if each is not None}
+        self.local = {(name, _version(kind, each)) for name, each in lock.local}
+
+    def _is_locked(self, name: str, version: str | None) -> bool:
+        return version is not None and _version(self.kind, version) in self.versions.get(name, ())
+
+    def name(self, name: str, version: str | None) -> str:
+        """The name as it is compared, without what stands behind "#" if the module is known only like that."""
+        whole = _name(self.kind, name)
+        if self.kind != "golang" or "#" not in name or whole in self.versions or whole in self.unclear:
+            return whole
+        module, shortest = whole, name.index("#")
+        while not self._is_known(module, version):
+            if len(module) <= shortest:
+                return whole
+            module = module.rpartition("/")[0]
+        return module
+
+    def _is_known(self, module: str, version: str | None) -> bool:
+        if module in self.lock.own or module in self.about or (module, None) in self.lock.unclear:
+            return True
+        return self._is_locked(module, version)
+
+    def is_left_out(self, name: str, version: str | None) -> bool:
+        """Whether it is the project, a member of its workspace or Go's standard library, and nothing else."""
+        if self.kind == "golang" and name in _GO_STANDARD_LIBRARY:
+            return True
+        if name in self.versions:
+            return False
+        if name in self.about or (name in self.lock.own and (name not in self.unclear or version is None)):
+            return True
+        return version is not None and (name, _version(self.kind, version)) in self.local
+
+    def judge(self, name: str, version: str) -> str:
+        """"agree", "other", "missing" or "open"."""
+        if self._is_locked(name, version):
+            return "agree"
+        if name in self.lock.own or name in self.about or (name, None) in self.lock.unclear:
+            return "open"
+        if (name, _version(self.kind, version)) in self.unclear_versions:
+            return "open"
+        return "other" if name in self.versions else "missing"
+
+
+def _compare(kind: str, parts: set[tuple[str, str | None]], lock: Locked, about: set[str]) -> SbomCompared | None:
+    comparison = _Comparison(kind, lock, about)
+    found: dict[str, dict[tuple[str, object], tuple[str, str]]] = {"agree": {}, "other": {}, "missing": {}, "open": {}}
+    with_version, without = set(), set()
+    for spelled, version in sorted(parts, key=lambda part: (_name(kind, part[0]), part[0], part[1] or "")):
+        name = comparison.name(spelled, version)
+        if version is not None:
+            with_version.add(name)
+        if comparison.is_left_out(name, version):
+            continue
+        if version is None:
+            without.add(name)
+        else:
+            found[comparison.judge(name, version)].setdefault((name, _version(kind, version)), (spelled, version))
+    without -= with_version
+    if not without and not any(found.values()):
+        return None
+    return SbomCompared(
+        kind=kind,
+        agree=len(found["agree"]),
+        other_version=tuple(found["other"].values()),
+        not_locked=tuple(found["missing"].values()),
+        no_version=len(without),
+        not_compared=len(found["open"]),
+    )
 
 
 def compare_sbom(sbom: Sbom, locked: dict[str, Locked]) -> list[SbomCompared]:
     """One answer for each package type that both have. `locked` holds one lockfile for each type.
 
-    The project itself, the members of its workspace and Go's standard library are left out.
+    The project itself, the members of its workspace and Go's standard library are left out, unless the lockfile has
+    the name from elsewhere too.
     """
-    answers = []
-    for kind, lock in locked.items():
-        versions = {name: {_version(kind, each) for each in found} for name, found in lock.versions.items()}
-        agree: set[tuple[str, object]] = set()
-        other: dict[tuple[str, object], str] = {}
-        missing: dict[tuple[str, object], str] = {}
-        no_version = 0
-        for name, version in sorted(sbom.parts.get(kind, ()), key=lambda part: (part[0], part[1] or "")):
-            if name in lock.own or (kind == "golang" and name in _GO_STANDARD_LIBRARY):
-                continue
-            if (kind, name) in sbom.own and name not in versions:
-                continue
-            if version is None:
-                no_version += 1
-                continue
-            part = name, _version(kind, version)
-            if name not in versions:
-                missing.setdefault(part, f"{name} {version}")
-            elif part[1] in versions[name]:
-                agree.add(part)
-            else:
-                other.setdefault(part, f"{name} {version}")
-        if agree or other or missing or no_version:
-            answers.append(SbomCompared(kind, len(agree), tuple(other.values()), tuple(missing.values()), no_version))
-    return answers
+    answers = (
+        _compare(kind, sbom.parts.get(kind, set()), lock, {name for of_kind, name in sbom.own if of_kind == kind})
+        for kind, lock in locked.items()
+    )
+    return [answer for answer in answers if answer is not None]

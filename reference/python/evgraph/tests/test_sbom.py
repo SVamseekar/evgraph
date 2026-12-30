@@ -3,7 +3,7 @@ import json
 import pytest
 from growth import read_fast
 
-from evgraph.adapters._sbom import Locked, Sbom, SbomCompared, compare_sbom, read_lockfile, read_sbom
+from evgraph.adapters._sbom import Locked, Sbom, SbomCompared, compare_sbom, lockfile_kind, read_lockfile, read_sbom
 
 GO_MOD = """\
 module github.com/me/Tool/v2 // the project
@@ -19,10 +19,11 @@ require "gopkg.in/yaml.v3" v3.0.1
 """
 PACKAGE_LOCK = json.dumps({
     "name": "app", "version": "1.0.0", "lockfileVersion": 3, "packages": {
-        "": {"name": "app", "version": "1.0.0"},
+        "": {"name": "app", "version": "1.0.0", "workspaces": ["packages/*"]},
         "packages/part": {"name": "@me/part", "version": "2.0.0"},
         "node_modules/@me/part": {"resolved": "packages/part", "link": True},
         "node_modules/@s/x": {"version": "1.0.0"},
+        "node_modules/b": {"resolved": "../b", "link": True},
         "node_modules/a": {"version": "3.1.0"},
         "node_modules/a/node_modules/@s/x": {"version": "0.9.0"},
     },
@@ -59,6 +60,12 @@ UV_LOCK = """\
 version = 1
 requires-python = ">=3.10"
 
+[manifest]
+members = [
+    "app",
+    "part",
+]
+
 [[package]]
 name = "app"
 version = "0.1.0"
@@ -71,6 +78,15 @@ dependencies = [
 name = [
     { name = "trio", version = "9.9.9", source = { virtual = "x" } },
 ]
+
+[[package]]
+name = "part"
+source = { virtual = "packages/part" }
+
+[[package]]
+name = "beside"
+version = "0.3.0"
+source = { directory = "../beside" }
 
 [[package]]
 name = "anyio"
@@ -108,18 +124,24 @@ content-hash = "00"
 """
 
 
-@pytest.mark.parametrize("name, text, versions, own", [
+def locked_as(versions, own=(), unclear=(), local=()):
+    return Locked(versions, frozenset(own), frozenset(unclear), frozenset(local))
+
+
+@pytest.mark.parametrize("name, text, versions, own, more", [
     ("go.mod", GO_MOD,
      {"github.com/burntsushi/toml": {"v1.3.2"}, "golang.org/x/net": {"v0.20.0"}, "gopkg.in/yaml.v3": {"v3.0.1"}},
-     {"github.com/me/tool/v2"}),
-    ("package-lock.json", PACKAGE_LOCK, {"@s/x": {"1.0.0", "0.9.0"}, "a": {"3.1.0"}}, {"app", "@me/part"}),
-    ("npm-shrinkwrap.json", SHRINKWRAP, {"a": {"3.1.0"}, "b": {"1.0.0", "2.0.0"}}, {"app"}),
-    ("Cargo.lock", CARGO_LOCK, {"serde": {"1.0.200"}}, {"app"}),
-    ("uv.lock", UV_LOCK, {"anyio": {"4.14.0"}}, {"app"}),
-    ("poetry.lock", POETRY_LOCK, {"anyio": {"4.14.0"}}, {"part"}),
+     {"github.com/me/tool/v2"}, {}),
+    ("package-lock.json", PACKAGE_LOCK, {"@s/x": {"1.0.0", "0.9.0"}, "a": {"3.1.0"}}, {"app", "@me/part"},
+     {"unclear": {("b", None)}}),
+    ("npm-shrinkwrap.json", SHRINKWRAP, {"a": {"3.1.0"}, "b": {"1.0.0", "2.0.0"}}, {"app"}, {}),
+    ("Cargo.lock", CARGO_LOCK, {"serde": {"1.0.200"}}, {"app"},
+     {"unclear": {("app", None)}, "local": {("app", "0.1.0")}}),
+    ("uv.lock", UV_LOCK, {"anyio": {"4.14.0"}}, {"app", "part"}, {"unclear": {("beside", None)}}),
+    ("poetry.lock", POETRY_LOCK, {"anyio": {"4.14.0"}}, set(), {"unclear": {("part", None)}}),
 ])
-def test_lockfiles(name, text, versions, own):
-    expected = Locked(versions, frozenset(own))
+def test_lockfiles(name, text, versions, own, more):
+    expected = locked_as(versions, own, **more)
     assert read_lockfile(name, text) == expected
     assert read_lockfile(name, "\ufeff" + text.replace("\n", "\r\n")) == expected
 
@@ -133,7 +155,14 @@ def go(text):
 
 def test_go_replace_gives_both_names_the_new_version():
     locked = go("require example.org/a v1.0.0\nreplace example.org/a => example.org/b v2.0.0")
-    assert locked.versions == {"example.org/a": {"v1.0.0", "v2.0.0"}, "example.org/b": {"v2.0.0"}}
+    versions = {"example.org/a": {"v2.0.0"}, "example.org/b": {"v2.0.0"}}
+    assert locked == locked_as(versions, {"m"}, {("example.org/a", "v1.0.0")})
+
+
+def test_a_go_replace_of_one_version_goes_before_one_of_all():
+    lines = ["replace x.org/a => x.org/b v2.0.0", "replace x.org/a v1.0.0 => x.org/c v3.0.0"]
+    for order in (lines, lines[::-1]):
+        assert go("\n".join(["require x.org/a v1.0.0", *order])).versions == {"x.org/a": {"v3.0.0"}, "x.org/c": {"v3.0.0"}}
 
 
 def test_a_go_replace_of_another_version_changes_nothing():
@@ -142,9 +171,9 @@ def test_a_go_replace_of_another_version_changes_nothing():
 
 
 @pytest.mark.parametrize("folder", ["./a", "../a", "/src/a", '"../my a"', "`../my a`", "C:\\src\\a"])
-def test_a_go_module_from_a_folder_is_not_compared(folder):
+def test_a_go_module_from_a_folder(folder):
     locked = go(f"require example.org/a v0.0.0\nreplace example.org/a => {folder}")
-    assert locked == Locked({}, frozenset({"m", "example.org/a"}))
+    assert locked == locked_as({}, {"m"}, {("example.org/a", None)})
 
 
 def test_other_lines_of_go_mod_lock_nothing():
@@ -157,7 +186,7 @@ def test_other_lines_of_go_mod_lock_nothing():
 
 
 def test_a_go_mod_without_dependencies_is_read():
-    assert go("go 1.22") == Locked({}, frozenset({"m"}))
+    assert go("go 1.22") == locked_as({}, {"m"})
 
 
 # --- npm ---
@@ -178,12 +207,28 @@ def test_an_npm_alias_has_both_names():
 
 
 @pytest.mark.parametrize("version", ["file:../a", "git+ssh://git@github.com/o/a.git#0123", "https://example.org/a-1.0.0.tgz"])
-def test_an_npm_package_without_a_plain_version_is_not_compared(version):
-    assert old_npm({"a": {"version": version}}) == Locked({}, frozenset({"a"}))
+def test_an_npm_package_without_a_plain_version(version):
+    assert old_npm({"a": {"version": version}}) == locked_as({}, unclear={("a", None)})
 
 
-def test_an_npm_entry_without_a_version_is_not_compared():
-    assert npm({"node_modules/a": {"resolved": "git+ssh://x"}}) == Locked({}, frozenset({"a"}))
+@pytest.mark.parametrize("entry", [
+    {"resolved": "git+ssh://x"}, {"resolved": "../a", "link": True}, {"resolved": "file:../a", "version": "1.0.0"},
+])
+def test_an_npm_entry_from_a_folder_or_without_a_version(entry):
+    assert npm({"node_modules/a": entry}) == locked_as({}, unclear={("a", None)})
+
+
+def test_an_npm_archive_in_a_folder_has_a_version():
+    assert npm({"node_modules/a": {"resolved": "file:a-1.0.0.tgz", "version": "1.0.0"}}).versions == {"a": {"1.0.0"}}
+
+
+@pytest.mark.parametrize("workspaces, is_member", [
+    (["packages/*"], True), (["./packages/a"], True), ({"packages": ["packages/**"]}, True), (["packages/"], False),
+    (["libs/*", "!packages/a"], False), (None, False), ("packages/*", False), ([5], False),
+])
+def test_members_of_an_npm_workspace(workspaces, is_member):
+    locked = npm({"": {"workspaces": workspaces}, "node_modules/a": {"resolved": "packages/a", "link": True}})
+    assert (locked.own, locked.unclear) == (({"a"}, set()) if is_member else (set(), {("a", None)}))
 
 
 # --- what is not understood ---
@@ -208,12 +253,12 @@ def test_what_is_only_partly_understood_gives_none(name, text):
 
 
 def test_a_poetry_lock_without_packages_is_read():
-    assert read_lockfile("poetry.lock", 'package = []\n\n[metadata]\nlock-version = "2.1"') == Locked({}, frozenset())
+    assert read_lockfile("poetry.lock", 'package = []\n\n[metadata]\nlock-version = "2.1"') == locked_as({})
 
 
-def test_a_uv_package_without_a_version_is_not_compared():
+def test_a_uv_package_without_a_version():
     text = '[[package]]\nname = "a"\nsource = { git = "https://example.org/a" }'
-    assert read_lockfile("uv.lock", text) == Locked({}, frozenset({"a"}))
+    assert read_lockfile("uv.lock", text) == locked_as({}, unclear={("a", None)})
 
 
 # --- SBOM files ---
@@ -245,7 +290,7 @@ def syft(*purls):
 
 PURLS = ("pkg:cargo/serde@1.0.200", "pkg:pypi/Foo_Bar@2.0?x=y", "pkg:npm/%40s/x@1.0.0", "pkg:golang/std", "pkg:deb/a@1")
 PARTS = {
-    "cargo": {("serde", "1.0.200")}, "pypi": {("foo-bar", "2.0")}, "npm": {("@s/x", "1.0.0")}, "golang": {("std", None)},
+    "cargo": {("serde", "1.0.200")}, "pypi": {("Foo_Bar", "2.0")}, "npm": {("@s/x", "1.0.0")}, "golang": {("std", None)},
 }
 
 
@@ -289,9 +334,9 @@ def test_what_is_no_sbom_gives_none(text):
 @pytest.mark.parametrize("purl, part", [
     ("pkg:npm/@s/x@1.0.0", ("npm", "@s/x", "1.0.0")),
     ("PKG:NPM/x@1.0.0", ("npm", "x", "1.0.0")),
-    ("pkg:golang/github.com/A/b@v1.0.0%2Bincompatible", ("golang", "github.com/a/b", "v1.0.0+incompatible")),
-    # Syft puts the end of a long module path behind "#", cyclonedx-gomod the package.
-    ("pkg:golang/github.com/a/b@v2.0.0#v2", ("golang", "github.com/a/b/v2", "v2.0.0")),
+    ("pkg:golang/github.com/A/b@v1.0.0%2Bincompatible", ("golang", "github.com/A/b", "v1.0.0+incompatible")),
+    # The end of a long module path, or a package in the module: only the lockfile can tell.
+    ("pkg:golang/github.com/a/b@v2.0.0#v2", ("golang", "github.com/a/b#v2", "v2.0.0")),
     ("pkg:golang/github.com/a/b@v2.0.0?type=package&goos=linux#cmd/x", ("golang", "github.com/a/b", "v2.0.0")),
     ("pkg:golang/std@1.22.5#net/http", ("golang", "std", "1.22.5")),
     ("pkg:cargo/a@1.0.0?download_url=file://.#src/lib.rs", ("cargo", "a", "1.0.0")),
@@ -312,17 +357,112 @@ def test_what_is_no_exact_version(purl):
     assert parts == {("a", None)}
 
 
+def test_a_version_beside_an_address_without_one():
+    part = {"name": "b", "version": "3.0.0", "purl": "pkg:npm/b"}
+    package = {"versionInfo": "3.0.0", "externalRefs": [{"referenceType": "purl", "referenceLocator": "pkg:npm/b"}]}
+    for data in (
+        {"bomFormat": "CycloneDX", "components": [part]},
+        {"spdxVersion": "SPDX-2.3", "packages": [package]},
+        {"artifacts": [part], "descriptor": {}},
+    ):
+        assert read_sbom(json.dumps(data)).parts == {"npm": {("b", "3.0.0")}}
+    package["versionInfo"] = "NOASSERTION"
+    assert read_sbom(json.dumps({"spdxVersion": "SPDX-2.3", "packages": [package]})).parts == {"npm": {("b", None)}}
+    # The address says more exactly what is meant.
+    assert read_sbom(json.dumps({"artifacts": [{**part, "purl": "pkg:npm/b@1.0.0"}], "descriptor": {}})).parts == {
+        "npm": {("b", "1.0.0")}}
+
+
 # --- the comparison ---
 
 
-def compared(kind, purls, versions, own=(), **more):
-    return compare_sbom(read_sbom(cyclonedx(*purls, **more)), {kind: Locked(versions, frozenset(own))})
+def compared(kind, purls, versions, own=(), unclear=(), local=(), **more):
+    return compare_sbom(read_sbom(cyclonedx(*purls, **more)), {kind: locked_as(versions, own, unclear, local)})
+
+
+def against(name, text, *purls, **more):
+    """The numbers of the only answer: agree, other version, not locked, no version, not compared."""
+    locked = read_lockfile(name, text)
+    (answer,) = compare_sbom(read_sbom(cyclonedx(*purls, **more)), {lockfile_kind(name): locked})
+    return answer.agree, len(answer.other_version), len(answer.not_locked), answer.no_version, answer.not_compared
+
+
+def package_lock(packages, **more):
+    return json.dumps({"lockfileVersion": 3, "packages": packages, **more})
+
+
+ONE_VERSION = {"version": "1.0.0"}
+TWO_CRATES = (
+    '[[package]]\nname = "a"\nversion = "1.0.0"\n\n[[package]]\nname = "b"\nversion = "1.0.0"\nsource = "x"\n\n'
+    '[[package]]\nname = "a"\nversion = "2.0.0"\nsource = "x"\n'
+)
+GO_FOLDER = "module x.org/me\nrequire (\nx.org/a v1.0.0\nx.org/b v0.0.0\n)\nreplace x.org/b => ./b"
+GO_OTHER = "module x.org/me\nrequire x.org/a v1.0.0\nreplace x.org/a => x.org/b v2.0.0"
+
+
+@pytest.mark.parametrize("name, text, purls, numbers", [
+    ("package-lock.json", package_lock({
+        "node_modules/a": ONE_VERSION, "node_modules/b": ONE_VERSION,
+        "node_modules/a/node_modules/b": {"resolved": "../b", "link": True},
+    }), ["pkg:npm/a@1.0.0", "pkg:npm/b@7.0.0"], (1, 0, 0, 0, 1)),
+    ("package-lock.json", package_lock({"node_modules/react": {"version": "18.0.0"}}, name="react"),
+     ["pkg:npm/react@17.0.0"], (0, 0, 0, 0, 1)),
+    ("package-lock.json", package_lock({"node_modules/react": {"version": "18.0.0"}}, name="react"),
+     ["pkg:npm/react@17.0.0", "pkg:npm/react@18.0.0"], (1, 0, 0, 0, 1)),
+    ("package-lock.json", package_lock({"node_modules/a": ONE_VERSION, "node_modules/b": {"resolved": "git+ssh://x"}}),
+     ["pkg:npm/a@1.0.0", "pkg:npm/b@1.0.0"], (1, 0, 0, 0, 1)),
+    ("go.mod", GO_FOLDER, ["pkg:golang/x.org/a@v1.0.0", "pkg:golang/x.org/b@v9.0.0"], (1, 0, 0, 0, 1)),
+    ("go.mod", GO_OTHER, ["pkg:golang/x.org/a@v1.0.0", "pkg:golang/x.org/b@v2.0.0"], (1, 0, 0, 0, 1)),
+    ("go.mod", GO_OTHER, ["pkg:golang/x.org/a@v2.0.0", "pkg:golang/x.org/a@v3.0.0"], (1, 1, 0, 0, 0)),
+    ("go.mod", GO_FOLDER, ["pkg:golang/x.org/b@v9.0.0#pkg"], (0, 0, 0, 0, 1)),
+    ("Cargo.lock", TWO_CRATES, ["pkg:cargo/a@2.0.0", "pkg:cargo/a@3.0.0"], (1, 0, 0, 0, 1)),
+    ("Cargo.lock", TWO_CRATES, ["pkg:cargo/a@1.0.0", "pkg:cargo/b@1.0.0"], (1, 0, 0, 0, 1)),
+    # Cargo.lock does not tell a member of the workspace from another package in a folder.
+    ("Cargo.lock", CARGO_LOCK, ["pkg:cargo/app@0.1.0", "pkg:cargo/serde@1.0.200"], (1, 0, 0, 0, 0)),
+    ("Cargo.lock", CARGO_LOCK, ["pkg:cargo/app@0.2.0", "pkg:cargo/serde@1.0.200"], (1, 0, 0, 0, 1)),
+    ("Cargo.lock", CARGO_LOCK, ["pkg:cargo/app", "pkg:cargo/serde@1.0.200"], (1, 0, 0, 0, 0)),
+    ("uv.lock", UV_LOCK, ["pkg:pypi/app@9", "pkg:pypi/part@9", "pkg:pypi/beside@0.3.0"], (0, 0, 0, 0, 1)),
+])
+def test_what_is_left_out_is_counted(name, text, purls, numbers):
+    assert against(name, text, *purls) == numbers
+
+
+def test_a_crate_that_the_sbom_is_about_is_the_project():
+    purls = ["pkg:cargo/app@0.2.0", "pkg:cargo/serde@1.0.200"]
+    assert against("Cargo.lock", CARGO_LOCK, *purls, about="pkg:cargo/app@0.2.0") == (1, 0, 0, 0, 0)
+
+
+@pytest.mark.parametrize("purl, numbers", [
+    ("pkg:golang/x.org/a@v1.0.0#sub/pkg", (1, 0, 0, 0, 0)),
+    ("pkg:golang/x.org/a@v2.0.0#v2", (1, 0, 0, 0, 0)),
+    ("pkg:golang/x.org/a@v2.0.0#v2/pkg", (1, 0, 0, 0, 0)),
+    ("pkg:golang/x.org/a@v3.0.0#v2", (0, 1, 0, 0, 0)),
+    # It can be a package of x.org/a in another version, or a module that go.mod does not have.
+    ("pkg:golang/x.org/a@v3.0.0#sub", (0, 0, 1, 0, 0)),
+])
+def test_the_end_of_a_go_address(purl, numbers):
+    text = "module x.org/me\nrequire (\nx.org/a v1.0.0\nx.org/a/v2 v2.0.0\n)"
+    assert against("go.mod", text, purl) == numbers
+    assert against("go.mod", text, purl, "pkg:golang/x.org/me@v9.0.0#cmd", "pkg:golang/x.org/me#cmd") == numbers
+
+
+def test_a_name_with_a_version_somewhere_is_counted_once():
+    locked = {"a": {"1.0"}}
+    assert compared("pypi", ["pkg:pypi/A@1.0", "pkg:pypi/a", "pkg:pypi/b", "pkg:pypi/B"], locked)[0].no_version == 1
+
+
+@pytest.mark.parametrize("name, kind", [
+    ("yarn.lock", "npm"), ("bun.lock", "npm"), ("bun.lockb", "npm"), ("pylock.toml", "pypi"), ("pylock.dev.toml", "pypi"),
+    ("uv.lock", "pypi"), ("Gemfile.lock", None), ("go.sum", None), ("mypylock.toml", None), ("pylock.a.b.toml", None),
+])
+def test_the_language_of_a_lockfile(name, kind):
+    assert lockfile_kind(name) == kind
 
 
 def test_a_comparison():
     purls = ("pkg:pypi/a@1.0", "pkg:pypi/b@2.0", "pkg:pypi/c@3.0", "pkg:pypi/d", "pkg:npm/e@1.0.0")
     assert compared("pypi", purls, {"a": {"0.9", "1.0"}, "b": {"2.1"}}) == [
-        SbomCompared("pypi", agree=1, other_version=("b 2.0",), not_locked=("c 3.0",), no_version=1)]
+        SbomCompared("pypi", agree=1, other_version=(("b", "2.0"),), not_locked=(("c", "3.0"),), no_version=1, not_compared=0)]
 
 
 def test_a_language_without_components_gives_no_answer():
@@ -338,16 +478,17 @@ def test_python_names_are_compared_in_their_normal_form():
 @pytest.mark.parametrize("stated, locked", [
     ("2024.07.04", "2024.7.4"), ("1.0", "1.0.0"), ("1.0-RC.1", "1.0rc1"), ("1.0alpha", "1.0a0"), ("1.0.post1", "1.0-1"),
     ("v1.0", "1.0"), ("1.0+Ubuntu-1", "1.0+ubuntu.1"),
+    ("0!1.0", "1.0"), ("1!1.0", "1!1"),
 ])
 def test_one_python_version_can_be_written_in_two_ways(stated, locked):
     assert compared("pypi", [f"pkg:pypi/a@{stated}"], {"a": {locked}})[0].agree == 1
 
 
 @pytest.mark.parametrize("stated, locked", [
-    ("1.0", "1.0.1"), ("1.0", "10"), ("1.0.post1", "1.0.1"), ("1.0rc1", "1.0"), ("1.0a1", "1.0b1"), ("1.0+cu121", "1.0+cu118"),
+    ("1.0", "1.0.1"), ("1.0", "10"), ("1!1.0", "1.0"), ("1.0.post1", "1.0.1"), ("1.0rc1", "1.0"), ("1.0a1", "1.0b1"), ("1.0+cu121", "1.0+cu118"),
 ])
 def test_other_python_versions(stated, locked):
-    assert compared("pypi", [f"pkg:pypi/a@{stated}"], {"a": {locked}})[0].other_version == (f"a {stated}",)
+    assert compared("pypi", [f"pkg:pypi/a@{stated}"], {"a": {locked}})[0].other_version == (("a", stated),)
 
 
 def test_go_versions_can_lack_the_letter_and_the_suffix():
@@ -365,12 +506,12 @@ def test_the_project_its_members_and_go_stdlib_are_no_difference():
     purls = ["pkg:golang/x.org/me@v9.0.0", "pkg:golang/stdlib@1.22.5", "pkg:golang/std@go1.22", "pkg:golang/x.org/a@v1.0.0",
              "pkg:golang/x.org/about@v3.0.0"]
     (answer,) = compared("golang", purls, {"x.org/a": {"v1.0.0"}}, {"x.org/me"}, about="pkg:golang/x.org/about@v3.0.0")
-    assert answer == SbomCompared("golang", 1, (), (), 0)
+    assert answer == SbomCompared("golang", 1, (), (), 0, 0)
 
 
-def test_what_an_sbom_is_about_is_compared_if_the_lockfile_names_it():
+def test_what_an_sbom_is_about_is_not_compared_if_the_lockfile_names_it_too():
     (answer,) = compared("cargo", ["pkg:cargo/a@1.0.0"], {"a": {"2.0.0"}}, about="pkg:cargo/a@1.0.0")
-    assert answer.other_version == ("a 1.0.0",)
+    assert answer == SbomCompared("cargo", 0, (), (), 0, 1)
 
 
 # --- time ---
@@ -388,6 +529,10 @@ def many(line):
     lambda n: read_lockfile("go.mod", "module m\n" + many("replace x.org/a => x.org/{0} v1.0.0\n")(n)),
     lambda n: read_lockfile("go.mod", "module m\nrequire " + '"' * n),
     lambda n: npm({f"node_modules/{i}": {"version": "1.0.0"} for i in range(n // 40)}),
+    lambda n: npm({"": {"workspaces": [f"a{i}/*" for i in range(n // 80)]},
+                   **{f"node_modules/{i}": {"resolved": f"b/{i}", "link": True} for i in range(n // 80)}}),
+    lambda n: compared("golang", ["pkg:golang/x.org/a@v1.0.0#" + "a/" * n, "pkg:golang/x@v1.0.0#" + "a/" * 140] * 9, {}),
+    lambda n: compared("golang", [f"pkg:golang/x{i}@v1.0.0#" + "a/" * 140 for i in range(n // 300)], {}),
     lambda n: npm({"node_modules/" * (n // 13): {"version": "1.0.0"}}),
     lambda n: read_lockfile("uv.lock", many('[[package]]\nname = "a{0}"\nversion = "1"\n')(n)),
     lambda n: read_lockfile("uv.lock", "[[package]]\nname" + " " * n),

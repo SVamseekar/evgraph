@@ -118,13 +118,19 @@ evgraph read are counted and compared; hidden comments do not count.
   "incomplete" means that others were not read: evgraph downloads at most 20, none above 10 MB, 40 MB together, and
   none if it read no lockfile. "did-not-look" means that it downloads none of them for their size or form, and so read
   no lockfile either. "locked" holds the paths of the lockfiles that were compared, one for each language: go.mod,
-  npm-shrinkwrap.json or package-lock.json, Cargo.lock, poetry.lock or uv.lock. "unread_lockfiles" holds the names of
-  others in the top folder that evgraph knows and did not read, for any reason. "languages" holds one entry for each
-  language that both have: "language", "lockfile", "lockfiles" for how many of that language the repository has in all
-  folders, and four numbers of components: "agree", "other_version" if the lockfile has the name with other versions
-  only, "not_locked" if it has no entry with the name, and "no_version" if the SBOM names no exact version. "examples"
-  names at most 3, those with another version first. The project itself, the members of its workspace, packages from a
-  folder and Go's standard library are left out. A replaced Go module counts with either version.
+  npm-shrinkwrap.json or package-lock.json, Cargo.lock, poetry.lock or uv.lock. If the top folder has both files of a
+  language, only the first of them is compared, in this order, and the other is not named. "unread_lockfiles" holds
+  the names of others in the top folder that evgraph knows and did not read, for any reason. "languages" holds one
+  entry for each language that both have: "language", "lockfile", "lockfiles" for how many of that language the
+  repository has in all folders, and five numbers of components: "agree", "other_version" if the lockfile has the name
+  with other versions only, "not_locked" if it has no entry with the name, "no_version" if the SBOM names no exact
+  version, and "not_compared" if the lockfile does not settle the version: it has the package from a folder or without
+  an exact version, it is the version of a Go module before a replacement, or the lockfile has another version under
+  the name of the project or of a member of its workspace. "examples" names at most 3 of "other_version" and
+  "not_locked", in this order. The project itself, the members of its workspace and Go's standard library are left
+  out, unless the lockfile has the name from elsewhere too. A replaced Go module has the new version under both names.
+  Cargo.lock does not tell members from other crates in a folder: they are left out in the version that it names, and
+  else "not_compared".
 - "coding-standard-comparison": "tools" holds a code analysis tool of evgraph's list and the path of the secure
   coding standard that names it, for each pair. "standards" is how many were read. "did-not-look" means that one was
   not read, and those that were read name no tool. The runs of the tools are in "security-tools".
@@ -336,6 +342,11 @@ def _file_attributes(file: FoundFile, as_of: str) -> dict:
     return attributes
 
 
+def _shown_name(name: str) -> str:
+    """The whole name on one line, so that it is not cut to its first line and cannot be empty."""
+    return clean_text(" ".join(name.split())) or "[no readable name]"
+
+
 def _language_attributes(compared: SbomCompared, lockfile: str, lockfiles: int) -> dict:
     return {
         "language": _LANGUAGES[compared.kind],
@@ -345,7 +356,11 @@ def _language_attributes(compared: SbomCompared, lockfile: str, lockfiles: int) 
         "other_version": len(compared.other_version),
         "not_locked": len(compared.not_locked),
         "no_version": compared.no_version,
-        "examples": [clean_text(each) for each in (*compared.other_version, *compared.not_locked)[:_MAX_EXAMPLES]],
+        "not_compared": compared.not_compared,
+        "examples": [
+            f"{_shown_name(name)} {clean_text(version)}"
+            for name, version in (*compared.other_version, *compared.not_locked)[:_MAX_EXAMPLES]
+        ],
     }
 
 

@@ -126,7 +126,7 @@ class SbomAgreesWithLockfileRule(_ComparisonRule):
             return did_not_look(f"{_COULD_NOT}evgraph did not read {_count(found['files'], 'SBOM file')}"), [lookup]
         unread = found["files"] - found["read"]
         rest = f". Evgraph did not read {unread} of {found['files']} SBOM files" if unread else ""
-        if any(self._compared(language) for language in found["languages"]):
+        if any(self._compared(language) or language["not_compared"] for language in found["languages"]):
             return self._compare(found["languages"], sbom, rest, lookup, listing if is_cut else None)
 
         none = (
@@ -152,6 +152,7 @@ class SbomAgreesWithLockfileRule(_ComparisonRule):
         sentences = []
         differs = is_open = is_hidden = False
         for each in sorted(languages, key=lambda each: not self._compared(each)):  # those not compared stand last
+            compared, not_compared = self._compared(each), each["not_compared"]
             sentence = self._sentence(each, sbom)
             if each["other_version"]:
                 if each["lockfiles"] > 1:
@@ -166,20 +167,38 @@ class SbomAgreesWithLockfileRule(_ComparisonRule):
             elif each["not_locked"]:
                 is_open = True
                 sentence += f", for which evgraph found no entry in {each['lockfile']}"
-            if each["no_version"] and self._compared(each):
+            is_open = is_open or bool(not_compared and not compared)
+            if each["no_version"] and (compared or not_compared):
                 name = "names" if each["no_version"] == 1 else "name"
                 sentence += f". {each['no_version']} more {name} no exact version"
+            if not_compared and compared:
+                was = "was" if not_compared == 1 else "were"
+                sentence += f". {not_compared} more {was} not compared: {self._why_not_compared(each)}"
             sentences.append(sentence)
         statement = ". ".join(sentences) + rest
         if is_hidden:
             return did_not_look(statement), [lookup, cut_listing]
+        if rest and not any(self._compared(each) for each in languages):
+            return did_not_look(statement), [lookup]
         judge = speaks_against if differs else left_open if is_open else met
         return judge(statement), [lookup]
+
+    @staticmethod
+    def _why_not_compared(language: dict) -> str:
+        """Causes of which at least one is true for each of these components."""
+        if language["not_compared"] == 1:
+            why = "it comes from a folder, is replaced, has no exact version, or has the name"
+        else:
+            why = "they come from a folder, are replaced, have no exact version, or have the name"
+        return f"in {language['lockfile']}, {why} of the project or a member of its workspace"
 
     def _sentence(self, language: dict, sbom: str) -> str:
         """How many components of a language have the version in the lockfile, and which do not."""
         component = f"{language['language']} component"
         total = self._compared(language)
+        if not total and language["not_compared"]:
+            count = _count(language["not_compared"], component)
+            return f"{count} in {sbom} could not be compared: {self._why_not_compared(language)}"
         if not total:
             name = "names" if language["no_version"] == 1 else "name"
             return f"{_count(language['no_version'], component)} in {sbom} {name} no exact version"

@@ -197,6 +197,14 @@ MISSING_1 = (
 )
 NO_COMPONENT = "evgraph recognized no component with an exact version to compare with Cargo.lock"
 
+ITS_CAUSE = (
+    "it comes from a folder, is replaced, has no exact version, or has the name of the project or a member of its workspace"
+)
+THEIR_CAUSE = (
+    "they come from a folder, are replaced, have no exact version, or have the name of the project or a member of its "
+    "workspace"
+)
+
 SBOMS = [
     (sbom_graph(RUST), MET, None, ALL_RUST),
     (sbom_graph(compared_language(agree=1)), MET, None,
@@ -212,6 +220,22 @@ SBOMS = [
      ALL_RUST + ". 3 more name no exact version. Evgraph did not read 1 of 2 SBOM files"),
     (sbom_graph(python(no_version=1), RUST), MET, None,
      ALL_RUST + ". 1 Python component in the SBOM names no exact version"),
+    (sbom_graph({**RUST, "not_compared": 1}), MET, None, f"{ALL_RUST}. 1 more was not compared: in Cargo.lock, {ITS_CAUSE}"),
+    (sbom_graph({**RUST, "no_version": 1, "not_compared": 2}, files=2), MET, None,
+     f"{ALL_RUST}. 1 more names no exact version. 2 more were not compared: in Cargo.lock, {THEIR_CAUSE}. "
+     "Evgraph did not read 1 of 2 SBOM files"),
+    (sbom_graph({**DIFFER, "not_compared": 1}), NOT_MET, None,
+     f"{DIFFER_31}. 1 more was not compared: in uv.lock, {ITS_CAUSE}"),
+    # On their own they settle nothing.
+    (sbom_graph(python(not_compared=1)), UNKNOWN, None,
+     f"1 Python component in the SBOM could not be compared: in uv.lock, {ITS_CAUSE}"),
+    (sbom_graph(python(not_compared=2, no_version=3)), UNKNOWN, None,
+     f"2 Python components in the SBOM could not be compared: in uv.lock, {THEIR_CAUSE}. 3 more name no exact version"),
+    (sbom_graph(python(not_compared=1), files=2), UNKNOWN, DID_NOT,
+     f"1 Python component in the SBOM could not be compared: in uv.lock, {ITS_CAUSE}. "
+     "Evgraph did not read 1 of 2 SBOM files"),
+    (sbom_graph(python(not_compared=1), RUST), UNKNOWN, None,
+     f"{ALL_RUST}. 1 Python component in the SBOM could not be compared: in uv.lock, {ITS_CAUSE}"),
     # What evgraph did not see does not change what it read.
     (sbom_graph(RUST, unread_lockfiles=["yarn.lock"], listing=CUT), MET, None, ALL_RUST),
     (sbom_graph(DIFFER), NOT_MET, None, DIFFER_31),
@@ -442,7 +466,7 @@ def test_a_disagreement_has_no_reason_and_the_rest_has_one():
     # An unknown without a reason: evgraph saw the record, and it does not settle the question.
     left_open = [statement for _, outcome, reason, statement in ALL if outcome is UNKNOWN and reason is None]
     assert all("evgraph could not tell" in each or "cannot tell" in each or "may explain" in each
-               or "found no entry" in each for each in left_open)
+               or "found no entry" in each or "could not be compared" in each for each in left_open)
 
 
 def test_a_named_tool_that_did_not_run_is_no_disagreement():

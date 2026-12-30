@@ -36,11 +36,11 @@ from evgraph.adapters._github_release_data import (
 )
 from evgraph.adapters._sbom import (
     LOCKFILE_KINDS,
-    OTHER_LOCKFILE_KINDS,
     Locked,
     Sbom,
     SbomCompared,
     compare_sbom,
+    lockfile_kind,
     read_lockfile,
     read_sbom,
 )
@@ -246,9 +246,8 @@ def _read_locked(client: Any, repo: str, file: Lockfile) -> Locked | None:
 
 
 def _lockfile_counts(files: FilesRead) -> dict[str, int]:
-    kinds = LOCKFILE_KINDS | OTHER_LOCKFILE_KINDS
-    names = [posixpath.basename(file.path) for file in files.lockfiles]
-    return dict(Counter(kinds[name] for name in names if name in kinds))
+    kinds = [lockfile_kind(posixpath.basename(file.path)) for file in files.lockfiles]
+    return dict(Counter(kind for kind in kinds if kind is not None))
 
 
 def _sbom_files(client: Any, repo: str, files: FilesRead) -> SbomComparison:

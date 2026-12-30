@@ -84,6 +84,7 @@ def compared_language(language="Rust", lockfile="Cargo.lock", *examples, agree=0
         "other_version": other,
         "not_locked": missing,
         "no_version": 0,
+        "not_compared": 0,
         "examples": list(examples),
         **more,
     }

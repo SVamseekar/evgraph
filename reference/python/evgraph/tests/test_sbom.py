@@ -170,6 +170,28 @@ def test_a_go_replace_of_another_version_changes_nothing():
     assert locked.versions == {"example.org/a": {"v1.5.0"}}
 
 
+def test_a_go_replace_of_one_version_touches_only_that_version():
+    required = "require x.org/a v1.0.0\nrequire x.org/a v1.1.0\n"
+    locked = go(required + "replace x.org/a v1.0.0 => x.org/b v2.0.0")
+    assert locked == locked_as({"x.org/a": {"v1.1.0", "v2.0.0"}, "x.org/b": {"v2.0.0"}}, {"m"}, {("x.org/a", "v1.0.0")})
+    locked = go(required + "replace x.org/a v1.0.0 => ./a")
+    assert locked == locked_as({"x.org/a": {"v1.1.0"}}, {"m"}, {("x.org/a", "v1.0.0")})
+    locked = go(required + "replace x.org/a v1.0.0 => ./a\nreplace x.org/a => x.org/c v3.0.0")
+    unclear = {("x.org/a", "v1.0.0"), ("x.org/a", "v1.1.0")}
+    assert locked == locked_as({"x.org/a": {"v3.0.0"}, "x.org/c": {"v3.0.0"}}, {"m"}, unclear)
+
+
+def test_go_replaces_are_no_chain():
+    locked = go("require x.org/a v1.0.0\nrequire x.org/b v2.0.0\nreplace x.org/a => x.org/b v2.0.0\n"
+                "replace x.org/b => x.org/c v3.0.0")
+    assert locked.versions == {"x.org/a": {"v2.0.0"}, "x.org/b": {"v2.0.0", "v3.0.0"}, "x.org/c": {"v3.0.0"}}
+
+
+def test_a_go_module_whose_only_version_comes_from_a_folder():
+    locked = go("require x.org/a v1.0.0\nreplace x.org/a v1.0.0 => ./a")
+    assert locked == locked_as({}, {"m"}, {("x.org/a", "v1.0.0"), ("x.org/a", None)})
+
+
 @pytest.mark.parametrize("folder", ["./a", "../a", "/src/a", '"../my a"', "`../my a`", "C:\\src\\a"])
 def test_a_go_module_from_a_folder(folder):
     locked = go(f"require example.org/a v0.0.0\nreplace example.org/a => {folder}")
@@ -225,10 +247,27 @@ def test_an_npm_archive_in_a_folder_has_a_version():
 @pytest.mark.parametrize("workspaces, is_member", [
     (["packages/*"], True), (["./packages/a"], True), ({"packages": ["packages/**"]}, True), (["packages/"], False),
     (["libs/*", "!packages/a"], False), (None, False), ("packages/*", False), ([5], False),
+    (["packages/*", "!packages/a"], False), (["packages/*", "!packages/b"], False), (["*"], False), (["pack*/*"], False),
+    (["{packages,libs}/*"], False), (["packages/?"], False), (["packages/[a]"], False), (["packages/a*"], False),
+    (["packages/*", *["x"] * 100, "!packages/a"], False),
 ])
 def test_members_of_an_npm_workspace(workspaces, is_member):
-    locked = npm({"": {"workspaces": workspaces}, "node_modules/a": {"resolved": "packages/a", "link": True}})
-    assert (locked.own, locked.unclear) == (({"a"}, set()) if is_member else (set(), {("a", None)}))
+    assert is_npm_member(workspaces, "packages/a") is is_member
+
+
+def is_npm_member(workspaces, folder):
+    locked = npm({"": {"workspaces": workspaces}, "node_modules/a": {"resolved": folder, "link": True}})
+    assert (locked.own, locked.unclear) in (({"a"}, set()), (set(), {("a", None)}))
+    return "a" in locked.own
+
+
+@pytest.mark.parametrize("pattern, folder, is_member", [
+    ("packages/*", "packages/x/a", False), ("packages/**", "packages/x/a", True), ("packages/*", "packages/.a", False),
+    ("packages/**", "packages/.x/a", False), ("*", "a", True), ("*", "x/a", False), ("../*", "../a", False),
+    ("packages/*", "packages", False),
+])
+def test_the_depth_of_a_member(pattern, folder, is_member):
+    assert is_npm_member([pattern], folder) is is_member
 
 
 # --- what is not understood ---
@@ -368,6 +407,8 @@ def test_a_version_beside_an_address_without_one():
         assert read_sbom(json.dumps(data)).parts == {"npm": {("b", "3.0.0")}}
     package["versionInfo"] = "NOASSERTION"
     assert read_sbom(json.dumps({"spdxVersion": "SPDX-2.3", "packages": [package]})).parts == {"npm": {("b", None)}}
+    unclear = {**part, "purl": "pkg:npm/b@latest"}
+    assert read_sbom(json.dumps({"artifacts": [unclear], "descriptor": {}})).parts == {"npm": {("b", "3.0.0")}}
     # The address says more exactly what is meant.
     assert read_sbom(json.dumps({"artifacts": [{**part, "purl": "pkg:npm/b@1.0.0"}], "descriptor": {}})).parts == {
         "npm": {("b", "1.0.0")}}
@@ -453,7 +494,9 @@ def test_a_name_with_a_version_somewhere_is_counted_once():
 
 @pytest.mark.parametrize("name, kind", [
     ("yarn.lock", "npm"), ("bun.lock", "npm"), ("bun.lockb", "npm"), ("pylock.toml", "pypi"), ("pylock.dev.toml", "pypi"),
-    ("uv.lock", "pypi"), ("Gemfile.lock", None), ("go.sum", None), ("mypylock.toml", None), ("pylock.a.b.toml", None),
+    ("uv.lock", "pypi"), ("Gemfile.lock", None), ("go.sum", None), ("mypylock.toml", None),
+    ("pylock.jo@example.toml", None), ("pylock.a\n\x1b[31mb.toml", None), ("pylock.\u202e.toml", None),
+    ("pylock.a.b.toml", None),
 ])
 def test_the_language_of_a_lockfile(name, kind):
     assert lockfile_kind(name) == kind
@@ -509,9 +552,14 @@ def test_the_project_its_members_and_go_stdlib_are_no_difference():
     assert answer == SbomCompared("golang", 1, (), (), 0, 0)
 
 
-def test_what_an_sbom_is_about_is_not_compared_if_the_lockfile_names_it_too():
-    (answer,) = compared("cargo", ["pkg:cargo/a@1.0.0"], {"a": {"2.0.0"}}, about="pkg:cargo/a@1.0.0")
-    assert answer == SbomCompared("cargo", 0, (), (), 0, 1)
+def test_what_an_sbom_is_about_is_compared_if_the_lockfile_locks_it():
+    lock = package_lock({"node_modules/react": {"version": "18.0.0"}, "node_modules/a": ONE_VERSION}, name="app")
+    about = "pkg:npm/react@17.0.0"
+    sbom = read_sbom(spdx("pkg:npm/a@1.0.0", about=about))
+    (answer,) = compare_sbom(sbom, {"npm": read_lockfile("package-lock.json", lock)})
+    assert answer == SbomCompared("npm", 1, (("react", "17.0.0"),), (), 0, 0)
+    git = package_lock({"node_modules/react": {"resolved": "git+ssh://x"}}, name="app")
+    assert against("package-lock.json", git, about, about=about) == (0, 0, 0, 0, 1)
 
 
 # --- time ---
@@ -528,6 +576,10 @@ def many(line):
     lambda n: read_lockfile("go.mod", "module m\n" + many("require x.org/{0} v1.0.{0}\n")(n)),
     lambda n: read_lockfile("go.mod", "module m\n" + many("replace x.org/a => x.org/{0} v1.0.0\n")(n)),
     lambda n: read_lockfile("go.mod", "module m\nrequire " + '"' * n),
+    lambda n: read_lockfile("go.mod", "module m\n" + many(
+        "require x.org/a v1.0.{0}\nreplace x.org/a v1.0.{0} => x.org/b v2.0.0\n")(n)),
+    lambda n: read_lockfile("go.mod", "module m\nreplace x.org/a => ./a\n" + many(
+        "require x.org/a v1.0.{0}\nreplace x.org/a v1.0.{0} => ./b\n")(n)),
     lambda n: npm({f"node_modules/{i}": {"version": "1.0.0"} for i in range(n // 40)}),
     lambda n: npm({"": {"workspaces": [f"a{i}/*" for i in range(n // 80)]},
                    **{f"node_modules/{i}": {"resolved": f"b/{i}", "link": True} for i in range(n // 80)}}),

@@ -1,11 +1,12 @@
 """The records that documents are compared with, and one lookup for each comparison."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
 from evgraph.adapters._github_client import GitHubError, GitHubNotFound
-from evgraph.adapters.github_release import GitHubReleaseAdapter, GitHubReleaseSource
+from evgraph.adapters.github_release import GitHubReleaseAdapter, GitHubReleaseSource, _sbom_attributes
 from evgraph_core import AdapterError, graph_to_dict
 from github_fakes import (
     BY_INTEGRATION,
@@ -332,6 +333,12 @@ def test_other_lockfiles_count_for_this_comparison_only(path):
     assert found["unread_lockfiles"] == [*([path] if "/" not in path else []), "pylock.toml"]
     known = {n.attributes["path"] for n in graph.nodes if n.type == "File" and n.attributes["kind"] == "lockfile"}
     assert known == {"package-lock.json", "uv.lock"}
+
+
+def test_the_names_of_unread_lockfiles_are_cleaned():
+    snapshot = SimpleNamespace(result="incomplete", files=1, read=0, locked={}, lockfiles={}, compared=(),
+                               unread_lockfiles=("jo@example.org", "a\x1b[31mb"))
+    assert _sbom_attributes(snapshot)["unread_lockfiles"] == ["[email removed]", "a[31mb"]
 
 
 def test_languages_and_their_lockfiles():

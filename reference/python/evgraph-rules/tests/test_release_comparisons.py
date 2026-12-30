@@ -193,16 +193,17 @@ DIFFER_31 = (
 MISSING = python("pip 26.2.2", agree=1, missing=1)
 MISSING_1 = (
     "1 of 2 Python components in the SBOM has the version in uv.lock; "
-    "not so: pip 26.2.2, for which evgraph found no entry in uv.lock"
+    "not so: pip 26.2.2, and evgraph found no entry with that name in uv.lock"
 )
 NO_COMPONENT = "evgraph recognized no component with an exact version to compare with Cargo.lock"
 
 ITS_CAUSE = (
-    "it comes from a folder, is replaced, has no exact version, or has the name of the project or a member of its workspace"
+    "its name stands for a package from a folder, a replaced module, a package without an exact version, the project or "
+    "a member of its workspace"
 )
 THEIR_CAUSE = (
-    "they come from a folder, are replaced, have no exact version, or have the name of the project or a member of its "
-    "workspace"
+    "their names stand for packages from a folder, replaced modules, packages without an exact version, the project or "
+    "members of its workspace"
 )
 
 SBOMS = [
@@ -249,6 +250,13 @@ SBOMS = [
     (sbom_graph(DIFFER, listing=CUT), UNKNOWN, DID_NOT,
      DIFFER_31 + f", which a lockfile that evgraph did not see may explain, because {WHY_CUT}"),
     (sbom_graph(MISSING), UNKNOWN, None, MISSING_1),
+    (sbom_graph(python("a 1", "b 2", missing=2)), UNKNOWN, None,
+     "0 of 2 Python components in the SBOM have the version in uv.lock; "
+     "not so: a 1 and b 2, and evgraph found no entry with those names in uv.lock"),
+    # One entry can hold the start of this name.
+    (sbom_graph(compared_language("Go", "go.mod", "x.org/a#sub v3.0.0", missing=1)), UNKNOWN, None,
+     "0 of 1 Go component in the SBOM has the version in go.mod; "
+     "not so: x.org/a#sub v3.0.0, and evgraph found no entry with that name in go.mod"),
     (sbom_graph(MISSING, listing=CUT), UNKNOWN, None, MISSING_1),
     # The weakest answer of several languages counts.
     (sbom_graph(RUST, DIFFER), NOT_MET, None, f"{ALL_RUST}. {DIFFER_31}"),

@@ -197,7 +197,7 @@ from typing import Any
 from urllib.parse import quote
 
 from evgraph.adapters._github_client import GitHubError
-from evgraph.adapters._github_comparisons import Comparisons
+from evgraph.adapters._github_comparisons import Comparisons, SbomComparison
 from evgraph.adapters._github_files import MAX_CHANGES, FilesRead, FoundFile
 from evgraph.adapters._github_records import SettingsRead, VulnerabilitiesRead
 from evgraph.adapters._github_release_data import CheckInfo, ReleaseInfo, ReleaseSnapshot, fetch_release
@@ -340,6 +340,18 @@ def _file_attributes(file: FoundFile, as_of: str) -> dict:
         if values:
             attributes[name] = [clean_text(value) for value in values]
     return attributes
+
+
+def _sbom_attributes(found: SbomComparison) -> dict:
+    return {
+        "files": found.files,
+        "read": found.read,
+        "locked": sorted(found.locked.values()),
+        "unread_lockfiles": [clean_text(name) for name in found.unread_lockfiles],
+        "languages": [
+            _language_attributes(each, found.locked[each.kind], found.lockfiles[each.kind]) for each in found.compared
+        ],
+    }
 
 
 def _shown_name(name: str) -> str:
@@ -815,14 +827,7 @@ class _Builder:
         })
         sboms = found.sboms
         looked_at("sbom-comparison", f"releases/tag/{quote(release.tag)}", sboms.result, {
-            "files": sboms.files,
-            "read": sboms.read,
-            "locked": sorted(sboms.locked.values()),
-            "unread_lockfiles": list(sboms.unread_lockfiles),
-            "languages": [
-                _language_attributes(each, sboms.locked[each.kind], sboms.lockfiles[each.kind])
-                for each in sboms.compared
-            ],
+            **_sbom_attributes(sboms),
             **({} if sboms.result == "did-not-look" else {"as_of": self._release_files_as_of()}),
         })
         looked_at("coding-standard-comparison", tree, standard.result, {

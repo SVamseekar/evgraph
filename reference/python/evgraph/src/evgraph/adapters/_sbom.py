@@ -30,7 +30,7 @@ _OTHER_LOCKFILE_KINDS = {
     "Pipfile.lock": "pypi",
     "pdm.lock": "pypi",
 }
-_PYLOCK = re.compile(r"pylock(?:\.[^./]+)?\.toml")
+_PYLOCK = re.compile(r"pylock(?:\.[A-Za-z0-9_-]+)?\.toml")
 
 _MAX_NAME = 300  # no real name or version is longer
 _NOT_UNDERSTOOD = (ValueError, TypeError, LookupError, AttributeError, RecursionError)
@@ -113,13 +113,13 @@ _ADDRESS = re.compile(
 def _part(address: object, stated: object) -> tuple[str, str, str | None] | None:
     """Package type, name and version of a component. None if evgraph does not compare its type.
 
-    `stated` is the version that stands beside the address. It counts if the address has none.
+    `stated` is the version that stands beside the address. It counts if the address has no exact one.
     """
     match = _ADDRESS.fullmatch(address) if isinstance(address, str) else None
     if match is None:
         return None
     kind, name, version = match[1].lower(), unquote(match[2]).strip("/"), unquote(match[3] or "").strip()
-    if not version and isinstance(stated, str):
+    if not _is_exact(kind, version) and isinstance(stated, str):
         version = stated.strip()
     if kind == "golang" and match[5] and name not in _GO_STANDARD_LIBRARY and "type=package" not in (match[4] or ""):
         name += "#" + unquote(match[5]).strip("/")
@@ -268,10 +268,39 @@ def _go_statements(text: str) -> Iterator[tuple[str, list[str]]]:
         raise ValueError("a block without an end")
 
 
+def _replace(found: _Entries, replaced: dict[str, dict[str | None, list[str]]]) -> None:
+    """Puts the new versions in the place of the replaced ones.
+
+    A replacement that names a version goes before the one for all others. What replaces a module is not replaced again.
+    """
+    used: list[tuple[str, set[str], bool, list[str]]] = []
+    for name, targets in replaced.items():  # first all that goes, because a new version can equal an old one
+        required = found.versions.pop(name, set())
+        rest = required - targets.keys()
+        for old, target in targets.items():
+            if not required or (rest if old is None else old in required):
+                used.append((name, rest if old is None else {old}, old is None, target))
+        if rest and None not in targets:
+            found.versions[name] = rest
+    for name, gone, is_for_all, (new, *version) in used:
+        is_folder = _FOLDER.match(new) is not None
+        if is_folder and is_for_all:
+            found.add_unclear(name)
+            continue
+        for old in gone:
+            found.add_unclear(name, old)
+        if not is_folder:
+            found.add(name, version[0])
+            found.add(new, version[0])
+    for name in replaced:
+        if name not in found.versions:  # all its versions come from a folder
+            found.add_unclear(name)
+
+
 def _go_mod(text: str) -> Locked:
     """A replaced module has the version that it is replaced with, under both names."""
     found = _Entries("golang")
-    replaced: dict[tuple[str, str | None], list[str]] = {}  # by name, and by version if it is only for that one
+    replaced: dict[str, dict[str | None, list[str]]] = {}  # by name, and by version, which is None for all others
     has_module = False
     for verb, words in _go_statements(text):
         if verb == "module":
@@ -283,42 +312,47 @@ def _go_mod(text: str) -> Locked:
         elif verb == "replace":
             at = words.index("=>")
             name, *old = words[:at]
-            replaced[name.lower(), old[0] if old else None] = words[at + 1 :]
+            replaced.setdefault(name.lower(), {})[old[0] if old else None] = words[at + 1 :]
     if not has_module:
         raise ValueError("no module")
-    required = {name: set(versions) for name, versions in found.versions.items()}
-    for (name, old), (new, *version) in replaced.items():
-        used = required.get(name)
-        if old is not None and used is not None and old not in used:
-            continue  # it replaces a version that is not used
-        if old is None and any((name, each) in replaced for each in used or ()):
-            continue  # one for this version goes before it
-        found.versions.get(name, set()).difference_update(used or ())
-        if _FOLDER.match(new):
-            found.add_unclear(name)
-        else:
-            for each in used or ():
-                found.add_unclear(name, each)
-            found.add(name, version[0])
-            found.add(new, version[0])
-    found.versions = {name: versions for name, versions in found.versions.items() if versions}
+    _replace(found, replaced)
     return found.locked()
 
 
 _IN_FOLDER = "node_modules/"
 _ARCHIVE = (".tgz", ".tar.gz", ".tar")
 _MAX_PATTERNS = 100
+_WORKSPACE = re.compile(r"(?:\./)?((?:[\w@.-]+/)*)(\*\*?)|(?:\./)?([\w@.-]+(?:/[\w@.-]+)*)")
 
 
 def _members(workspaces: object) -> Callable[[str], bool]:
-    """Whether a folder is one of the workspace, by the patterns that package.json has for them."""
+    """Whether a folder is surely one of the workspace, by the patterns that package.json has for them.
+
+    Evgraph knows "a/b", "a/*" and "a/**". Another form can take folders out again, so with one of them it is not sure.
+    """
     if isinstance(workspaces, dict):
         workspaces = workspaces.get("packages")
-    patterns = [each for each in workspaces if isinstance(each, str)] if isinstance(workspaces, list) else []
-    patterns = [each.removeprefix("./") for each in patterns[:_MAX_PATTERNS]]
-    whole = frozenset(each for each in patterns if "*" not in each)
-    starts = tuple(each.partition("*")[0] for each in patterns if "*" in each and not each.startswith("!"))
-    return lambda folder: not folder.startswith("../") and (folder in whole or folder.startswith(starts))
+    whole, parents, starts = set(), set(), []
+    for pattern in workspaces if isinstance(workspaces, list) else []:
+        match = _WORKSPACE.fullmatch(pattern) if isinstance(pattern, str) else None
+        if match is None or len(starts) == _MAX_PATTERNS:
+            return lambda folder: False
+        if match[3]:
+            whole.add(match[3])
+        elif match[2] == "*":
+            parents.add(match[1])
+        else:
+            starts.append(match[1])
+
+    first = tuple(starts)
+
+    def is_member(folder: str) -> bool:
+        if any(part.startswith(".") for part in folder.split("/")):  # hidden, or outside of the repository
+            return False
+        parent, slash, _ = folder.rpartition("/")
+        return folder in whole or parent + slash in parents or folder.startswith(first)
+
+    return is_member
 
 
 def _is_from_folder(entry: dict) -> bool:
@@ -490,7 +524,9 @@ class _Comparison:
         return module
 
     def _is_known(self, module: str, version: str | None) -> bool:
-        if module in self.lock.own or module in self.about or (module, None) in self.lock.unclear:
+        if module in self.lock.own or (module, None) in self.lock.unclear:
+            return True
+        if module in self.about and module not in self.versions:
             return True
         return self._is_locked(module, version)
 
@@ -500,7 +536,9 @@ class _Comparison:
             return True
         if name in self.versions:
             return False
-        if name in self.about or (name in self.lock.own and (name not in self.unclear or version is None)):
+        if name in self.lock.own and (name not in self.unclear or version is None or name in self.about):
+            return True
+        if name in self.about and name not in self.unclear:
             return True
         return version is not None and (name, _version(self.kind, version)) in self.local
 
@@ -508,7 +546,7 @@ class _Comparison:
         """"agree", "other", "missing" or "open"."""
         if self._is_locked(name, version):
             return "agree"
-        if name in self.lock.own or name in self.about or (name, None) in self.lock.unclear:
+        if name in self.lock.own or (name, None) in self.lock.unclear:
             return "open"
         if (name, _version(self.kind, version)) in self.unclear_versions:
             return "open"

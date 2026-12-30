@@ -166,7 +166,8 @@ class SbomAgreesWithLockfileRule(_ComparisonRule):
                     differs = True
             elif each["not_locked"]:
                 is_open = True
-                sentence += f", for which evgraph found no entry in {each['lockfile']}"
+                that = "that name" if each["not_locked"] == 1 else "those names"
+                sentence += f", and evgraph found no entry with {that} in {each['lockfile']}"
             is_open = is_open or bool(not_compared and not compared)
             if each["no_version"] and (compared or not_compared):
                 name = "names" if each["no_version"] == 1 else "name"
@@ -185,12 +186,14 @@ class SbomAgreesWithLockfileRule(_ComparisonRule):
 
     @staticmethod
     def _why_not_compared(language: dict) -> str:
-        """Causes of which at least one is true for each of these components."""
+        """All causes. At least one is true for the name of each of these components."""
         if language["not_compared"] == 1:
-            why = "it comes from a folder, is replaced, has no exact version, or has the name"
+            stand = "its name stands for a package from a folder, a replaced module, a package without an exact version"
+            member = "a member"
         else:
-            why = "they come from a folder, are replaced, have no exact version, or have the name"
-        return f"in {language['lockfile']}, {why} of the project or a member of its workspace"
+            stand = "their names stand for packages from a folder, replaced modules, packages without an exact version"
+            member = "members"
+        return f"in {language['lockfile']}, {stand}, the project or {member} of its workspace"
 
     def _sentence(self, language: dict, sbom: str) -> str:
         """How many components of a language have the version in the lockfile, and which do not."""

@@ -49,7 +49,7 @@ by convention.
   name, entirely independent of any one adapter's implementation — so it
   applies unmodified to any future adapter (a different model registry, for
   example) that produces the same shape.
-- **53 rules about a GitHub release** — *not yet released.* They read the graph
+- **57 rules about a GitHub release** — *not yet released.* They read the graph
   of `evgraph release` and stay silent about everything else. Six are about its
   history, changes and checks:
 
@@ -131,7 +131,7 @@ by convention.
   | `attestation-listed-for-release-files` | GitHub lists an attestation, of any type, for at least one file on the release |
   | `provenance-or-sbom-attestation-listed` | GitHub lists a provenance or SBOM attestation for at least one file on the release |
 
-  The last seven are about advisories, handled alerts and dependency updates, and
+  Seven more are about advisories, handled alerts and dependency updates, and
   also answer only when a framework is used. The
   [main README](https://github.com/SVamseekar/evgraph#vulnerabilities-and-updates)
   says what to know about their answers.
@@ -149,6 +149,21 @@ by convention.
   The rules about alerts never say whether there are open ones. If evgraph recognizes
   no update, the two rules about updates are inconclusive, never "not met".
 
+  The last four compare a document or file with a record that its own text did not
+  create, and also answer only when a framework is used. The
+  [main README](https://github.com/SVamseekar/evgraph#documents-compared-with-records)
+  says what they recognize and what a match does not show.
+
+  | Rule | What it expects |
+  | --- | --- |
+  | `security-policy-agrees-with-setting` | A security policy asks for reports through GitHub's private reporting, and that is switched on |
+  | `checksum-file-agrees-with-github` | The checksum files on the release state the SHA-256 that GitHub recorded for at least one other file, and no other value for any |
+  | `coding-standard-tool-ran` | A code analysis tool that a secure coding standard names ran and finished on the released commit |
+  | `security-decision-change-merged` | A security decision record links to a pull request of this repository that was merged before the release and changed more than such records |
+
+  These rules are "not met" when the record disagrees, and also when there is nothing to
+  compare. When evgraph did not see all it needed, the finding is inconclusive.
+
   The first six rules always answer for a release. When evidence is missing, the
   finding has a `reason`, such as `NOT_THERE` for a release without changes or
   `MAY_BE_DELETED` when GitHub shows no checks. When the evidence is there but
@@ -158,11 +173,12 @@ by convention.
   `evidence_strength`. The six rules in the first table, nine of those about security
   tools, the ten about settings and signatures, `design-document-change-reviewed`, `fixed-version-released` and the
   four about alerts and updates have `EvidenceStrength.RECORDED_BY_PLATFORM`: they
-  read what GitHub itself recorded. `advisory-agrees-with-database` has
-  `EvidenceStrength.CROSS_CHECKED`: it compares two records, which are not always
-  independent. The other 21, among them `security-tool-named-in-workflow` and
-  `test-folder-found`, have `EvidenceStrength.FOUND_ONLY`: nothing else confirms what
-  they found. The field
+  read what GitHub itself recorded. The four rules that compare documents with records
+  have `EvidenceStrength.CROSS_CHECKED`. The other 22, among them
+  `security-tool-named-in-workflow` and `test-folder-found`, have
+  `EvidenceStrength.FOUND_ONLY`: nothing else confirms what they found.
+  `advisory-agrees-with-database` is one of these, although it compares two records:
+  GitHub's reviewed database is often filled from the project's own advisory. The field
   is optional, but only a rule that has it can be linked from a framework pack.
   Such a rule should return one finding per change, because reports by framework
   count findings.

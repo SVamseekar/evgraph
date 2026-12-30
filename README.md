@@ -169,7 +169,10 @@ This reports what GitHub recorded. It is not a compliance verdict.
 ```
 
 It needs a GitHub token: `GH_TOKEN`, `GITHUB_TOKEN`, or a login with `gh auth login`.
-The token is sent only to `api.github.com`, and evgraph writes nothing to GitHub.
+The token is sent only to `api.github.com`, and evgraph writes nothing to GitHub. With a
+framework, evgraph also reads the content of checksum files from
+`release-assets.githubusercontent.com`, [without the token](#documents-compared-with-records). It
+contacts no other host.
 
 **Public repository:** any GitHub token works.
 
@@ -189,12 +192,13 @@ does not let them read checks.
   also when evgraph could not tell. A release without any changes does not pass
   the gate, and a first release does not pass `--gate --strict`, because there
   is no earlier release to compare it with. With a framework, plain `--gate` now
-  also fails when a document or file was not found, or when a rule about
+  also fails when a document or file was not found, when a rule about
   [security tools](#known-security-tools),
   [settings and signatures](#settings-and-signatures) or
-  [advisories or alerts](#vulnerabilities-and-updates) is not met, which is so for
-  nearly every release. Leave rules out with `--ignore RULE`, or use
-  `--framework none`.
+  [advisories or alerts](#vulnerabilities-and-updates) is not met, or when one that
+  [compares documents with GitHub's records](#documents-compared-with-records) is not
+  met, which is so for nearly every release. Leave rules out with `--ignore RULE`, or
+  use `--framework none`.
 - If you work alone, nobody else can approve your changes, so add
   `--ignore change-reviewed-by-second-person --ignore approval-covers-merged-code`.
   The findings stay in the report. Without `--strict`, the gate lets "could not
@@ -207,7 +211,8 @@ file names, headings, the hosts of links, versions of languages and build tools,
 compiler options, the names of files on the release, who signed the commits, the
 rules of a branch, the names of required checks, which security tools the workflow
 files name and what became of their runs, the names of deployment environments, the
-ids of published advisories, and how many Dependabot alerts were handled. Treat it like the
+ids of published advisories, how many Dependabot alerts were handled, which tools a secure
+coding standard names, and which pull requests security decision records link to. Treat it like the
 repository itself. Email addresses and open alerts are never recorded.
 
 ### By framework (not yet released)
@@ -267,6 +272,8 @@ Can users check what they download?
           release).
           None of the 8 files on the release is named like a signature (as of today, not at the
           release).
+          Evgraph found no checksum file on the release to compare (as of today, not at the
+          release).
           Reason: not there; not allowed to look.
   PS.3.1  The release is not immutable: its files can still be changed.
           Reason: not there.
@@ -281,6 +288,8 @@ Can users check what they download?
 
 What happens when someone finds a vulnerability?
   RV.1.3  Security policy: SECURITY.md.
+          SECURITY.md names private reporting on GitHub, but it is switched off (as of today, not at
+          the release).
           Found only. Does not show that anyone answers.
   Not visible from here:
   RV.1.1  GitHub did not show evgraph the Dependabot alerts (as of today, not at the release).
@@ -313,9 +322,13 @@ says why.
 
 - **30 of the 42 tasks have rules.** The other 12 cannot be seen in a repository at
   all. For 21 of the 30 the report can show something that GitHub itself recorded,
-  such as an approval, the run of a security tool or a branch rule. For RV.2.1 it can
-  compare advisories with GitHub's reviewed database. The other 8 can only say "Found
-  only".
+  such as an approval, the run of a security tool or a branch rule. For PW.1.2, PW.5.1
+  and RV.1.3 it can say "Found and cross-checked", because evgraph
+  [compares the document with a record](#documents-compared-with-records). The other 6
+  can only say "Found only". One of them is RV.2.1: evgraph compares advisories with
+  GitHub's reviewed database, but that is often filled from the project's own advisory,
+  so it is no independent record. PS.2.1 is one of the 21, and also compares checksum files
+  with GitHub's record.
 - "As of today, not at the release" marks what may have changed since the
   release, such as the files attached to it, the settings of the repository, and its
   advisories and alerts.
@@ -336,16 +349,19 @@ findings of every rule, also of rules that the framework report does not show.
 When the gate fails, evgraph prints up to five reasons to stderr.
 `--framework none --format json` lists the findings of every rule except those
 about security tools, documents, files, settings, signatures, advisories, alerts and
-updates, which speak only when a framework is used.
+updates, and those that compare documents with records. These speak only when a
+framework is used.
 
-**Plain `--gate` now also fails when a document or file was not found, or when a
-rule about security tools, settings, signatures, advisories or alerts is not met**,
-which is so for nearly every release. A project without a published advisory is such
-a case, and one that uses only tools that evgraph does not know can be another.
-`--gate --strict` also fails when evgraph could not tell. What this means for security
-tools is [below](#known-security-tools). Leave rules out with `--ignore RULE`, or use
-`--framework none`. The ids of the rules are in the
-[list of rules](reference/python/evgraph-rules/README.md#main-features).
+**Plain `--gate` now also fails when a document or file was not found, when a rule about
+security tools, settings, signatures, advisories or alerts is not met, or when one that
+compares documents with GitHub's records is not met**, which is so for nearly every
+release. A project without a published advisory is such a case, and one that uses only
+tools that evgraph does not know can be another. `--gate --strict` also fails when
+evgraph could not tell. What this means for security tools is
+[below](#known-security-tools), and for the comparisons
+[here](#documents-compared-with-records). Leave rules out with `--ignore RULE`, or use
+`--framework none`. The ids of the rules are in the [list of
+rules](reference/python/evgraph-rules/README.md#main-features).
 
 #### Documents and files
 
@@ -384,7 +400,8 @@ What to know about the answers:
 
 - **The content is not judged.** "Found" means that a document with such a name
   or heading exists and has some text. An empty one, or GitHub's unfilled
-  template of a security policy, does not count.
+  template of a security policy, does not count. Four kinds of documents and files are
+  also [compared with GitHub's records](#documents-compared-with-records).
 - **Changelogs are left out**: files and folders named like `CHANGELOG`,
   `CHANGES`, `HISTORY`, `NEWS` or `release-notes`, also with a version or "old"
   after the name.
@@ -410,7 +427,8 @@ Evgraph also looks for these files:
 | Lockfile, such as `uv.lock` or `package-lock.json` | Top folder. Known by its name only |
 | Version file, such as `.python-version` or `go.mod` | Top folder. Counts if it names an exact version of a tool |
 | `Makefile`, `CMakeLists.txt`, `meson.build`, `configure.ac` | Top folder. Safety options of the compiler, for C and C++ only |
-| Checksum, signature and SBOM files | Files on the release. Known by their names only; nothing is downloaded. As of today, unless GitHub marks the release as immutable |
+| Checksum files | Files on the release, known by their names: with `checksums`, `sha256sums` or `sha512sums` in the name, ending in `.sha256`, `.sha512` or `.sha256sum`, or named `sha256.sum`. Their content is read only [to compare it](#documents-compared-with-records). As of today, unless GitHub marks the release as immutable |
+| Signature and SBOM files | Files on the release, known by their names only and not downloaded. As of today, unless GitHub marks the release as immutable |
 
 **The review of a threat model (PW.2.1).** For at most three threat models,
 evgraph looks for the commit that last changed the text, and for an approval of
@@ -604,8 +622,9 @@ What to know about the answers:
 - **The database is asked by package.** Evgraph asks for the records of the packages
   that the advisories name, and compares those with the same id. If an advisory has no
   record there, the report says so.
-- **The database is not always a second opinion.** Its record is often made from the
-  project's own advisory. That the two agree does not show that either is right.
+- **The database does not count as a second opinion.** Its record is often made from the
+  project's own advisory. That the two agree does not show that either is right, so the
+  report says "Found only".
 - **Fixed versions are compared with releases by number only.** This does not show
   that the release holds the fix. In a repository with several packages, the release
   can be one of another package. Only numbers of two or more parts are compared, such
@@ -620,6 +639,104 @@ What to know about the answers:
   reads the first 100 files of each pull request. If it recognizes no update, the
   answer is "could not tell", because someone may have made one in another way.
 - **Advisories and alerts are those of today**, not of the day of the release.
+
+#### Documents compared with records
+
+Only for a report by framework, evgraph also compares four kinds of documents and files
+with a record that their own text did not create:
+
+| Document or file | Compared with | What a match shows | What it does not show |
+| --- | --- | --- | --- |
+| Security policy (RV.1.3) | GitHub's setting for private vulnerability reporting | The policy asks for reports through private reporting, and that is switched on today | That anyone reads or answers the reports |
+| Checksum files on the release (PS.2.1) | The SHA-256 that GitHub recorded for each file of the release | For the files that the report counts, the checksum file states the values that GitHub recorded. So it speaks of the same files | Who built the files, or who wrote the checksums. Someone who can replace both can make them match |
+| Secure coding standard (PW.5.1) | The workflow runs of the released commit | A code analysis tool that the standard names ran and finished | That the rest of the standard is followed, or what the tool found |
+| Security decision record (PW.1.2) | The pull requests of this repository | A pull request that the record links to was merged before the release | That the change does what the record says, or that it went into the released branch |
+
+This is a part of a report:
+
+```bash
+evgraph release v2.108.0 --repo cli/cli --framework ssdf
+```
+
+```text
+  PS.2.1  GitHub lists attestations for 22 of 22 release files: provenance for 21, release for 22
+          (as of today, not at the release).
+          GitHub marks the release as immutable: its tag and files cannot be changed. The release
+          can still be deleted.
+          The release has a file that is named like a checksum file: gh_2.108.0_checksums.txt.
+          None of the 22 files on the release is named like a signature.
+          The checksum file states the SHA-256 that GitHub recorded for 21 of 22 release files.
+          Recorded by GitHub. Does not show that a signature is valid; a release attestation is not
+          build provenance.
+...
+  RV.1.3  Security policy: .github/SECURITY.md. Links to github.com, pkg.go.dev and 1 more were not
+          opened.
+          .github/SECURITY.md names private reporting on GitHub, and it is switched on (as of today,
+          not at the release).
+          Found and cross-checked. Does not show that anyone answers.
+```
+
+"21 of 22" is a match for every file that can have one here: a checksum file does not count
+for itself.
+
+**What evgraph recognizes**
+
+- **Security policy.** English phrases, such as "private vulnerability reporting" in a request
+  to the reader, or "please open a draft security advisory". Also a link to
+  `security/advisories/new` of this repository, or to its security page in a sentence that says
+  "Report a vulnerability". If the sentence also holds a "not", an "if enabled", a "soon" or the
+  like, evgraph mostly says that it could not tell whether the policy asks for it. If the
+  policy is the one in the owner's `.github` repository, a relative link is not enough, because
+  it can lead to the advisories of that repository.
+- **Checksum files.** SHA-256 only, in the forms that `sha256sum`, `shasum`, BSD tools and
+  `certutil` write, or one bare value in a file named after the file it speaks of, such as
+  `app.zip.sha256`. Evgraph reads at most 30 checksum files, each of at most 1 MB and 5,000
+  lines. Files that GitHub recorded no SHA-256 for are left out.
+- **Secure coding standard.** The names of the five code analysis tools that evgraph knows:
+  CodeQL, Semgrep, Bandit, gosec and Snyk Code. A name counts wherever it stands, also in "we
+  do not use Bandit". If the standard names several tools, one that ran is enough, and the
+  report says which. How evgraph recognizes a run is [above](#known-security-tools).
+- **Security decision record.** Whole addresses of this repository only, such as
+  `https://github.com/OWNER/REPO/pull/7` or `.../issues/7`. "#7" and relative links do not
+  count. Evgraph looks up the first 20 different numbers, over all records together. Issues use
+  up a place too, but are not compared. If one linked pull request was merged, that is a match,
+  also when others were not.
+  - A pull request that changed only security decision records does not count: it can be the
+    one that added the record.
+  - A pull request that was merged into another branch counts. Evgraph does not check the
+    branch.
+
+If a document was found by a heading, evgraph compares only the text below that heading. For a
+decision record it reads the whole file. Hidden comments do not count.
+
+**How the answers differ**
+
+| Answer | When | Plain `--gate` |
+| --- | --- | --- |
+| Match | The record agrees | Passes |
+| Disagreement | Private reporting is switched off. A checksum file states another SHA-256 for at least one file. Evgraph did not recognize the named tool in the runs. The linked pull requests were not merged before the release | Fails |
+| "Nothing to compare", or no such document found | There is no such document or file, or it says nothing that evgraph can compare | Fails |
+| "Could not compare" or "could not tell" | Evgraph did not see everything it needed. For example, GitHub did not show the setting or a pull request, the tool's step failed, a checksum file has only SHA-512 values, the records link to more than 20 numbers, or a document that evgraph did not read could be the one that agrees | Passes; `--gate --strict` fails |
+
+A disagreement does not say which side is right. It is a line in the report, and the task can
+still say "Found only", because the document itself was found.
+
+The ids of the four rules are `security-policy-agrees-with-setting`,
+`checksum-file-agrees-with-github`, `coding-standard-tool-ran` and
+`security-decision-change-merged`. `--ignore` leaves out all answers of a rule, also a
+disagreement.
+
+**What evgraph reads for this.** It needs no further permission.
+
+- One request for each checksum file, which GitHub redirects once, and one for each linked
+  number. The other two comparisons
+  use what evgraph reads anyway.
+- GitHub keeps the content of release files on another host,
+  `release-assets.githubusercontent.com`. Evgraph contacts it only for the content of checksum
+  files, only in a report by framework, and never sends it the token. If your network allows
+  only some hosts, allow this one too: when a release has checksum files and evgraph cannot
+  reach the host, there is no report. If GitHub refuses a file, the report is made without
+  it.
 
 #### Permissions in GitHub Actions
 

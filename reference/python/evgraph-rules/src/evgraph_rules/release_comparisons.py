@@ -1,9 +1,10 @@
 """The rules that compare a document or file with a record that its own text did not create.
 
-A disagreement is "not met" without a reason. Whatever could not be compared has a reason, unless evgraph saw both
-the document and the record, or a passage of the document, and that does not settle the question. A rule speaks only
-when the adapter recorded its lookups. It cites a lookup besides its own only if the answer rests on it, because
-some are as of the day of the scan.
+A disagreement is "not met" without a reason. The one about the tools of a coding standard is the exception: it answers
+as the rules about security tools do, so a named tool that evgraph did not recognize in the runs is "not there".
+Whatever could not be compared has a reason, unless evgraph saw both the document and the record, or a passage of the
+document, and that does not settle the question. A rule speaks only when the adapter recorded its lookups. It cites a
+lookup besides its own only if the answer rests on it, because some are as of the day of the scan.
 """
 
 from __future__ import annotations
@@ -186,8 +187,8 @@ class SecurityPolicyAgreesWithSettingRule(_DocumentComparisonRule):
     def _unsettled(self, release: ReleaseGraph, found: dict) -> Answer:
         if found["says"] == "unclear":
             return left_open(
-                f"{self._name(release, found)} mentions private reporting on GitHub, but evgraph could not tell "
-                "whether it asks for it"
+                f"{self._name(release, found)} mentions private reporting, but evgraph could not tell whether it "
+                "asks for it on GitHub"
             )
         policies = self._documents(found["policies"])
         return not_there(

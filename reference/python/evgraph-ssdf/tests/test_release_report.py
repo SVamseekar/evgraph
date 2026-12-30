@@ -191,6 +191,26 @@ def test_a_policy_that_disagrees_with_the_setting_is_only_found(report):
     assert "cross-checked" not in said
 
 
+def test_a_policy_that_asks_for_email_is_not_said_to_name_private_reporting(report):
+    def change(routes):
+        policy_and_setting(True)(routes)
+        fakes.add_files(routes, {"SECURITY.md": "Please submit a security advisory to security@example.org."})
+
+    said = tasks(report(change))["RV.1.3"]
+    assert "evgraph did not recognize private reporting on this repository in the security policy." in said
+    assert "cross-checked" not in said
+
+
+def test_the_mark_of_today_stands_only_behind_an_answer_that_rests_on_the_setting(report):
+    def change(routes):
+        fakes.add_files(routes, {"SECURITY.md": "We do not use private vulnerability reporting."})
+
+    answer = "but evgraph could not tell whether it asks for it on GitHub"
+    assert f"SECURITY.md mentions private reporting, {answer}. " in tasks(report(change))["RV.1.3"]
+    # The setting has an answer of its own, which is marked.
+    assert f"{answer} {TODAY}" not in tasks(report(change))["RV.1.3"]
+
+
 def test_no_address_of_the_policy_is_printed(report):
     for enabled in (True, False):
         assert "@" not in report(policy_and_setting(enabled))

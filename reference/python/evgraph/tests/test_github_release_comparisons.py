@@ -125,6 +125,25 @@ def test_only_the_shown_text_below_the_heading_counts():
     assert policy_of({"SECURITY.md": f"Mail us.\n<!-- {NAMED} -->\n"})["says"] is None
 
 
+def test_what_a_policy_does_not_say():
+    link = "https://github.com/o/r/security/advisories/new"
+    for text in (f"Mail us.\n\n[//]: # ({NAMED})", f"Do not do this:\n\n```\n{link}\n```\n", f"~~{link}~~ Mail us."):
+        assert policy_of({"SECURITY.md": text})["says"] is None, text
+    assert policy_of({"SECURITY.adoc": f"////\n{NAMED}\n////\nMail us."})["says"] is None
+    assert policy_of({"docs/a.md": f"# Security policy\n```\n{link}\n```\n"})["says"] is None
+
+
+def test_an_unclear_policy_beside_one_that_was_not_read():
+    found = policy_of({"docs/a.md": "# Security policy\nWe do not use private vulnerability reporting."},
+                      links={"SECURITY.md": "../x"})
+    assert (found["result"], found["says"]) == ("did-not-look", "unclear")
+
+
+def test_a_refused_read_of_the_owner_is_as_of_today():
+    found = policy_of(change=lambda routes: routes.update({OWNER: refused(BY_INTEGRATION)}))
+    assert found == {"result": "looked", **NO_POLICY, "as_of": "scan"}
+
+
 # --- checksum files ---
 
 
@@ -193,6 +212,17 @@ def test_a_release_file_that_was_cut_stops_the_report():
 def test_a_checksum_file_that_states_nothing_is_not_read(content):
     found = checksums_of({"checksums.txt": content})
     assert (found["result"], found["files"], found["read"]) == ("incomplete", 1, 0)
+
+
+def test_a_checksum_file_of_the_largest_size_is_read():
+    text = f"{A}  x.zip\n"
+    assert checksums_of({"checksums.txt": text + "#" * (1_000_000 - len(text))})["read"] == 1
+
+
+def test_a_release_file_that_lacks_one_byte_stops_the_report():
+    text = f"{A}  x.zip\n"
+    with pytest.raises(AdapterError, match="Run the command again"):
+        checksums_of({"checksums.txt": text}, lambda routes: routes.update({"asset:3": text[:-1].encode()}))
 
 
 @pytest.mark.parametrize("size", [0, 1_000_001])
@@ -291,6 +321,13 @@ def test_a_merge_after_the_release_does_not_count():
     assert decisions({RECORD: record(7)}, {7: change_of("a", merged=LATE)}) == {**EMPTY, "not_merged": [[7, RECORD]]}
 
 
+def test_a_merge_at_the_time_of_the_release_counts():
+    def change(routes):
+        routes["pullRequest:7"] = change_of("a", merged=routes["/repos/o/r/releases/latest"]["published_at"])
+
+    assert compared("decision-comparison", {RECORD: record(7)}, change=change)["merged"] == [[7, RECORD]]
+
+
 def test_an_unknown_number_and_an_issue_are_left_out():
     missing = GitHubNotFound("Could not resolve to a PullRequest")
     assert decisions({RECORD: record(7, 8)}, {7: missing, 8: None}) == {**EMPTY, "linked": 2}
@@ -322,6 +359,18 @@ def test_more_than_twenty_links():
     assert len(asked) == 20 and all(query.count("pullRequest(") == 1 for query in asked)
     found = lookup(graph, "decision-comparison")
     assert (found["result"], found["linked"], len(found["not_merged"])) == ("incomplete", 25, 20)
+
+
+def test_twenty_links_are_all_looked_up():
+    pulls = {number: change_of("a", merged=None) for number in range(1, 21)}
+    found = decisions({RECORD: record(*pulls)}, pulls)
+    assert (found["result"], found["linked"]) == ("looked", 20)
+
+
+def test_more_than_twenty_links_and_a_merged_change():
+    pulls = {number: change_of("a", merged=EARLY if number == 1 else None) for number in range(1, 21)}
+    found = decisions({RECORD: record(*range(1, 26))}, pulls)
+    assert (found["result"], found["merged"]) == ("incomplete", [[1, RECORD]])
 
 
 def test_no_record():

@@ -109,18 +109,19 @@ def _documents(files: FilesRead, kind: str) -> tuple[list[FoundFile], bool]:
     return [file for file in of_kind if file.text is not None], any(file.state == "not-opened" for file in of_kind)
 
 
-def _own_text(file: FoundFile) -> str:
+def _own_text(file: FoundFile, with_code: bool = True) -> str:
     """The text of the document: the whole file, or the sections below the headings that name it."""
     if file.heading is None:
-        return whole_text(file.path, file.text)
-    return "\n\n".join(section_texts(file.path, file.text, file.kind))
+        return whole_text(file.path, file.text, with_code)
+    return "\n\n".join(section_texts(file.path, file.text, file.kind, with_code))
 
 
 def _policy(repo: str, files: FilesRead) -> PolicyComparison:
     read, has_unread = _documents(files, "security-policy")
     first: dict[str | None, FoundFile] = {}
     for file in read:
-        first.setdefault(private_reporting(_own_text(file), repo, of_owner=file.source == "owner"), file)
+        text = _own_text(file, with_code=False)  # an example is not what the policy asks for
+        first.setdefault(private_reporting(text, repo, of_owner=file.source == "owner"), file)
     says = next((each for each in ("named", "unclear", "elsewhere") if each in first), None)
     path = of_repo = None
     if says is not None:

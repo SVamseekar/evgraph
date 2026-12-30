@@ -156,6 +156,144 @@ def test_a_plain_request_is_named(text):
     assert private_reporting(text, "o/r") == "named"
 
 
+# Words that also stand for a report sent to another place.
+@pytest.mark.parametrize("text, said", [
+    ("Please submit a security advisory to security@example.org.", None),
+    ("This GitHub project: please submit a security advisory to security@example.org", None),
+    ("To report a vulnerability, please file a security advisory by emailing security@example.org.", None),
+    ("If you find a hole, submit a security advisory through our portal at https://example.org/report.", None),
+    ("Please submit a security advisory to the Apache Security Team.", None),
+    ("You can submit a security advisory via Tidelift.", None),
+    ("Please open a security advisory on HackerOne.", None),
+    ("Please open a security advisory on GitLab.", None),
+    ("Please open a security advisory, then post it in our Zulip.", None),
+    ("Please open a security advisory. Send it to security@example.org.", None),
+    ("Write to security@example.org. Please open a security advisory.", None),
+    ("Please open a security advisory in the repository of libfoo.", None),
+    (f"Please use our {PVR} process: email security@example.org.", "unclear"),
+    (f"We use {PVR} via HackerOne.", "unclear"),
+    (f"Please use {PVR}, run by Acme.", "unclear"),
+    (f"Please use {PVR} in our customer portal.", "unclear"),
+    (f"Please use [{PVR}](https://example.org/form).", "unclear"),
+    (f"Please use [{PVR}](FORM.md).", "unclear"),
+    (f"Please use [{PVR}](https://github.com/x/y/wiki).", "unclear"),
+    (f"Please use [{PVR}][p].\n\n[p]: https://hackerone.com/x", "unclear"),
+    (f"Please use {PVR}:\n\nWrite to security@example.org", "unclear"),
+    (f"Please use GitHub's {PVR}: email security@example.org", "unclear"),
+    (f"Report by email to Acme with GitHub's {PVR}.", "unclear"),
+    ("To report a vulnerability, email a@b.org; see https://github.com/o/r/security.", "unclear"),
+    # Tied to GitHub, or nothing else named.
+    (f"Report through GitHub {PVR} or by email to a@b.org.", "named"),
+    (f"Use GitHub's {PVR}, or email a@b.org.", "named"),
+    (f"Report it to a@b.org or use {PVR} on GitHub.", "named"),
+    (f"Report it to a@b.org or use {PVR} on GitLab.", "unclear"),
+    (f"Report it to us or use GitHub's {PVR} by email.", "unclear"),
+    (f"Report it to us or use GitHub's {PVR}, by email to a@b.org.", "unclear"),
+    (f"Please use {PVR} on this repository.", "named"),
+    (f"Please use {PVR} to report security issues.", "named"),
+    (f"{PVR.capitalize()} is enabled for this repository.", "named"),
+    ("You can open a draft security advisory in the repository.", "named"),
+    (f"Email a@b.org, or use {OWN}.", "named"),
+])
+def test_another_way_is_not_private_reporting_on_github(text, said):
+    assert private_reporting(text, "o/r") == said
+
+
+@pytest.mark.parametrize("text", [
+    f"{PVR.capitalize()} is unsupported; please report there.",
+    f"Use of {PVR} is prohibited.",
+    f"Use of {PVR} is forbidden.",
+    f"Please refrain from using {OWN}.",
+    f"Please report, although {PVR} is broken.",
+    f"Please report ({PVR} is out of order).",
+    f"Reports sent through {OWN} go unanswered.",
+    f"Nobody reads {OWN}.",
+    f"Nothing sent to {OWN} is read.",
+    f"The hotline has replaced {OWN}.",
+    f"The hotline replaces {OWN}.",
+    f"Please use the hotline over {OWN}.",
+    f"Please use the hotline, as opposed to {OWN}.",
+    f"Please report by phone, {OWN} isnt enabled.",
+    f"Previously, reports went through {OWN}. Now call us.",
+    f"Until 2024 you could use {OWN}.",
+    f"We migrated from {OWN} to a hotline.",
+    f"To enable {PVR}, go to Settings.",
+    f"Please turn on {PVR}.",
+    f"This action checks if {PVR} is enabled.",
+    f"GitHub asks that projects use {PVR}.",
+    f"Bitte melden Sie Schwachstellen nicht über {OWN}, sondern per Post.",
+    f"N'utilisez pas {OWN}.",
+    f"No utilice {OWN}.",
+    f"请不要使用 {OWN}",
+    f"~~Report at {OWN}~~ Call us.",
+    f"<del>Report at {OWN}</del> Call us.",
+    f"We do not use [this][p].\n\n[p]: {OWN}",
+    f"Call us.\n\n[p]: {OWN}",
+    f"See {OWN}-policy.",
+    # One word each.
+    f"{PVR.capitalize()} is not there yet, but please report.",
+    f"We have yet to try {PVR}, please report.",
+    f"Please report: messages to {OWN} are ignored.",
+    f"Please report: messages to {OWN} are rejected.",
+    f"Please use {OWN} in the future.",
+    f"You cannot use {OWN}.",
+    f"Please report without {OWN}.",
+    f"Please report: {OWN} is unavailable.",
+    f"Please report: {OWN} is discontinued.",
+    # Taken back by a doubt in the next sentence.
+    f"Please use {OWN}. It is coming soon.",
+    # The first "do not" speaks of more than the public way.
+    f"Do not send mail, do not open issues, use {OWN}.",
+    # The part before says who opens it.
+    "If you report to us, open a security advisory is what the maintainers do.",
+])
+def test_a_denial_in_other_words_is_not_named(text):
+    assert private_reporting(text, "o/r") != "named"
+
+
+@pytest.mark.parametrize("words", [
+    "not", "no", "nobody", "nothing", "none", "never", "neither", "nor", "cannot", "without", "disabled", "unavailable",
+    "unsupported", "discontinued", "instead of", "rather than", "turned off", "switched off", "forbidden", "prohibited",
+    "refrain", "unanswered", "unmonitored", "isnt", "dont", "wont", "cant", "won't", "nicht", "keine", "pas", "jamais",
+    "nunca", "não", "niet", "geen", "ikke", "inte", "nie", "не", "нельзя", "不", "勿", "别", "未", "ません", "ない",
+    "않", "마세요",
+    "if enabled", "when it is available", "plan to", "hope to", "will be enabled", "in the future", "is off", "removed",
+    "closed", "working on", "prefer mail over", "soon", "may be", "later", "once", "avoid", "stopped", "used to be",
+    "deprecated", "ignored", "rejected", "yet", "broken", "out of order", "replaced", "replaces", "replacing",
+    "opposed to", "previously", "formerly", "in the past", "went through", "moved from", "migrated away from",
+    "switched from", "over", "enable", "turn on", "by mistake", "check if", "checks whether", "github recommends",
+    "until recently", "until 2024", "until June", "only for maintainers", "TODO",
+])
+def test_each_denial_and_doubt(words):
+    assert private_reporting(f"Please report, {OWN} then.", "o/r") == "named"
+    assert private_reporting(f"Please report, {OWN} {words} then.", "o/r") == "unclear"
+
+
+def test_who_opens_the_advisory_stands_before_it():
+    assert private_reporting("If you call the maintainers, open a security advisory.", "o/r") is None
+    assert private_reporting("If you find a hole, open a security advisory.", "o/r") == "named"
+
+
+def test_a_sentence_can_link_to_this_repository_and_another():
+    other = "https://github.com/x/y/security/advisories/new"
+    assert private_reporting(f"For y use {other}, else use {PVR} at {OWN}", "o/r") == "named"
+    assert private_reporting(f"Please use GitHub's {PVR}, {OWN}, or {other}", "o/r") == "named"
+    text = f"Please use GitHub's {PVR}, or [this](../../security/advisories/new), or {other}"
+    assert private_reporting(text, "o/r", of_owner=True) == "named"  # the words count, whatever the links are
+    assert private_reporting(f"For y see {other}, and here see {OWN}, but open a security advisory", "o/r") == "named"
+
+
+def test_only_what_was_named_can_be_taken_back():
+    text = "Use https://github.com/x/y/security/advisories/new. It is disabled."
+    assert private_reporting(text, "o/r") == "elsewhere"
+
+
+def test_a_number_of_two_digits_begins_a_list_item():
+    text = f"12. Do not use the forum. Use\n{PVR}."
+    assert private_reporting("12. Create a draft security advisory.", "o/r") is None
+    assert private_reporting(text, "o/r") == "named"
+
+
 def test_a_heading_ends_a_sentence_and_is_no_part_of_one():
     assert private_reporting("We do not\n\0Private vulnerability reporting\nanswer mail.", "o/r") is None
     assert private_reporting(f"Do not wait\n\0Next\nUse {PVR}.", "o/r") == "named"
@@ -168,12 +306,21 @@ def test_only_whole_addresses_of_this_repository_are_links():
         "https://github.com/o/r/pull/8a, https://github.com/o/r.js/pull/9, github.com/o/r/pull/3"
     )
     assert linked_changes(text, "o/r") == (15, 7)
+    assert linked_changes("~~https://github.com/o/r/pull/15~~ https://github.com/o/r/pull/7", "o/r") == (7,)
+
+
+def test_only_a_pair_of_two_tildes_strikes_text_through():
+    for text in ("~~~\nCodeQL\n~~~", "Title\n~~~~~~\nCodeQL\n~~~~~~", "about ~~ CodeQL", "~~a\n\nCodeQL~~"):
+        assert tools_named(text) == ("CodeQL",), text
 
 
 def test_tools_named():
     assert tools_named("Run codeql and `gosec`, not semgrep-like tools.") == ("CodeQL", "gosec")
-    assert tools_named("[bandit](x), Snyk\nCode, Semgrep") == ("Semgrep", "Snyk Code", "Bandit")
+    assert tools_named("[bandit](x), Snyk  Code, Semgrep") == ("Semgrep", "Snyk Code", "Bandit")
     assert tools_named("See github/codeql-action and Snyk.") == ()
+    assert tools_named("Tools: Snyk\nCode style: black") == ()
+    assert tools_named("Dependabot and Snyk\n\nCode is reviewed.") == ()
+    assert tools_named("We run ~~CodeQL~~ Semgrep.") == ("Semgrep",)
     assert ANALYSIS_TOOLS == ("CodeQL", "Semgrep", "Snyk Code", "Bandit", "gosec")
 
 
@@ -200,6 +347,26 @@ CERTUTIL_END = "CertUtil: -hashfile command completed successfully.\r\n"
     ("x-sha512_256.txt", f"{A}  x.zip\n", None),
     ("ripemd256sums", f"{A}  x.zip\n", None),
     ("sums", f"## BLAKE3\n{A}  x\n## SHA256\n{B}  y\n## SHA3-256\n{A}  z\n", {"y": {B}}),
+    ("sums", f"SHA256\n{A}  x\n\nSHA3-256\n{B}  x\n", {"x": {A}}),
+    ("sums", f"SHA3-256:\n{B}  x\nSHA-256:\n{A}  x\n", {"x": {A}}),
+    ("sums", f"**BLAKE2b**\n{B}  x\n", None),
+    ("sums", f"[sha3-256]\n{B}  x\n", None),
+    ("sums", f"SHA-3\n{B}  x\n", None),
+    ("sums", f"Keccak\n{B}  x\n", None),
+    ("sums", f"# BLAKE3\n# made by release.sh\n{B}  x\n", None),
+    ("sums", f"BLAKE3\nRelease 1.2 checksums\n{B}  x\n", None),
+    ("sums", f"Release 1.2 checksums\n{A}  x\n", {"x": {A}}),
+    ("sums", f"BLAKE3\nsha256-tool.zip:\n{B}  x\n", None),
+    ("sums", f"BLAKE3 {'-' * 1_000}\n{B}  x\n", None),
+    # A line that states a value is no heading.
+    ("sums", f"SHA3-256 (y) = {B}\n{A}  x\n{A}  blake3.zip\n{A}  z\n", {"x": {A}, "blake3.zip": {A}, "z": {A}}),
+    ("checksums.sm3", f"{B}  x\n", None),
+    ("sm3sums.txt", f"{B}  x\n", None),
+    ("checksums.gost", f"{B}  x\n", None),
+    ("checksums-k12.txt", f"{B}  x\n", None),
+    ("spasm3-checksums.txt", f"{A}  x\n", {"x": {A}}),
+    ("sums", f"{A}  {'x' * 1_000}\n{A}  y\n", {"y": {A}}),
+    ("sums", f"{A}  x\n" * 5_000, {"x": {A}}),
     ("sums", f"{A}  arm/x\n{B}  amd/x\n{A}  y\n", {"arm/x": {A}, "amd/x": {B}, "y": {A}}),
     ("sums", f"{A}  arm/x\n{A}  amd/x\n", {"x": {A}}),
     ("sums", f"{A}  ./x\n{B}  x\n", {"x": {A, B}}),
@@ -213,6 +380,11 @@ def test_compare_checksums():
     digests = {"x": f"sha256:{A}", "y": f"sha256:{A}", "z": None, "sums": f"sha256:{B}"}
     found = compare_checksums("sums", {"x": {A}, "y": {B}, "z": {A}, "gone": {A}, "sums": {A}}, digests)
     assert (found.agree, found.differ, found.unknown) == (("x",), ("y",), 1)
+
+
+def test_a_digest_of_another_algorithm_is_not_compared():
+    found = compare_checksums("sums", {"x": {A}}, {"x": f"sha512:{A}"})
+    assert (found.agree, found.differ, found.unknown) == ((), (), 0)
 
 
 def test_a_file_with_two_values_differs():
@@ -229,9 +401,21 @@ def filled(piece):
     "we will ", "we will open a security advisory ", "open a security advisory, ", "report a vulnerability, ",
     f"not public, {PVR}, ", "if ", "plan ", " - ", "rather than a ", "instead of ", "please ", "kindly ",
     "Use it. It is ", "# blake3\n", ": ", ":1.", "to report: ", "for a, ",
+    "~~", "~~ ", "~~~ ", "<s>", "~~\n ", "[a]: #/", "[a]: /\n[a]", "[a][b]", "[a]: /x (", "a-", "a.", "a.com ", "@",
+    "on the ",
+    "send a ", "send it to ", f"{PVR}, ", f"GitHub's {PVR}, ", f"{PVR} or a@b, ", f"{PVR} is now ", f"or use {PVR} ",
+    "until ", "github ", "不",
 ])
 def test_reading_a_policy_takes_time_that_grows_with_it(piece):
     read_fast(lambda size: private_reporting(filled(piece)(size), "o/r"))
+
+
+@pytest.mark.parametrize("piece", [
+    "*", "]", "](a)", "][a]", "][a](b)", "* ", " is now", " feature", " on the", " or", " or a@b", "~", "(", "'",
+])
+def test_reading_what_follows_a_mention_takes_time_that_grows_with_it(piece):
+    read_fast(lambda size: private_reporting(f"Please use {PVR}" + filled(piece)(size), "o/r"))
+    read_fast(lambda size: private_reporting(f"[a]: /b\n\nPlease use [{PVR}]" + filled(piece)(size), "o/r"))
 
 
 # Some patterns are only tried on a part of a sentence that holds a mention.
@@ -254,6 +438,9 @@ def test_reading_links_and_tools_takes_time_that_grows_with_the_text(piece):
     lambda n: "SHA256 hash of x:\n" * (n // 18),
     lambda n: "".join(f"{A}  {i}/x\n" for i in range(min(n // 72, 5_000))),
     lambda n: "a " * n,
-], ids=["names", "spaces", "brackets", "headers", "folders", "one-line"])
+    lambda n: "sha-2_\n" * (n // 7),
+    lambda n: f"x ({')= ' * 300}\n" * (n // 900),
+    lambda n: "blake3 sha256 " * (n // 14),
+], ids=["names", "spaces", "brackets", "headers", "folders", "one-line", "headings", "bsd", "long-heading"])
 def test_reading_checksums_takes_time_that_grows_with_them(text):
     read_fast(lambda size: checksums("sums", text(size)), SIZE)

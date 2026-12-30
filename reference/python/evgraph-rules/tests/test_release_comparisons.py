@@ -82,9 +82,9 @@ POLICY = [
     # What evgraph could not see does not change what it read.
     (policy_graph(compared_policy("named"), OFF, **CUT), NOT_MET, None, NAMES + "but it is switched off"),
     (policy_graph(compared_policy("unclear")), UNKNOWN, None,
-     "SECURITY.md mentions private reporting on GitHub, but evgraph could not tell whether it asks for it"),
+     "SECURITY.md mentions private reporting, but evgraph could not tell whether it asks for it on GitHub"),
     (policy_graph(compared_policy("unclear"), **UNREAD), UNKNOWN, None,
-     "SECURITY.md mentions private reporting on GitHub, but evgraph could not tell whether it asks for it"),
+     "SECURITY.md mentions private reporting, but evgraph could not tell whether it asks for it on GitHub"),
     (policy_graph(compared_policy()), NOT_MET, NOT_THERE, "Nothing to compare: " + NOT_NAMED),
     (policy_graph(compared_policy("elsewhere")), NOT_MET, NOT_THERE, "Nothing to compare: " + NOT_NAMED),
     (policy_graph(compared_policy(policies=2)), NOT_MET, NOT_THERE,
@@ -202,6 +202,9 @@ STANDARD = [
     # Only the tools that the standard names count.
     (standard_graph(SEMGREP, ran("CodeQL")), NOT_MET, NOT_THERE,
      f"docs/A.md names Semgrep. Evgraph did not recognize Semgrep {NOT_IN_RUNS}"),
+    # The document that evgraph did not see could name another tool, and changes nothing about this one.
+    (standard_graph(SEMGREP, ran("CodeQL"), listing=UNREAD), NOT_MET, NOT_THERE,
+     f"docs/A.md names Semgrep. Evgraph did not recognize Semgrep {NOT_IN_RUNS}"),
     (standard_graph(SEMGREP, ran("Semgrep", "failed")), UNKNOWN, None,
      "docs/A.md names Semgrep. A step that names Semgrep failed in a workflow for the released commit; evgraph "
      "cannot tell whether the tool found a problem or something else went wrong"),
@@ -272,6 +275,7 @@ DECISIONS = [
      MERGED_7 + ", and 3 more records link to merged pull requests"),
     # A merged change settles it, whatever else was not seen.
     (decision_graph(merged=[(7, A)], result="did-not-look", not_shown=1, listing=CUT), MET, None, MERGED_7),
+    (decision_graph(merged=[(7, A)], result="incomplete", linked=25), MET, None, MERGED_7),
     (decision_graph(result="did-not-look", not_merged=[(8, B)], files=[UNREAD_RECORD]), UNKNOWN, DID_NOT,
      "Could not compare: evgraph did not read every security decision record"),
     (decision_graph(result="did-not-look", records=0, files=[UNREAD_RECORD]), UNKNOWN, DID_NOT,

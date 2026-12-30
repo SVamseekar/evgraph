@@ -45,6 +45,7 @@ from evgraph.adapters._project_files import (
     exact_versions,
     release_file_kind,
 )
+from evgraph.adapters._package_sites import PACKAGE_FILES
 from evgraph.adapters._records import WORKFLOW_PATH
 from evgraph.adapters._sbom import lockfile_kind
 
@@ -108,6 +109,16 @@ class Lockfile:
 
 
 @dataclass(frozen=True)
+class PackageFile:
+    """A file in the top folder that can name the package of the repository. It was not read; see package_texts."""
+
+    path: str
+    blob: str
+    size: int | None
+    is_link: bool
+
+
+@dataclass(frozen=True)
 class TextChange:
     """The last change to the text of a document, which can be sections of a file."""
 
@@ -129,6 +140,7 @@ class FilesRead:
     # Path and text of each workflow file that is no link. The text is None if it did not come whole.
     workflows: tuple[tuple[str, str | None], ...] = field(default=(), repr=False)
     lockfiles: tuple[Lockfile, ...] = ()  # in every folder, go.mod among them
+    package_files: tuple[PackageFile, ...] = ()
     test_folders: tuple[str, ...] = ()  # those in the top folder
     test_folders_not_followed: tuple[str, ...] = ()  # links and submodules there with such a name
 
@@ -397,6 +409,11 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
             for entry in entries
             if (name := posixpath.basename(entry["path"])) in LOCKFILES or lockfile_kind(name) is not None
         ),
+        package_files=tuple(
+            PackageFile(entry["path"], entry["sha"], entry.get("size"), _is_link(entry))
+            for entry in entries
+            if entry["path"] in PACKAGE_FILES
+        ),
         test_folders=tuple(sorted(folders & _TEST_FOLDERS)),
         test_folders_not_followed=tuple(
             entry["path"]
@@ -404,6 +421,13 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
             if entry["path"] in _TEST_FOLDERS and (_is_link(entry) or entry["mode"] == _SUBMODULE)
         ),
     )
+
+
+def package_texts(client: Any, repo: str, files: FilesRead) -> dict[str, str | None]:
+    """The text of each package file. None if it is a link or too large, or if it did not come."""
+    entries = [{"path": f.path, "sha": f.blob, "size": f.size} for f in files.package_files if not f.is_link]
+    texts = read_optional(lambda: _read_texts(client, repo, entries), None).answer or {}
+    return {file.path: texts.get(file.path) for file in files.package_files}
 
 
 def _trimmed(text: str) -> str:

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from evgraph.adapters import _code_owners
+from evgraph.adapters import _code_owners, _package_sites
 from evgraph.adapters._github_client import GitHubError, GitHubNotFound
 from evgraph.adapters._github_files import FoundFile
 from evgraph.adapters.github_release import GitHubReleaseAdapter, GitHubReleaseSource, _sbom_attributes
@@ -31,6 +31,7 @@ from github_fakes import (
     review,
     sha,
 )
+from site_fakes import SiteOpener, github, npm_provenance, npm_routes, pypi_routes
 
 A, B = "a" * 64, "b" * 64
 LATE = "2026-01-11T00:00:00Z"
@@ -38,7 +39,7 @@ EARLY = "2026-01-05T00:00:00Z"
 NAMED = "Use private vulnerability reporting."
 PLACES = (
     "policy-comparison", "checksum-comparison", "sbom-comparison", "code-owner-comparison",
-    "coding-standard-comparison", "decision-comparison",
+    "coding-standard-comparison", "decision-comparison", "package-sites",
 )
 
 
@@ -800,3 +801,116 @@ def test_without_a_framework_nothing_is_compared():
     assert not {f"lookup_{place}" for place in PLACES} & {node.id for node in graph.nodes}
     extra = {"asset:1", "asset:2", LOCK_BLOB, "pullRequest:7", OWNER, "/repos/o/r/releases/1/assets"}
     assert not extra & set(client.requests)
+
+
+# --- PyPI and npm ---
+
+PYPROJECT = {"pyproject.toml": '[project]\nname = "x"\ndynamic = ["version"]\n'}
+PACKAGE_JSON = {"package.json": '{"name": "@s/x", "version": "1.1.0"}'}
+
+
+@pytest.fixture
+def sites(monkeypatch):
+    """Stands for PyPI and npm. Its routes can be changed."""
+    opener = SiteOpener({
+        **pypi_routes("x", {"x-1.1.0.tar.gz": github("o/r")}, "1.1.0"),
+        **npm_routes("@s/x", npm_provenance("@s/x", "1.1.0", commit=sha("new")), version="1.1.0"),
+    })
+    monkeypatch.setattr(_package_sites, "build_opener", lambda: opener)
+    return opener
+
+
+def packages_of(files=None, *, on=True, change=None, **options):
+    """The lookup, and what GitHub was asked."""
+    routes = range_routes([commit("a")])
+    add_files(routes, files or {}, **options)
+    if change:
+        change(routes)
+    client = FakeClient(routes)
+    graph = GitHubReleaseAdapter().scan(client, GitHubReleaseSource("o/r", extended=True, package_sites=on))
+    return {k: v for k, v in lookup(graph, "package-sites").items() if k != "place"}, client.requests
+
+
+def test_the_packages_of_the_release(sites):
+    found, _ = packages_of(PYPROJECT | PACKAGE_JSON)
+    assert (found["result"], found["unread_files"], found["as_of"]) == ("looked", [], "scan")
+    assert found["files"] == ["package.json", "pyproject.toml"]
+    npm, pypi = found["packages"]
+    assert npm == {
+        "site": "npm", "name": "@s/x", "version": "1.1.0", "result": "published", "repositories": ["o/r"],
+        "other_origins": [], "commits": [sha("new")], "files": 1, "asked": 1, "with_provenance": 1, "all_read": True,
+    }
+    assert (pypi["site"], pypi["name"], pypi["repositories"], pypi["commits"]) == ("PyPI", "x", ["o/r"], [])
+    assert {request.full_url for request in sites.requests} == set(sites.routes)
+
+
+def test_no_site_is_asked_without_the_option(sites):
+    found, asked = packages_of(PYPROJECT | PACKAGE_JSON, on=False)
+    assert found == {"result": "did-not-look", "files": [], "unread_files": [], "packages": []}
+    assert sites.requests == []
+    assert not {f"object:{blob_id(path)}" for path in PYPROJECT | PACKAGE_JSON} & set(asked)
+
+
+@pytest.mark.parametrize("files", [
+    {}, {"reference/pyproject.toml": PYPROJECT["pyproject.toml"], "a/package.json": PACKAGE_JSON["package.json"]},
+    {"package.json": '{"name": "x", "version": "9.9.9"}'}, {"pyproject.toml": "[tool.x]\n"},
+])
+def test_no_package_in_the_top_folder(sites, files):
+    found, _ = packages_of(files)
+    top = [path for path in files if "/" not in path]
+    assert found == {"result": "looked", "files": top, "unread_files": [], "packages": []}
+    assert sites.requests == []
+
+
+def too_large(routes):
+    for entry in routes[f"/repos/o/r/git/trees/{sha('new')}"]["tree"]:
+        entry["size"] = 600_000
+
+
+def text_of_package_json(answer):
+    def change(routes):
+        routes[f"object:{blob_id('package.json')}"] = answer
+
+    return change
+
+
+@pytest.mark.parametrize("files, options", [
+    ({}, {"links": {"package.json": '{"name": "x", "version": "1.1.0"}'}}),
+    (PACKAGE_JSON, {"change": too_large}),
+    (PACKAGE_JSON, {"change": text_of_package_json({"text": "{}", "isTruncated": True})}),
+    (PACKAGE_JSON, {"change": text_of_package_json({"text": None, "isTruncated": False})}),
+    (PACKAGE_JSON, {"change": text_of_package_json(refused(BY_INTEGRATION))}),
+    ({"package.json": "{"}, {}),
+], ids=["link", "large", "cut", "binary", "refused", "form"])
+def test_a_package_file_that_was_not_read(sites, files, options):
+    found, _ = packages_of(files, **options)
+    assert found == {
+        "result": "incomplete", "files": ["package.json"], "unread_files": ["package.json"], "packages": []}
+    assert sites.requests == []
+
+
+def test_a_cut_listing_can_hide_a_package_file(sites):
+    assert packages_of(PYPROJECT, truncated=True)[0]["result"] == "incomplete"
+    assert packages_of(PYPROJECT | PACKAGE_JSON, truncated=True)[0]["result"] == "looked"
+
+
+def test_no_email_address_of_a_publisher_enters_the_graph(sites):
+    sites.routes.update(pypi_routes("x", {"x-1.1.0.tar.gz": {"kind": "Google", "email": "jo@example.com"}}, "1.1.0"))
+    found, _ = packages_of(PYPROJECT)
+    assert found["packages"][0]["other_origins"] == ["a Google account"]
+    assert "example.com" not in json.dumps(found)
+
+
+def test_an_error_of_a_site_stops_the_report_and_names_it(sites):
+    for url in [url for url in sites.routes if "npmjs" in url]:
+        sites.routes[url] = 500
+    with pytest.raises(AdapterError, match="npm answered with status 500.*--package-sites"):
+        packages_of(PYPROJECT | PACKAGE_JSON)
+
+
+def test_a_plain_report_asks_no_site(sites):
+    routes = range_routes([commit("a")])
+    add_files(routes, PYPROJECT)
+    source = GitHubReleaseSource("o/r", package_sites=True)
+    graph = GitHubReleaseAdapter().scan(FakeClient(routes), source)
+    assert sites.requests == [] and "lookup_package-sites" not in {node.id for node in graph.nodes}

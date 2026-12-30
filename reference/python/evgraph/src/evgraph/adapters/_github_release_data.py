@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from evgraph.adapters._github_files import FilesRead, TextChange
     from evgraph.adapters._github_records import SettingsRead, VulnerabilitiesRead
     from evgraph.adapters._github_tools import ToolsRead
+    from evgraph.adapters._package_sites import SiteClient
 
 MAX_COMMITS = 1000
 
@@ -601,9 +602,13 @@ def _read_checks(client: Any, repo: str, shas: set[str]) -> dict[str, tuple[Chec
 
 
 def fetch_release(
-    client: Any, repo: str, tag: str | None, since: str | None, extended: bool = False
+    client: Any, repo: str, tag: str | None, since: str | None, extended: bool = False,
+    sites: SiteClient | None = None,
 ) -> ReleaseSnapshot:
-    """Everything the rules need about one release. `extended` adds the reads a framework report asks about."""
+    """Everything the rules need about one release. `extended` adds the reads a framework report asks about.
+
+    With `sites` these include PyPI and npm.
+    """
     private = False  # not known until the repository is read
     try:
         record = client.get(f"/repos/{repo}")
@@ -621,7 +626,7 @@ def fetch_release(
             # The last of these, because GitHub may refuse most of what they read.
             snapshot = replace(snapshot, settings=read_settings(client, snapshot, record["default_branch"]))
             snapshot = replace(snapshot, vulnerabilities=read_vulnerabilities(client, snapshot))
-            snapshot = replace(snapshot, comparisons=read_comparisons(client, snapshot))
+            snapshot = replace(snapshot, comparisons=read_comparisons(client, snapshot, sites))
     except GitHubRefused as exc:
         raise GitHubError(required_read_message(exc, private=private), status=exc.status) from exc
     if not extended:

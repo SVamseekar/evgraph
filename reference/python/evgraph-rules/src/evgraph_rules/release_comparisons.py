@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from evgraph_core import EvidenceGraph, EvidenceLevel, EvidenceNode, EvidenceStrength, Finding, Outcome
+from evgraph_core import EvidenceGraph, EvidenceLevel, EvidenceNode, EvidenceStrength, Finding, Outcome, Reason
 
 from evgraph_rules._release_graph import (
     MAX_LISTED,
@@ -616,3 +616,91 @@ class SecurityDecisionChangeMergedRule(_DocumentComparisonRule):
         return not_there(
             f"{_NOTHING}evgraph recognized no link to a pull request of this repository in the {records}"
         )
+
+
+_PACKAGE_FILES = ("pyproject.toml", "package.json")
+_NO_PACKAGE = "evgraph recognized no package name with the version of this release in the top folder"
+
+
+class PackageSiteNamesRepositoryRule(_ComparisonRule):
+    """PyPI or npm lists provenance for the package of the release that names this repository, and no other origin.
+
+    If npm's provenance names a commit, it must be the released one. It does not show that the provenance is genuine:
+    evgraph checks no signature. The answer is that of today.
+    """
+
+    id = "package-site-names-repository"
+    name = "PyPI or npm lists provenance that names this repository"
+    places = ("package-sites", "files")
+
+    def _answer(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
+        found, listing = lookup.attributes, release.lookup("files")
+        if found["result"] == "did-not-look":
+            why = "PyPI and npm were not checked. The option --package-sites switches this on"
+            return did_not_look(why), [lookup]
+        not_seen = [name for name in _PACKAGE_FILES if name not in found["files"]]
+        is_cut = bool(not_seen) and listing.attributes["result"] == "incomplete"
+        no_name = f"could not tell the package name from {listed(found['unread_files'])}"
+        if not found["packages"]:
+            if found["unread_files"]:
+                return did_not_look(f"{_COULD_NOT}evgraph {no_name}"), [lookup]
+            if is_cut:
+                return did_not_look(f"{_COULD_NOT}{PARTIAL_LISTING}, and {_NO_PACKAGE}"), [lookup, listing]
+            return not_there(_NOTHING + _NO_PACKAGE), [lookup]
+
+        answers = [self._package(package, release.target.attributes) for package in found["packages"]]
+        outcome, _, reason = min(answers, key=self._rank)
+        sentences = [statement for _, statement, _ in answers]
+        if found["unread_files"]:
+            sentences.append(f"Evgraph {no_name}")
+        if reason is not Reason.NOT_THERE:
+            return (outcome, ". ".join(sentences), reason), [lookup]
+        if is_cut:
+            sentences.append(f"Evgraph may not have seen {listed(not_seen)}, because {PARTIAL_LISTING}")
+        statement = ". ".join(sentences)
+        judge = did_not_look if is_cut or found["unread_files"] else not_there
+        return judge(statement), [lookup, listing] if is_cut else [lookup]
+
+    @staticmethod
+    def _rank(answer: Answer) -> int:
+        """A disagreement counts first, then an agreement, then what evgraph could not tell."""
+        outcome, _, reason = answer
+        if outcome is Outcome.EXPECTATION_NOT_MET:
+            return 0 if reason is None else 3
+        return 1 if outcome is Outcome.EXPECTATION_MET else 2
+
+    @staticmethod
+    def _package(package: dict, target: dict) -> Answer:
+        """What the site lists for one package, in one or two sentences."""
+        site, name, result = package["site"], f"{package['name']} {package['version']}", package["result"]
+        files, asked = package["files"], package["asked"]
+        if result == "absent":  # npm answers so for a private package too
+            return not_there(f"{site} shows no {name}")
+        if result == "unreadable":
+            return did_not_look(f"Evgraph could not read the answer of {site} about {name}")
+        if result == "no-provenance":
+            if asked < files:
+                which = f"the first {asked} of {files} files of {name}"
+                return did_not_look(f"{site} lists no provenance for {which}. Evgraph did not ask about the others")
+            return not_there(f"{site} lists no provenance for {name}")
+
+        names = f"{site} lists provenance for {name} that names"
+        others = [repo for repo in package["repositories"] if repo.lower() != target["repo"].lower()]
+        is_named = len(others) < len(package["repositories"])
+        if others := [*others, *package["other_origins"]]:
+            return speaks_against(f"{names} {listed(others)}, not {'only ' if is_named else ''}{target['repo']}")
+        released, commits = target["commit_sha"], package["commits"]
+        if other_commits := [commit[:7] for commit in commits if commit != released]:
+            only = "only " if released in commits else ""
+            return speaks_against(
+                f"{names} this repository, but commit {listed(other_commits)}, not {only}{released[:7]}"
+            )
+        statement = f"{names} this repository" + (" and the released commit" if commits else "")
+        if site == "PyPI":
+            of = _count(files, "file") if asked == files else f"the first {asked} files"
+            statement += f", for {package['with_provenance']} of {of}"
+        if asked < files:
+            statement += f". Evgraph did not ask about {files - asked} more"
+        if not package["all_read"]:
+            return did_not_look(f"{statement}. Evgraph could not read all provenance that {site} lists for it")
+        return met(statement)

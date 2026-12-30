@@ -5,7 +5,8 @@ import subprocess
 import pytest
 
 from evgraph import reporters, scan_release
-from evgraph.adapters._github_client import GitHubError, repo_from_git_remote
+from evgraph.adapters import _package_sites
+from evgraph.adapters._github_client import GitHubClient, GitHubError, repo_from_git_remote
 from evgraph.packs import PackError, read_pack
 from evgraph.reporters import (
     framework_text_reporter,
@@ -16,8 +17,9 @@ from evgraph.reporters import (
     text_reporter,
 )
 from evgraph_core import AdapterError
-from github_fakes import FakeClient, add_pull, check_run, commit, range_routes, review
+from github_fakes import FakeClient, add_files, add_pull, blob_id, check_run, commit, range_routes, review
 from pack_files import catalog, raw, rule, task
+from site_fakes import SiteOpener, github, pypi_routes
 
 
 # `evgraph.scan` is also the name of a function, so the module is looked up by its path.
@@ -241,3 +243,58 @@ def test_an_open_alert_gives_no_report(fake_github):
     with pytest.raises(AdapterError) as error:
         alert_report(fake_github, alert("fixed"), alert("open"))
     assert not any(word in str(error.value) for word in OPEN_WORDS)
+
+
+# --- PyPI and npm ---
+
+TOKEN = "ghp_secret123"
+SITE_PACK = read_pack(raw(catalog(task("D.1", rule("package-site-names-repository")))), "demo/demo.json")
+
+
+def test_the_option_needs_a_framework(fake_github):
+    for framework in (None, "none"):
+        with pytest.raises(ValueError) as error:
+            scan_release(repo="o/r", token="t", framework=framework, package_sites=True)
+        assert str(error.value) == "--package-sites needs a framework"
+    assert fake_github.requests == []
+
+
+@pytest.fixture
+def sites(fake_github, monkeypatch):
+    """Stands for PyPI, which has the package of the release."""
+    add_files(fake_github.routes, {"pyproject.toml": '[project]\nname = "x"\nversion = "1.1.0"\n'})
+    opener = SiteOpener(pypi_routes("x", {"x-1.1.0.tar.gz": github("o/r")}, "1.1.0"))
+    monkeypatch.setattr(_package_sites, "build_opener", lambda: opener)
+    return opener
+
+
+def site_text(**options):
+    return " ".join(scan_release(repo="o/r", token=TOKEN, framework=SITE_PACK, **options).to_text().split())
+
+
+def test_the_option_asks_the_site(sites):
+    assert "PyPI lists provenance for x 1.1.0 that names this repository, for 1 of 1 file" in site_text(package_sites=True)
+    assert len(sites.requests) == 2
+
+
+def test_no_site_is_asked_without_the_option(sites, fake_github):
+    assert "PyPI and npm were not checked. The option --package-sites switches this on" in site_text()
+    assert sites.requests == []
+    assert f"object:{blob_id('pyproject.toml')}" not in fake_github.requests
+
+
+def test_no_token_reaches_a_package_site(sites, fake_github, monkeypatch):
+    monkeypatch.setenv("GH_TOKEN", TOKEN)
+    monkeypatch.setenv("GITHUB_TOKEN", TOKEN)
+    site_text(package_sites=True)
+    assert sites.requests
+    for request in sites.requests:
+        assert {name for name, _ in request.header_items()} == {"User-agent", "Accept"}
+        assert request.data is None
+        assert TOKEN not in request.full_url + repr(request.header_items())
+        assert not any(word in request.full_url for word in ("o/r", "github"))
+
+
+def test_the_two_clients_share_no_opener(real_site_opener):
+    first, second = GitHubClient(TOKEN)._opener, real_site_opener()
+    assert first is not second and TOKEN not in repr(vars(second))

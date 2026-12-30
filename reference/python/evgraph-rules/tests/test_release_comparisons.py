@@ -7,6 +7,7 @@ from evgraph_rules import (
     ChecksumFileAgreesWithGitHubRule,
     CodeOwnerApprovedChangeRule,
     CodingStandardToolRanRule,
+    PackageSiteNamesRepositoryRule,
     SbomAgreesWithLockfileRule,
     SecurityDecisionChangeMergedRule,
     SecurityPolicyAgreesWithSettingRule,
@@ -21,8 +22,10 @@ from release_graphs import (
     compared_policy,
     compared_sbom,
     compared_standard,
+    listed_package,
     owned_files,
     owned_pull,
+    package_sites,
     pull,
     release_graph,
     review,
@@ -42,6 +45,7 @@ RULES = {
     CodeOwnerApprovedChangeRule: "code-owner-approved-change",
     CodingStandardToolRanRule: "coding-standard-tool-ran",
     SecurityDecisionChangeMergedRule: "security-decision-change-merged",
+    PackageSiteNamesRepositoryRule: "package-site-names-repository",
 }
 
 
@@ -632,9 +636,101 @@ def test_one_record_is_not_credited_with_the_links_of_another():
     assert statement == MERGED_7 + ", and 1 more record links to a merged pull request"
 
 
+# --- PyPI and npm ---
+
+
+def sites_graph(*packages, listing=None, **found):
+    lookups = {"package-sites": package_sites(*packages, **found), "files": {**LISTING, **(listing or {})}}
+    return release_graph([pull()], lookups=lookups)
+
+
+def without(result, site="PyPI", **more):
+    empty = {"repositories": [], "commits": [], "with_provenance": 0}
+    return listed_package(site, result=result, **{**empty, **more})
+
+
+PYPI_X, NPM_X = listed_package(), listed_package("npm")
+BOTH = ("pyproject.toml", "package.json")
+FROM_X = "PyPI lists provenance for x 1.0.0 that names"
+NPM_FROM_X = "npm lists provenance for x 1.0.0 that names"
+AGREES, NPM_AGREES = f"{FROM_X} this repository, for 2 of 2 files", f"{NPM_FROM_X} this repository and the released commit"
+NO_NAME = "evgraph recognized no package name with the version of this release in the top folder"
+NOT_ALL = "Evgraph could not read all provenance that PyPI lists for it"
+UNREAD_JSON = "Evgraph could not tell the package name from package.json"
+FASTIFY = {"name": "fastify", "version": "5.12.10"}
+
+PACKAGES = [
+    (sites_graph(PYPI_X), MET, None, AGREES),
+    (sites_graph(result="did-not-look", files=()), UNKNOWN, DID_NOT,
+     "PyPI and npm were not checked. The option --package-sites switches this on"),
+    # That a file list was cut does not matter then.
+    (sites_graph(result="did-not-look", files=(), listing=CUT), UNKNOWN, DID_NOT,
+     "PyPI and npm were not checked. The option --package-sites switches this on"),
+    (sites_graph(listed_package(repositories=["O/R"])), MET, None, AGREES),
+    (sites_graph(listed_package(with_provenance=1)), MET, None, f"{FROM_X} this repository, for 1 of 2 files"),
+    (sites_graph(listed_package(files=1, asked=1, with_provenance=1)), MET, None,
+     f"{FROM_X} this repository, for 1 of 1 file"),
+    (sites_graph(listed_package(files=25, asked=20, with_provenance=18)), MET, None,
+     f"{FROM_X} this repository, for 18 of the first 20 files. Evgraph did not ask about 5 more"),
+    (sites_graph(NPM_X), MET, None, NPM_AGREES),
+    (sites_graph(listed_package("npm", commits=[])), MET, None, f"{NPM_FROM_X} this repository"),
+    (sites_graph(listed_package("npm", repositories=["a/b"])), NOT_MET, None, f"{NPM_FROM_X} a/b, not o/r"),
+    (sites_graph(listed_package(repositories=["a/b", "o/r"])), NOT_MET, None, f"{FROM_X} a/b, not only o/r"),
+    (sites_graph(listed_package(repositories=[], other_origins=["a GitLab repository"])), NOT_MET, None,
+     f"{FROM_X} a GitLab repository, not o/r"),
+    (sites_graph(listed_package(repositories=["a/b"], all_read=False)), NOT_MET, None, f"{FROM_X} a/b, not o/r"),
+    (sites_graph(listed_package("npm", commits=["b" * 40])), NOT_MET, None,
+     f"{NPM_FROM_X} this repository, but commit bbbbbbb, not head"),
+    (sites_graph(listed_package("npm", commits=["b" * 40, "head"])), NOT_MET, None,
+     f"{NPM_FROM_X} this repository, but commit bbbbbbb, not only head"),
+    (sites_graph(listed_package(with_provenance=1, all_read=False)), UNKNOWN, DID_NOT,
+     f"{FROM_X} this repository, for 1 of 2 files. {NOT_ALL}"),
+    (sites_graph(without("no-provenance", "npm", **FASTIFY)), NOT_MET, NOT_THERE,
+     "npm lists no provenance for fastify 5.12.10"),
+    (sites_graph(without("no-provenance", files=25, asked=20)), UNKNOWN, DID_NOT,
+     "PyPI lists no provenance for the first 20 of 25 files of x 1.0.0. Evgraph did not ask about the others"),
+    (sites_graph(without("absent")), NOT_MET, NOT_THERE, "PyPI shows no x 1.0.0"),
+    (sites_graph(without("unreadable", "npm")), UNKNOWN, DID_NOT,
+     "Evgraph could not read the answer of npm about x 1.0.0"),
+    (sites_graph(), NOT_MET, NOT_THERE, f"Nothing to compare: {NO_NAME}"),
+    # Several packages: a disagreement counts first, then an agreement, then what could not be read.
+    (sites_graph(PYPI_X, listed_package("npm", repositories=["a/b"])), NOT_MET, None,
+     f"{AGREES}. {NPM_FROM_X} a/b, not o/r"),
+    (sites_graph(without("unreadable"), NPM_X), MET, None,
+     f"Evgraph could not read the answer of PyPI about x 1.0.0. {NPM_AGREES}"),
+    (sites_graph(without("absent"), without("unreadable", "npm")), UNKNOWN, DID_NOT,
+     "PyPI shows no x 1.0.0. Evgraph could not read the answer of npm about x 1.0.0"),
+    (sites_graph(without("absent"), without("no-provenance", "npm")), NOT_MET, NOT_THERE,
+     "PyPI shows no x 1.0.0. npm lists no provenance for x 1.0.0"),
+    # A package file that was not read, or that evgraph may not have seen.
+    (sites_graph(files=("package.json",), unread_files=("package.json",)), UNKNOWN, DID_NOT,
+     "Could not compare: evgraph could not tell the package name from package.json"),
+    (sites_graph(files=BOTH, unread_files=BOTH), UNKNOWN, DID_NOT,
+     "Could not compare: evgraph could not tell the package name from pyproject.toml and package.json"),
+    (sites_graph(without("absent"), files=BOTH, unread_files=("package.json",)), UNKNOWN, DID_NOT,
+     f"PyPI shows no x 1.0.0. {UNREAD_JSON}"),
+    (sites_graph(PYPI_X, files=BOTH, unread_files=("package.json",)), MET, None, f"{AGREES}. {UNREAD_JSON}"),
+    (sites_graph(files=(), listing=CUT), UNKNOWN, DID_NOT, f"Could not compare: {WHY_CUT}, and {NO_NAME}"),
+    (sites_graph(files=BOTH, listing=CUT), NOT_MET, NOT_THERE, f"Nothing to compare: {NO_NAME}"),
+    (sites_graph(without("absent"), listing=CUT), UNKNOWN, DID_NOT,
+     f"PyPI shows no x 1.0.0. Evgraph may not have seen package.json, because {WHY_CUT}"),
+    (sites_graph(PYPI_X, listing=CUT), MET, None, AGREES),
+]
+
+
+@pytest.mark.parametrize("graph, outcome, reason, statement", PACKAGES)
+def test_package_sites(graph, outcome, reason, statement):
+    assert answer(PackageSiteNamesRepositoryRule, graph) == (outcome, reason, statement)
+
+
+def test_no_answer_about_a_package_site_claims_too_much():
+    assert not any(word in statement.lower() for *_, statement in PACKAGES
+                   for word in ("valid", "verified", "genuine", "signed", "built"))
+
+
 # --- all of them ---
 
-ALL = [*POLICY, *CHECKSUMS, *SBOMS, *CODE_OWNERS, *STANDARD, *DECISIONS]
+ALL = [*POLICY, *CHECKSUMS, *SBOMS, *CODE_OWNERS, *STANDARD, *DECISIONS, *PACKAGES]
 
 
 def test_a_disagreement_has_no_reason_and_the_rest_has_one():
@@ -642,6 +738,7 @@ def test_a_disagreement_has_no_reason_and_the_rest_has_one():
     assert disagreements and all(
         "but it is switched off" in each or "another SHA-256" in each or "not merged before the release" in each
         or "not so: " in each or "counted no approval by a named owner" in each
+        or " lists provenance for " in each and ", not " in each
         for each in disagreements
     )
     assert all(reason is None for _, outcome, reason, _ in ALL if outcome is MET)
@@ -668,6 +765,7 @@ def test_rules_are_silent_without_their_lookup(rule):
     (CodeOwnerApprovedChangeRule, ("code-owner-comparison", "files")),
     (CodingStandardToolRanRule, ("coding-standard-comparison", "files", "security-tools")),
     (SecurityDecisionChangeMergedRule, ("decision-comparison", "files")),
+    (PackageSiteNamesRepositoryRule, ("package-sites", "files")),
 ])
 def test_each_lookup_is_needed(rule, places):
     lookups = {
@@ -675,7 +773,7 @@ def test_each_lookup_is_needed(rule, places):
         "checksum-comparison": compared_checksums(agree=1), "sbom-comparison": compared_sbom(RUST),
         "code-owner-comparison": compared_owners(), "coding-standard-comparison": SEMGREP,
         "security-tools": {"result": "not-allowed", "named": [], "runs": None},
-        "decision-comparison": compared_decisions(),
+        "decision-comparison": compared_decisions(), "package-sites": package_sites(),
     }
     assert only(rule, release_graph([pull()], lookups={place: lookups[place] for place in places}))
     for missing in places:
@@ -685,7 +783,7 @@ def test_each_lookup_is_needed(rule, places):
 
 POLICY_RULE, STANDARD_RULE = SecurityPolicyAgreesWithSettingRule, CodingStandardToolRanRule
 DECISION_RULE, SBOM_RULE = SecurityDecisionChangeMergedRule, SbomAgreesWithLockfileRule
-OWNER_RULE = CodeOwnerApprovedChangeRule
+OWNER_RULE, SITE_RULE = CodeOwnerApprovedChangeRule, PackageSiteNamesRepositoryRule
 
 
 @pytest.mark.parametrize("rule, graph, cited", [
@@ -723,6 +821,9 @@ OWNER_RULE = CodeOwnerApprovedChangeRule
     (STANDARD_RULE, standard_graph(SEMGREP, ran("Semgrep")), ["lookup_coding-standard-comparison", "toolrun_1_1"]),
     (STANDARD_RULE, standard_graph(SEMGREP), ["lookup_coding-standard-comparison", "lookup_security-tools"]),
     (STANDARD_RULE, standard_graph(compared_standard()), ["lookup_coding-standard-comparison"]),
+    (SITE_RULE, sites_graph(NPM_X, listing=CUT), ["lookup_package-sites"]),
+    (SITE_RULE, sites_graph(listing=CUT), ["lookup_package-sites", "lookup_files"]),
+    (SITE_RULE, sites_graph(), ["lookup_package-sites"]),
     (DECISION_RULE, decision_graph(merged=[(7, A)]), ["lookup_decision-comparison"]),
     (DECISION_RULE, decision_graph(records=0, listing=CUT), ["lookup_files"]),
     (DECISION_RULE, decision_graph(not_merged=[(8, A)], listing=CUT), ["lookup_decision-comparison", "lookup_files"]),
@@ -738,11 +839,11 @@ def test_rules_say_how_they_know():
         assert rule_strength(rule()) is EvidenceStrength.CROSS_CHECKED
         assert points[rule_id.replace("-", "_")].load() is rule
     # Checksums are compared value by value. The others rest on what evgraph recognized in a text.
-    first = [rows[0][0] for rows in (POLICY, CHECKSUMS, SBOMS, CODE_OWNERS, STANDARD, DECISIONS)]
+    first = [rows[0][0] for rows in (POLICY, CHECKSUMS, SBOMS, CODE_OWNERS, STANDARD, DECISIONS, PACKAGES)]
     levels = [only(rule, graph).level for rule, graph in zip(RULES, first)]
     assert levels == [
         EvidenceLevel.HEURISTIC, EvidenceLevel.CONSISTENCY, EvidenceLevel.CONSISTENCY, EvidenceLevel.CONSISTENCY,
-        EvidenceLevel.HEURISTIC, EvidenceLevel.HEURISTIC]
+        EvidenceLevel.HEURISTIC, EvidenceLevel.HEURISTIC, EvidenceLevel.CONSISTENCY]
 
 
 def test_advisories_are_found_only():

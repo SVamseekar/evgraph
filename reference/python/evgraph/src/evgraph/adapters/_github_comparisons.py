@@ -1,7 +1,7 @@
 """Reads the records that documents and files are compared with, and compares them.
 
 What GitHub does not show is counted as not read or not shown. A rate limit, a failure of the network or an
-unexpected answer raises GitHubError, as in the other reads.
+unexpected answer raises GitHubError, as in the other reads. A failure of PyPI or npm raises PackageSiteError.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from evgraph.adapters._comparisons import (
 )
 from evgraph.adapters._documents import section_texts, whole_text
 from evgraph.adapters._github_client import GitHubError, GitHubNotFound
-from evgraph.adapters._github_files import FilesRead, FoundFile, Lockfile, ReleaseFile
+from evgraph.adapters._github_files import FilesRead, FoundFile, Lockfile, ReleaseFile, package_texts
 from evgraph.adapters._github_release_data import (
     PARALLEL_REQUESTS,
     PULLS_PER_QUERY,
@@ -38,6 +38,7 @@ from evgraph.adapters._github_release_data import (
     parse_github_time,
     read_optional,
 )
+from evgraph.adapters._package_sites import PACKAGE_FILES, SiteAnswer, SiteClient, ask_site, package_of
 from evgraph.adapters._sbom import (
     LOCKFILE_KINDS,
     Locked,
@@ -136,6 +137,14 @@ class DecisionComparison:
 
 
 @dataclass(frozen=True)
+class PackageSiteComparison:
+    result: str
+    files: tuple[str, ...]
+    unread_files: tuple[str, ...]
+    packages: tuple[SiteAnswer, ...]
+
+
+@dataclass(frozen=True)
 class Comparisons:
     policy: PolicyComparison
     checksums: ChecksumComparison
@@ -143,10 +152,11 @@ class Comparisons:
     code_owners: CodeOwnerComparison
     coding_standard: CodingStandardComparison
     decisions: DecisionComparison
+    package_sites: PackageSiteComparison
 
 
-def read_comparisons(client: Any, snapshot: ReleaseSnapshot) -> Comparisons:
-    """Needs the files of the snapshot."""
+def read_comparisons(client: Any, snapshot: ReleaseSnapshot, sites: SiteClient | None = None) -> Comparisons:
+    """Needs the files of the snapshot. Without `sites`, PyPI and npm are not asked."""
     return Comparisons(
         policy=_policy(snapshot.repo, snapshot.files),
         checksums=_checksum_files(client, snapshot.repo, snapshot.files),
@@ -154,6 +164,7 @@ def read_comparisons(client: Any, snapshot: ReleaseSnapshot) -> Comparisons:
         code_owners=_code_owners(client, snapshot),
         coding_standard=_coding_standard(snapshot.files),
         decisions=_decisions(client, snapshot),
+        package_sites=_package_sites(client, snapshot, sites),
     )
 
 
@@ -445,3 +456,23 @@ def _decisions(client: Any, snapshot: ReleaseSnapshot) -> DecisionComparison:
         only_record=tuple(found["only-record"]),
         not_shown=not_shown,
     )
+
+
+def _package_sites(client: Any, snapshot: ReleaseSnapshot, sites: SiteClient | None) -> PackageSiteComparison:
+    if sites is None:
+        return PackageSiteComparison("did-not-look", (), (), ())
+    unread, packages = [], []
+    for path, text in package_texts(client, snapshot.repo, snapshot.files).items():
+        try:
+            if text is None:
+                raise ValueError("the file did not come")
+            package = package_of(path, text, snapshot.range.release.tag)
+        except ValueError:
+            unread.append(path)
+            continue
+        if package is not None:
+            packages.append(ask_site(sites, path, *package))
+    files = tuple(file.path for file in snapshot.files.package_files)
+    all_seen = snapshot.files.complete or len(files) == len(PACKAGE_FILES)
+    result = "looked" if all_seen and not unread else "incomplete"
+    return PackageSiteComparison(result, files, tuple(unread), tuple(packages))

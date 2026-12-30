@@ -138,6 +138,21 @@ def compared_decisions(*, merged=(), not_merged=(), only_record=(), **more) -> d
     return {"result": "looked", "records": 1, "linked": linked, "not_shown": 0, **found, **more}
 
 
+def listed_package(site="PyPI", name="x", version="1.0.0", **more) -> dict:
+    """One package of the lookup "package-sites", with provenance from this repository for its files."""
+    files = 2 if site == "PyPI" else 1
+    commits = [] if site == "PyPI" else ["head"]
+    found = {"result": "published", "repositories": ["o/r"], "other_origins": [], "commits": commits,
+             "files": files, "asked": files, "with_provenance": files, "all_read": True}
+    return {"site": site, "name": name, "version": version, **found, **more}
+
+
+def package_sites(*packages, files=("pyproject.toml",), unread_files=(), **more) -> dict:
+    """The lookup "package-sites"."""
+    found = {"files": list(files), "unread_files": list(unread_files), "packages": list(packages)}
+    return {"result": "incomplete" if unread_files else "looked", **found, **more}
+
+
 def release_graph(
     pulls=(),
     commits=(),

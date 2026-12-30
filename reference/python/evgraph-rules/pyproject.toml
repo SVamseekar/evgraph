@@ -81,6 +81,7 @@ sbom_agrees_with_lockfile = "evgraph_rules.release_comparisons:SbomAgreesWithLoc
 code_owner_approved_change = "evgraph_rules.release_comparisons:CodeOwnerApprovedChangeRule"
 coding_standard_tool_ran = "evgraph_rules.release_comparisons:CodingStandardToolRanRule"
 security_decision_change_merged = "evgraph_rules.release_comparisons:SecurityDecisionChangeMergedRule"
+package_site_names_repository = "evgraph_rules.release_comparisons:PackageSiteNamesRepositoryRule"
 code_owners_file_found = "evgraph_rules.release_files:CodeOwnersFileFoundRule"
 lockfile_found = "evgraph_rules.release_files:LockfileFoundRule"
 exact_build_tool_version_found = "evgraph_rules.release_files:ExactBuildToolVersionFoundRule"

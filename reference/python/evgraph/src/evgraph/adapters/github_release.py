@@ -2,7 +2,8 @@
 
 Maps one published release to the commits it brought, the pull requests those
 commits were merged through, and the reviews and checks GitHub recorded for
-them. It reads GitHub only, never writes, and raises AdapterError instead of
+them. It reads GitHub, and PyPI and npm only if `package_sites` of the source is
+set. It never writes, and raises AdapterError instead of
 returning a graph built from an incomplete read. If GitHub refuses an optional
 read, the graph is built without it and says so.
 
@@ -99,7 +100,7 @@ A framework report also looks at these places:
   release or at the commit of a scheduled run, or that more than 20 files have a tool and a schedule: evgraph asks
   for the runs of the first 20, and "schedules" has only these.
 
-Six lookups compare a document or file with a record that its own text did not create. Only documents and files that
+Seven lookups compare a document or file with a record that its own text did not create. Only documents and files that
 evgraph read are counted and compared; hidden comments do not count.
 
 - "policy-comparison": whether a security policy asks for reports through GitHub's private reporting. "policies" is
@@ -152,6 +153,19 @@ evgraph read are counted and compared; hidden comments do not count.
   numbers for which GitHub showed no pull request or no complete list of its files. An issue, or a number that does
   not exist, is in none of them. "did-not-look" means that a record was not read, and "incomplete" that more than 20
   numbers are linked: evgraph looks up the first 20.
+- "package-sites": what PyPI and npm list about the package of the release. "did-not-look" means that the scan was not
+  asked to read them. Then no request went there, and no file was read for it. "files" holds which of pyproject.toml and
+  package.json are in the top folder, and "unread_files" those of them that evgraph could not read: a link, one that is
+  too large or did not come, or one with a form that evgraph does not read for certain. "incomplete" means that there
+  is such a file, or that GitHub sent only part of the list of files and one of the two is not in it. "packages" holds
+  one entry for each file that names a package with the version of the tag: "site", "name", "version", and as
+  "result" what the site answered. "absent" means that it shows no such version, "no-provenance" that it lists none,
+  "unreadable" that the answer has an unknown form or that all provenance in it is about something else. With
+  "published", "repositories" holds the repositories on GitHub that the provenance names, "other_origins" other origins
+  in words, and "commits" the commits that npm's provenance names. "all_read" is false if evgraph could not read some of
+  the provenance. "files" is how many files the version has on the site, "asked" about how many of them evgraph asked,
+  at most 20, and "with_provenance" for how many of these it read provenance. evgraph checks no signature: these are the
+  words of the sites. "as_of" is there only if a site was asked.
 
 The release is linked by HAS_TOOL_RUN to one ToolRun node per step that names such a tool, in a job that GitHub
 recorded for the released commit. If the recorded steps do not tell which job of the file it was, there is one
@@ -213,6 +227,7 @@ from evgraph.adapters._github_files import MAX_CHANGES, FilesRead, FoundFile
 from evgraph.adapters._github_records import SettingsRead, VulnerabilitiesRead
 from evgraph.adapters._github_release_data import CheckInfo, ReleaseInfo, ReleaseSnapshot, fetch_release
 from evgraph.adapters._github_tools import ToolRun
+from evgraph.adapters._package_sites import PackageSiteError, SiteAnswer, SiteClient
 from evgraph.adapters._sbom import SbomCompared
 from evgraph.adapters._security_tools import LIST_VERSION
 from evgraph_core import (
@@ -308,13 +323,15 @@ _UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 class GitHubReleaseSource:
     """Which release to scan. `tag` defaults to the latest one, `since` to the release before it.
 
-    `extended` also records the places a framework report asks about.
+    `extended` also records the places a framework report asks about. With `package_sites` these include
+    PyPI and npm.
     """
 
     repo: str
     tag: str | None = None
     since: str | None = None
     extended: bool = False
+    package_sites: bool = False
 
 
 def _visible(value: str) -> str:
@@ -365,6 +382,16 @@ def _sbom_attributes(found: SbomComparison) -> dict:
     }
 
 
+def _package_attributes(answer: SiteAnswer) -> dict:
+    texts = ("repositories", "other_origins", "commits")
+    return {
+        **asdict(answer),
+        "name": clean_text(answer.name),
+        "version": clean_text(answer.version),
+        **{field: [clean_text(value) for value in getattr(answer, field)] for field in texts},
+    }
+
+
 def _shown_name(name: str) -> str:
     """The whole name on one line, so that it is not cut to its first line and cannot be empty."""
     return clean_text(" ".join(name.split())) or "[no readable name]"
@@ -399,9 +426,10 @@ class GitHubReleaseAdapter:
 
     def scan(self, client: Any, source: GitHubReleaseSource) -> EvidenceGraph:
         """`client` offers get, get_all, graphql and release_file, as GitHubClient does."""
+        sites = SiteClient() if source.package_sites else None
         try:
-            snapshot = fetch_release(client, source.repo, source.tag, source.since, source.extended)
-        except GitHubError as exc:
+            snapshot = fetch_release(client, source.repo, source.tag, source.since, source.extended, sites)
+        except (GitHubError, PackageSiteError) as exc:
             raise AdapterError(self.name, self.version, str(exc)) from exc
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise AdapterError(
@@ -864,6 +892,13 @@ class _Builder:
             "not_merged": pairs(decisions.not_merged),
             "only_record": pairs(decisions.only_record),
             "not_shown": decisions.not_shown,
+        })
+        sites = found.package_sites
+        looked_at("package-sites", tree, sites.result, {
+            "files": list(sites.files),  # of two fixed names
+            "unread_files": list(sites.unread_files),
+            "packages": [_package_attributes(each) for each in sites.packages],
+            **({"as_of": "scan"} if sites.packages else {}),
         })
 
     def _checks(self, owner_id: str, checks: tuple[CheckInfo, ...], sha: str) -> None:

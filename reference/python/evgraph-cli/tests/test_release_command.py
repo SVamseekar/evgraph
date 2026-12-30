@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from evgraph import Report
+from evgraph.adapters import _package_sites
 from evgraph.adapters._github_client import FINE_GRAINED_MESSAGE, GitHubClient
 from evgraph.discovery import discover_rules
 from evgraph.framework import group_findings
@@ -93,7 +94,7 @@ def scans(monkeypatch):
 def test_release_defaults_to_text(scans, capsys):
     assert main(["release"]) == 0
     assert capsys.readouterr().out.startswith("o/r  v2  published 2026-01-10")
-    assert scans == [(None, {"repo": None, "since": None, "framework": "none"})]
+    assert scans == [(None, {"repo": None, "since": None, "framework": "none", "package_sites": False})]
 
 
 def test_help_says_which_token_works(monkeypatch, capsys):
@@ -109,7 +110,44 @@ def test_help_says_which_token_works(monkeypatch, capsys):
 
 def test_release_passes_its_arguments(scans):
     main(["release", "v2", "--repo", "o/r", "--since", "v1"])
-    assert scans == [("v2", {"repo": "o/r", "since": "v1", "framework": "none"})]
+    assert scans == [("v2", {"repo": "o/r", "since": "v1", "framework": "none", "package_sites": False})]
+
+
+def test_the_option_for_package_sites_reaches_the_scan(demo_pack, scans):
+    assert main(["release", "--package-sites"]) == 0
+    assert main(["release"]) == 0
+    assert [options["package_sites"] for _, options in scans] == [True, False]
+
+
+@pytest.mark.parametrize("arguments", [[], ["--framework", "none"]])
+def test_the_option_for_package_sites_needs_a_framework(clean_release, capsys, arguments):
+    assert main(["release", "--repo", "o/r", "--package-sites", *arguments]) == 2
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("", "evgraph: error: --package-sites needs a framework\n")
+    assert clean_release.requests == []
+
+
+def test_help_says_what_the_package_sites_get(monkeypatch, capsys):
+    monkeypatch.setenv("COLUMNS", "10000")
+    with pytest.raises(SystemExit):
+        main(["release", "--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert "Reads GitHub only, unless --package-sites is given." in text
+    assert "name and version of the package to pypi.org or registry.npmjs.org, also for a private repository" in text
+    assert "No GitHub token is sent there." in text
+
+
+def test_an_error_of_a_package_site_exits_2(demo_pack, clean_release, monkeypatch, capsys):
+    class Unreachable:
+        def open(self, request, timeout=None):
+            raise urllib.error.URLError("no route")
+
+    fakes.add_files(clean_release.routes, {"package.json": '{"name": "x", "version": "1.1.0"}'})
+    monkeypatch.setattr(_package_sites, "build_opener", Unreachable)
+    assert main(["release", "--repo", "o/r", "--package-sites"]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("evgraph: error: ") and "could not reach npm (no route)" in captured.err
 
 
 def test_other_commands_still_default_to_json(capsys):

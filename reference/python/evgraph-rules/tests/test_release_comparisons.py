@@ -6,6 +6,7 @@ from evgraph_rules import (
     AdvisoryAgreesWithDatabaseRule,
     ChecksumFileAgreesWithGitHubRule,
     CodingStandardToolRanRule,
+    SbomAgreesWithLockfileRule,
     SecurityDecisionChangeMergedRule,
     SecurityPolicyAgreesWithSettingRule,
 )
@@ -13,7 +14,9 @@ from release_graphs import (
     PUBLISHED,
     compared_checksums,
     compared_decisions,
+    compared_language,
     compared_policy,
+    compared_sbom,
     compared_standard,
     pull,
     release_graph,
@@ -29,6 +32,7 @@ WHY_UNREAD = "evgraph did not read 1 document that is a link, too large or not t
 RULES = {
     SecurityPolicyAgreesWithSettingRule: "security-policy-agrees-with-setting",
     ChecksumFileAgreesWithGitHubRule: "checksum-file-agrees-with-github",
+    SbomAgreesWithLockfileRule: "sbom-agrees-with-lockfile",
     CodingStandardToolRanRule: "coding-standard-tool-ran",
     SecurityDecisionChangeMergedRule: "security-decision-change-merged",
 }
@@ -165,6 +169,100 @@ CHECKSUMS = [
 @pytest.mark.parametrize("graph, outcome, reason, statement", CHECKSUMS)
 def test_checksums(graph, outcome, reason, statement):
     assert answer(ChecksumFileAgreesWithGitHubRule, graph) == (outcome, reason, statement)
+
+
+# --- SBOM files and the lockfile ---
+
+
+def sbom_graph(*languages, listing=None, **found):
+    lookups = {"sbom-comparison": compared_sbom(*languages, **found), "files": {**LISTING, **(listing or {})}}
+    return release_graph([pull()], lookups=lookups)
+
+
+def python(*examples, **more):
+    return compared_language("Python", "uv.lock", *examples, **more)
+
+
+RUST = compared_language(agree=633)
+ALL_RUST = "633 of 633 Rust components in the SBOM have the version in Cargo.lock"
+DIFFER = python("anyio 4.14.2", "attrs 26.1.0", "idna 3.0", agree=31, other=19, missing=1)
+DIFFER_31 = (
+    "31 of 51 Python components in the SBOM have the version in uv.lock; "
+    "not so: anyio 4.14.2, attrs 26.1.0, idna 3.0 and 17 more"
+)
+MISSING = python("pip 26.2.2", agree=1, missing=1)
+MISSING_1 = (
+    "1 of 2 Python components in the SBOM has the version in uv.lock; "
+    "not so: pip 26.2.2, for which evgraph found no entry in uv.lock"
+)
+NO_COMPONENT = "evgraph recognized no component with an exact version to compare with Cargo.lock"
+
+SBOMS = [
+    (sbom_graph(RUST), MET, None, ALL_RUST),
+    (sbom_graph(compared_language(agree=1)), MET, None,
+     "1 of 1 Rust component in the SBOM has the version in Cargo.lock"),
+    (sbom_graph(RUST, files=2, read=2), MET, None,
+     "633 of 633 Rust components in the SBOM files have the version in Cargo.lock"),
+    (sbom_graph(RUST, files=11, read=5), MET, None,
+     "633 of 633 Rust components in the SBOM files have the version in Cargo.lock. "
+     "Evgraph did not read 6 of 11 SBOM files"),
+    (sbom_graph(RUST, files=2), MET, None, ALL_RUST + ". Evgraph did not read 1 of 2 SBOM files"),
+    (sbom_graph({**RUST, "no_version": 1}), MET, None, ALL_RUST + ". 1 more names no exact version"),
+    (sbom_graph({**RUST, "no_version": 3}, files=2), MET, None,
+     ALL_RUST + ". 3 more name no exact version. Evgraph did not read 1 of 2 SBOM files"),
+    (sbom_graph(python(no_version=1), RUST), MET, None,
+     ALL_RUST + ". 1 Python component in the SBOM names no exact version"),
+    # What evgraph did not see does not change what it read.
+    (sbom_graph(RUST, unread_lockfiles=["yarn.lock"], listing=CUT), MET, None, ALL_RUST),
+    (sbom_graph(DIFFER), NOT_MET, None, DIFFER_31),
+    (sbom_graph(python("a 1", "b 2", other=2)), NOT_MET, None,
+     "0 of 2 Python components in the SBOM have the version in uv.lock; not so: a 1 and b 2"),
+    (sbom_graph(DIFFER, files=2), NOT_MET, None, DIFFER_31 + ". Evgraph did not read 1 of 2 SBOM files"),
+    (sbom_graph({**DIFFER, "lockfiles": 3}), UNKNOWN, None,
+     DIFFER_31 + ", which other lockfiles in the repository may explain"),
+    (sbom_graph({**DIFFER, "lockfiles": 2}), UNKNOWN, None,
+     DIFFER_31 + ", which another lockfile in the repository may explain"),
+    (sbom_graph(DIFFER, listing=CUT), UNKNOWN, DID_NOT,
+     DIFFER_31 + f", which a lockfile that evgraph did not see may explain, because {WHY_CUT}"),
+    (sbom_graph(MISSING), UNKNOWN, None, MISSING_1),
+    (sbom_graph(MISSING, listing=CUT), UNKNOWN, None, MISSING_1),
+    # The weakest answer of several languages counts.
+    (sbom_graph(RUST, DIFFER), NOT_MET, None, f"{ALL_RUST}. {DIFFER_31}"),
+    (sbom_graph(RUST, MISSING), UNKNOWN, None, f"{ALL_RUST}. {MISSING_1}"),
+    (sbom_graph(MISSING, compared_language("Go", "go.mod", "a v1.0.0", other=1)), NOT_MET, None,
+     f"{MISSING_1}. 0 of 1 Go component in the SBOM has the version in go.mod; not so: a v1.0.0"),
+    (sbom_graph(read=0), UNKNOWN, DID_NOT, "Could not compare: evgraph did not read 1 SBOM file"),
+    (sbom_graph(read=0, files=3), UNKNOWN, DID_NOT, "Could not compare: evgraph did not read 3 SBOM files"),
+    (sbom_graph(read=0, result="did-not-look", locked=(), unread_lockfiles=["uv.lock"]), UNKNOWN, DID_NOT,
+     "Could not compare: evgraph did not read 1 SBOM file"),
+    (sbom_graph(), NOT_MET, NOT_THERE, f"Nothing to compare: in the SBOM, {NO_COMPONENT}"),
+    (sbom_graph(compared_language(no_version=4)), NOT_MET, NOT_THERE,
+     f"Nothing to compare: in the SBOM, {NO_COMPONENT}"),
+    (sbom_graph(files=2, read=2, locked=["Cargo.lock", "go.mod"]), NOT_MET, NOT_THERE,
+     f"Nothing to compare: in the SBOM files, {NO_COMPONENT} and go.mod"),
+    (sbom_graph(files=2), UNKNOWN, DID_NOT,
+     f"Could not compare: in the SBOM, {NO_COMPONENT}. Evgraph did not read 1 of 2 SBOM files"),
+    (sbom_graph(unread_lockfiles=["yarn.lock"]), UNKNOWN, DID_NOT,
+     f"Could not compare: evgraph did not read yarn.lock, and in the SBOM, {NO_COMPONENT}"),
+    (sbom_graph(listing=CUT), UNKNOWN, DID_NOT, f"Could not compare: {WHY_CUT}, and in the SBOM, {NO_COMPONENT}"),
+    (sbom_graph(read=0, locked=(), unread_lockfiles=["uv.lock"]), UNKNOWN, DID_NOT,
+     "Could not compare: evgraph did not read uv.lock"),
+    (sbom_graph(read=0, locked=(), unread_lockfiles=["pdm.lock", "yarn.lock"]), UNKNOWN, DID_NOT,
+     "Could not compare: evgraph did not read pdm.lock and yarn.lock"),
+    (sbom_graph(read=0, locked=()), NOT_MET, NOT_THERE,
+     "Evgraph found no lockfile in the top folder to compare with the SBOM"),
+    (sbom_graph(read=0, locked=(), files=2), NOT_MET, NOT_THERE,
+     "Evgraph found no lockfile in the top folder to compare with the SBOM files"),
+    (sbom_graph(read=0, locked=(), listing=CUT), UNKNOWN, DID_NOT,
+     f"Could not tell whether there is a lockfile to compare, because {WHY_CUT}"),
+    (sbom_graph(read=0, files=0, locked=(), listing=CUT), NOT_MET, NOT_THERE,
+     "Evgraph found no SBOM file on the release to compare"),
+]
+
+
+@pytest.mark.parametrize("graph, outcome, reason, statement", SBOMS)
+def test_sboms(graph, outcome, reason, statement):
+    assert answer(SbomAgreesWithLockfileRule, graph) == (outcome, reason, statement)
 
 
 # --- the coding standard and its tools ---
@@ -330,19 +428,21 @@ def test_one_record_is_not_credited_with_the_links_of_another():
 
 # --- all of them ---
 
-ALL = [*POLICY, *CHECKSUMS, *STANDARD, *DECISIONS]
+ALL = [*POLICY, *CHECKSUMS, *SBOMS, *STANDARD, *DECISIONS]
 
 
 def test_a_disagreement_has_no_reason_and_the_rest_has_one():
     disagreements = [statement for _, outcome, reason, statement in ALL if outcome is NOT_MET and reason is None]
     assert disagreements and all(
         "but it is switched off" in each or "another SHA-256" in each or "not merged before the release" in each
+        or "not so: " in each
         for each in disagreements
     )
     assert all(reason is None for _, outcome, reason, _ in ALL if outcome is MET)
     # An unknown without a reason: evgraph saw the record, and it does not settle the question.
     left_open = [statement for _, outcome, reason, statement in ALL if outcome is UNKNOWN and reason is None]
-    assert all("evgraph could not tell" in each or "cannot tell" in each for each in left_open)
+    assert all("evgraph could not tell" in each or "cannot tell" in each or "may explain" in each
+               or "found no entry" in each for each in left_open)
 
 
 def test_a_named_tool_that_did_not_run_is_no_disagreement():
@@ -357,13 +457,15 @@ def test_rules_are_silent_without_their_lookup(rule):
 @pytest.mark.parametrize("rule, places", [
     (SecurityPolicyAgreesWithSettingRule, ("policy-comparison", "files", "private-reporting")),
     (ChecksumFileAgreesWithGitHubRule, ("checksum-comparison",)),
+    (SbomAgreesWithLockfileRule, ("sbom-comparison", "files")),
     (CodingStandardToolRanRule, ("coding-standard-comparison", "files", "security-tools")),
     (SecurityDecisionChangeMergedRule, ("decision-comparison", "files")),
 ])
 def test_each_lookup_is_needed(rule, places):
     lookups = {
         "policy-comparison": compared_policy("named"), "private-reporting": ON, "files": LISTING,
-        "checksum-comparison": compared_checksums(agree=1), "coding-standard-comparison": SEMGREP,
+        "checksum-comparison": compared_checksums(agree=1), "sbom-comparison": compared_sbom(RUST),
+        "coding-standard-comparison": SEMGREP,
         "security-tools": {"result": "not-allowed", "named": [], "runs": None},
         "decision-comparison": compared_decisions(),
     }
@@ -374,7 +476,7 @@ def test_each_lookup_is_needed(rule, places):
 
 
 POLICY_RULE, STANDARD_RULE = SecurityPolicyAgreesWithSettingRule, CodingStandardToolRanRule
-DECISION_RULE = SecurityDecisionChangeMergedRule
+DECISION_RULE, SBOM_RULE = SecurityDecisionChangeMergedRule, SbomAgreesWithLockfileRule
 
 
 @pytest.mark.parametrize("rule, graph, cited", [
@@ -396,6 +498,11 @@ DECISION_RULE = SecurityDecisionChangeMergedRule
      ["lookup_policy-comparison", "file_security-policy_1"]),
     (POLICY_RULE, policy_graph(compared_policy(**NO_POLICIES)), ["lookup_policy-comparison"]),
     (ChecksumFileAgreesWithGitHubRule, checksum_graph(agree=1), ["lookup_checksum-comparison"]),
+    (SBOM_RULE, sbom_graph(RUST, listing=CUT), ["lookup_sbom-comparison"]),
+    (SBOM_RULE, sbom_graph(DIFFER, listing=CUT), ["lookup_sbom-comparison", "lookup_files"]),
+    (SBOM_RULE, sbom_graph(listing=CUT), ["lookup_sbom-comparison", "lookup_files"]),
+    (SBOM_RULE, sbom_graph(locked=(), listing=CUT), ["lookup_files"]),
+    (SBOM_RULE, sbom_graph(locked=()), ["lookup_sbom-comparison"]),
     (STANDARD_RULE, standard_graph(SEMGREP, ran("Semgrep")), ["lookup_coding-standard-comparison", "toolrun_1_1"]),
     (STANDARD_RULE, standard_graph(SEMGREP), ["lookup_coding-standard-comparison", "lookup_security-tools"]),
     (STANDARD_RULE, standard_graph(compared_standard()), ["lookup_coding-standard-comparison"]),
@@ -414,9 +521,10 @@ def test_rules_say_how_they_know():
         assert rule_strength(rule()) is EvidenceStrength.CROSS_CHECKED
         assert points[rule_id.replace("-", "_")].load() is rule
     # Checksums are compared value by value. The others rest on what evgraph recognized in a text.
-    levels = [only(rule, rows[0][0]).level for rule, rows in zip(RULES, (POLICY, CHECKSUMS, STANDARD, DECISIONS))]
+    levels = [only(rule, rows[0][0]).level for rule, rows in zip(RULES, (POLICY, CHECKSUMS, SBOMS, STANDARD, DECISIONS))]
     assert levels == [
-        EvidenceLevel.HEURISTIC, EvidenceLevel.CONSISTENCY, EvidenceLevel.HEURISTIC, EvidenceLevel.HEURISTIC]
+        EvidenceLevel.HEURISTIC, EvidenceLevel.CONSISTENCY, EvidenceLevel.CONSISTENCY, EvidenceLevel.HEURISTIC,
+        EvidenceLevel.HEURISTIC]
 
 
 def test_advisories_are_found_only():

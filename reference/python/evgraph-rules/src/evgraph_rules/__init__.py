@@ -8,6 +8,7 @@ from evgraph_rules.release_checks import ChecksPassedBeforeMergeRule, ReleaseChe
 from evgraph_rules.release_comparisons import (
     ChecksumFileAgreesWithGitHubRule,
     CodingStandardToolRanRule,
+    SbomAgreesWithLockfileRule,
     SecurityDecisionChangeMergedRule,
     SecurityPolicyAgreesWithSettingRule,
 )
@@ -111,6 +112,7 @@ __all__ = [
     "ReleaseHistoryContinuousRule",
     "ReleaseImmutableRule",
     "RequiredSecurityCheckRanOnReleaseRule",
+    "SbomAgreesWithLockfileRule",
     "SbomFileOnReleaseRule",
     "ScheduledSecurityScanRanRule",
     "SecureCodingStandardFoundRule",

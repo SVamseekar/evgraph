@@ -96,6 +96,16 @@ class ReleaseFile:
 
 
 @dataclass(frozen=True)
+class Lockfile:
+    """A file of the repository that names exact versions, known by its name. It was not read."""
+
+    path: str
+    blob: str
+    size: int | None
+    is_link: bool
+
+
+@dataclass(frozen=True)
 class TextChange:
     """The last change to the text of a document, which can be sections of a file."""
 
@@ -116,6 +126,7 @@ class FilesRead:
     owner_policy: str | None  # looked or not-allowed; None if it was not needed
     # Path and text of each workflow file that is no link. The text is None if it did not come whole.
     workflows: tuple[tuple[str, str | None], ...] = field(default=(), repr=False)
+    lockfiles: tuple[Lockfile, ...] = ()  # in every folder, go.mod among them
     test_folders: tuple[str, ...] = ()  # those in the top folder
     test_folders_not_followed: tuple[str, ...] = ()  # links and submodules there with such a name
 
@@ -378,6 +389,11 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
         release_files=release_files,
         owner_policy=owner_policy,
         workflows=tuple((entry["path"], texts.get(entry["path"])) for entry in workflows),
+        lockfiles=tuple(
+            Lockfile(entry["path"], entry["sha"], entry.get("size"), _is_link(entry))
+            for entry in entries
+            if posixpath.basename(entry["path"]) in LOCKFILES | {"go.mod"}
+        ),
         test_folders=tuple(sorted(folders & _TEST_FOLDERS)),
         test_folders_not_followed=tuple(
             entry["path"]

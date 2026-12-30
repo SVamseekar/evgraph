@@ -236,6 +236,12 @@ def blob_id(path: str) -> str:
     return sha(path) if len(path.encode()) <= 20 else hashlib.sha1(path.encode()).hexdigest()
 
 
+def blob(text: str | bytes) -> dict:
+    """The content of a file by its id. GitHub breaks it into lines."""
+    content = text if isinstance(text, bytes) else text.encode()
+    return {"content": base64.encodebytes(content).decode(), "encoding": "base64", "size": len(content)}
+
+
 def tree_entry(path, *, size=10, mode="100644", kind="blob", blob=None) -> dict:
     entry = {"path": path, "mode": mode, "type": kind, "sha": blob or blob_id(path)}
     return entry if size is None else {**entry, "size": size}
@@ -256,6 +262,7 @@ def add_files(routes, files: dict[str, str], *, links: dict[str, str] | None = N
     routes[f"/repos/o/r/git/trees/{sha('new')}"] = {"tree": [*tree, *extra], "truncated": truncated}
     for path, text in (files | links).items():
         routes[f"object:{blob_id(path)}"] = {"text": text, "isTruncated": False}
+        routes[f"/repos/o/r/git/blobs/{blob_id(path)}"] = blob(text)
         routes[f"/repos/o/r/commits?path={path}"] = []
 
 

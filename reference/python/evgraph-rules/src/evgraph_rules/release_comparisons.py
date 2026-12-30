@@ -12,6 +12,7 @@ from __future__ import annotations
 from evgraph_core import EvidenceGraph, EvidenceLevel, EvidenceNode, EvidenceStrength, Finding, Outcome
 
 from evgraph_rules._release_graph import (
+    PARTIAL_LISTING,
     REASONING_CLASS,
     Answer,
     ReleaseGraph,
@@ -95,6 +96,100 @@ class ChecksumFileAgreesWithGitHubRule(_ComparisonRule):
             )
         none = f"in the {files}, evgraph recognized no SHA-256 of another release file for which GitHub recorded one"
         return did_not_look(f"{_COULD_NOT}{none}{rest}") if unread else not_there(_NOTHING + none)
+
+
+class SbomAgreesWithLockfileRule(_ComparisonRule):
+    """The components in the SBOM files of the release have the versions in the lockfile, for each language compared.
+
+    It does not show that the SBOM names every component, or that the release was built with the lockfile.
+    """
+
+    id = "sbom-agrees-with-lockfile"
+    name = "SBOM agrees with the lockfile"
+    places = ("sbom-comparison", "files")
+
+    def _answer(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
+        found, listing = lookup.attributes, release.lookup("files")
+        is_cut = listing.attributes["result"] == "incomplete"
+        if not found["files"]:
+            return not_there("Evgraph found no SBOM file on the release to compare"), [lookup]
+        sbom = "the SBOM" if (found["read"] or found["files"]) == 1 else "the SBOM files"
+        if not found["locked"] and not found["unread_lockfiles"]:
+            if is_cut:
+                why = f"Could not tell whether there is a lockfile to compare, because {PARTIAL_LISTING}"
+                return did_not_look(why), [listing]
+            return not_there(f"Evgraph found no lockfile in the top folder to compare with {sbom}"), [lookup]
+        if not found["locked"] and found["result"] != "did-not-look":
+            unread = listed(found["unread_lockfiles"])
+            return did_not_look(f"{_COULD_NOT}evgraph did not read {unread}"), [lookup]
+        if not found["read"]:
+            return did_not_look(f"{_COULD_NOT}evgraph did not read {_count(found['files'], 'SBOM file')}"), [lookup]
+        unread = found["files"] - found["read"]
+        rest = f". Evgraph did not read {unread} of {found['files']} SBOM files" if unread else ""
+        if any(self._compared(language) for language in found["languages"]):
+            return self._compare(found["languages"], sbom, rest, lookup, listing if is_cut else None)
+
+        none = (
+            f"in {sbom}, evgraph recognized no component with an exact version to compare with "
+            f"{listed(found['locked'])}{rest}"
+        )
+        if is_cut:
+            return did_not_look(f"{_COULD_NOT}{PARTIAL_LISTING}, and {none}"), [lookup, listing]
+        if found["unread_lockfiles"]:
+            names = listed(found["unread_lockfiles"])
+            return did_not_look(f"{_COULD_NOT}evgraph did not read {names}, and {none}"), [lookup]
+        return (did_not_look(_COULD_NOT + none) if unread else not_there(_NOTHING + none)), [lookup]
+
+    @staticmethod
+    def _compared(language: dict) -> int:
+        """How many components were compared."""
+        return language["agree"] + language["other_version"] + language["not_locked"]
+
+    def _compare(
+        self, languages: list[dict], sbom: str, rest: str, lookup: EvidenceNode, cut_listing: EvidenceNode | None
+    ) -> Cited:
+        """One sentence for each language. The weakest answer counts: not met, then could not tell, then met."""
+        sentences = []
+        differs = is_open = is_hidden = False
+        for each in sorted(languages, key=lambda each: not self._compared(each)):  # those not compared stand last
+            sentence = self._sentence(each, sbom)
+            if each["other_version"]:
+                if each["lockfiles"] > 1:
+                    is_open = True
+                    other = "another lockfile" if each["lockfiles"] == 2 else "other lockfiles"
+                    sentence += f", which {other} in the repository may explain"
+                elif cut_listing is not None:
+                    is_hidden = True
+                    sentence += f", which a lockfile that evgraph did not see may explain, because {PARTIAL_LISTING}"
+                else:
+                    differs = True
+            elif each["not_locked"]:
+                is_open = True
+                sentence += f", for which evgraph found no entry in {each['lockfile']}"
+            if each["no_version"] and self._compared(each):
+                name = "names" if each["no_version"] == 1 else "name"
+                sentence += f". {each['no_version']} more {name} no exact version"
+            sentences.append(sentence)
+        statement = ". ".join(sentences) + rest
+        if is_hidden:
+            return did_not_look(statement), [lookup, cut_listing]
+        judge = speaks_against if differs else left_open if is_open else met
+        return judge(statement), [lookup]
+
+    def _sentence(self, language: dict, sbom: str) -> str:
+        """How many components of a language have the version in the lockfile, and which do not."""
+        component = f"{language['language']} component"
+        total = self._compared(language)
+        if not total:
+            name = "names" if language["no_version"] == 1 else "name"
+            return f"{_count(language['no_version'], component)} in {sbom} {name} no exact version"
+        has = "has" if 1 in (language["agree"], total) else "have"
+        agree, lockfile = language["agree"], language["lockfile"]
+        text = f"{agree} of {_count(total, component)} in {sbom} {has} the version in {lockfile}"
+        if differing := total - language["agree"]:
+            examples, more = language["examples"], differing - len(language["examples"])
+            text += f"; not so: {', '.join(examples)} and {more} more" if more else f"; not so: {listed(examples)}"
+        return text
 
 
 class _DocumentComparisonRule(_ComparisonRule):

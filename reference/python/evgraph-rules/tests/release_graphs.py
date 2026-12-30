@@ -74,6 +74,34 @@ def compared_checksums(*differ, agree=0, files=1, read=1, release_files=22) -> d
     }
 
 
+def compared_language(language="Rust", lockfile="Cargo.lock", *examples, agree=0, other=0, missing=0, **more) -> dict:
+    """One language of the lookup "sbom-comparison". `other` and `missing` count what `examples` names."""
+    return {
+        "language": language,
+        "lockfile": lockfile,
+        "lockfiles": 1,
+        "agree": agree,
+        "other_version": other,
+        "not_locked": missing,
+        "no_version": 0,
+        "examples": list(examples),
+        **more,
+    }
+
+
+def compared_sbom(*languages, files=1, read=1, locked=("Cargo.lock",), unread_lockfiles=(), result=None) -> dict:
+    """The lookup "sbom-comparison"."""
+    return {
+        "result": result or ("looked" if read == files else "incomplete"),
+        "files": files,
+        "read": read,
+        "locked": list(locked),
+        "unread_lockfiles": list(unread_lockfiles),
+        "languages": list(languages),
+        "as_of": "scan",
+    }
+
+
 def compared_standard(*tools, standards=1, result="looked") -> dict:
     """The lookup "coding-standard-comparison". `tools` are (tool, path) pairs."""
     return {"result": result, "standards": standards, "tools": [list(pair) for pair in tools]}

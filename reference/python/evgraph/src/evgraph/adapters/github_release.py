@@ -99,7 +99,7 @@ A framework report also looks at these places:
   release or at the commit of a scheduled run, or that more than 20 files have a tool and a schedule: evgraph asks
   for the runs of the first 20, and "schedules" has only these.
 
-Four lookups compare a document or file with a record that its own text did not create. Only documents and files that
+Five lookups compare a document or file with a record that its own text did not create. Only documents and files that
 evgraph read are counted and compared; hidden comments do not count.
 
 - "policy-comparison": whether a security policy asks for reports through GitHub's private reporting. "policies" is
@@ -113,6 +113,18 @@ evgraph read are counted and compared; hidden comments do not count.
   downloads at most 30, none above 1 MB. "agree" is the number of release files for which every value stated is the
   recorded one, "differ" the names of those for which one is not. "unknown" counts the names, for each checksum
   file, that are on no file of the release. "release_files" counts all files of the release.
+- "sbom-comparison": the components in the SBOM "files" of the release, all put together, against the versions in the
+  lockfiles in the top folder. "read" counts the files that evgraph could read: CycloneDX, SPDX 2 or Syft, in JSON.
+  "incomplete" means that others were not read: evgraph downloads at most 20, none above 10 MB, 40 MB together, and
+  none if it read no lockfile. "did-not-look" means that it downloads none of them for their size or form, and so read
+  no lockfile either. "locked" holds the paths of the lockfiles that were compared, one for each language: go.mod,
+  npm-shrinkwrap.json or package-lock.json, Cargo.lock, poetry.lock or uv.lock. "unread_lockfiles" holds the names of
+  others in the top folder that evgraph knows and did not read, for any reason. "languages" holds one entry for each
+  language that both have: "language", "lockfile", "lockfiles" for how many of that language the repository has in all
+  folders, and four numbers of components: "agree", "other_version" if the lockfile has the name with other versions
+  only, "not_locked" if it has no entry with the name, and "no_version" if the SBOM names no exact version. "examples"
+  names at most 3, those with another version first. The project itself, the members of its workspace, packages from a
+  folder and Go's standard library are left out. A replaced Go module counts with either version.
 - "coding-standard-comparison": "tools" holds a code analysis tool of evgraph's list and the path of the secure
   coding standard that names it, for each pair. "standards" is how many were read. "did-not-look" means that one was
   not read, and those that were read name no tool. The runs of the tools are in "security-tools".
@@ -184,6 +196,7 @@ from evgraph.adapters._github_files import MAX_CHANGES, FilesRead, FoundFile
 from evgraph.adapters._github_records import SettingsRead, VulnerabilitiesRead
 from evgraph.adapters._github_release_data import CheckInfo, ReleaseInfo, ReleaseSnapshot, fetch_release
 from evgraph.adapters._github_tools import ToolRun
+from evgraph.adapters._sbom import SbomCompared
 from evgraph.adapters._security_tools import LIST_VERSION
 from evgraph_core import (
     AdapterError,
@@ -248,6 +261,9 @@ ASSUMPTIONS = [
         ),
     ),
 ]
+
+_LANGUAGES = {"golang": "Go", "npm": "npm", "cargo": "Rust", "pypi": "Python"}
+_MAX_EXAMPLES = 3
 
 # GitHub deletes what it holds about old workflow runs after some time. For logs its default is 90 days.
 _RUNS_MAY_BE_DELETED = timedelta(days=90)
@@ -318,6 +334,19 @@ def _file_attributes(file: FoundFile, as_of: str) -> dict:
         if values:
             attributes[name] = [clean_text(value) for value in values]
     return attributes
+
+
+def _language_attributes(compared: SbomCompared, lockfile: str, lockfiles: int) -> dict:
+    return {
+        "language": _LANGUAGES[compared.kind],
+        "lockfile": lockfile,
+        "lockfiles": lockfiles,
+        "agree": compared.agree,
+        "other_version": len(compared.other_version),
+        "not_locked": len(compared.not_locked),
+        "no_version": compared.no_version,
+        "examples": [clean_text(each) for each in (*compared.other_version, *compared.not_locked)[:_MAX_EXAMPLES]],
+    }
 
 
 class GitHubReleaseAdapter:
@@ -768,6 +797,18 @@ class _Builder:
             "unknown": checksums.unknown,
             "release_files": len(self.snapshot.files.release_files),
             "as_of": self._release_files_as_of(),
+        })
+        sboms = found.sboms
+        looked_at("sbom-comparison", f"releases/tag/{quote(release.tag)}", sboms.result, {
+            "files": sboms.files,
+            "read": sboms.read,
+            "locked": sorted(sboms.locked.values()),
+            "unread_lockfiles": list(sboms.unread_lockfiles),
+            "languages": [
+                _language_attributes(each, sboms.locked[each.kind], sboms.lockfiles[each.kind])
+                for each in sboms.compared
+            ],
+            **({} if sboms.result == "did-not-look" else {"as_of": self._release_files_as_of()}),
         })
         looked_at("coding-standard-comparison", tree, standard.result, {
             "standards": standard.standards, "tools": pairs(standard.tools)})

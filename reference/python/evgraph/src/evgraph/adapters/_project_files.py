@@ -52,8 +52,8 @@ _OPTION_FORMS = {option: re.compile(form) for option, form in _OPTIONS.items() i
 # Signatures come first, so that "checksums.txt.asc" is a signature.
 _RELEASE_FILES = (
     ("signature-file", re.compile(r"\.(?:asc|sig|minisig|sigstore|sigstore\.json)\Z")),
-    ("sbom-file", re.compile(r"\.(?:spdx|spdx\.json|cdx\.json|cdx\.xml|cyclonedx\.json|sbom\.json|syft\.json)\Z"
-                             r"|\A(?:bom|sbom)\.json\Z")),
+    ("sbom-file", re.compile(r"\.(?:spdx|sbom|(?:spdx|cdx|cyclonedx|sbom|bom|syft)\.json|cdx\.xml)\Z"
+                             r"|\A(?:bom|sbom|sbom-.*)\.json\Z|-sbom\.json\Z")),
     ("checksum-file", re.compile(r"checksums|sha256sums|sha512sums|\.(?:sha256|sha512|sha256sum)\Z|\Asha256\.sum\Z")),
 )
 

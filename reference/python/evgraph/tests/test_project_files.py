@@ -67,6 +67,9 @@ def test_owners_are_counted_once():
     ("notes-sha256.summary", None), ("tool-sha256.sum", None),
     ("checksums.txt.asc", "signature-file"), ("grype_checksums.txt.sigstore.json", "signature-file"),
     ("cosign-linux-amd64.sbom.json", "sbom-file"), ("pillow-13.0.0.cdx.json", "sbom-file"), ("bom.json", "sbom-file"),
+    ("tool_1.10.0_linux_amd64.bom.json", "sbom-file"), ("caddy_linux.sbom", "sbom-file"), ("app-sbom.json", "sbom-file"),
+    ("sbom-linux-amd64.json", "sbom-file"), ("caddy_linux.sbom.sig", "signature-file"), ("asbom.json", None),
+    ("sbom-notes.txt", None),
     ("dist-manifest.json", None), ("tool.tar.gz", None),
 ])
 def test_release_files(name, kind):

@@ -150,6 +150,7 @@ def test_extended_scan_says_what_it_did_not_look_at():
         "updates": "looked",
         "policy-comparison": "looked",
         "checksum-comparison": "looked",
+        "sbom-comparison": "looked",
         "coding-standard-comparison": "looked",
         "decision-comparison": "looked",
     }
@@ -159,7 +160,7 @@ def test_lookups_hang_on_the_target_release():
     graph = scan(extended=True)
     looked_at = {(e.source_id, e.target_id) for e in graph.edges if e.type == "LOOKED_AT"}
     assert looked_at == {("release_v1.1.0", n.id) for n in graph.nodes if n.type == "Lookup"}
-    assert len(looked_at) == 22
+    assert len(looked_at) == 23
 
 
 def test_lookup_names_the_commits_page_of_the_target_release():

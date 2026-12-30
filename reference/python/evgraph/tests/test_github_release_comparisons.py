@@ -15,6 +15,8 @@ from github_fakes import (
     add_files,
     add_release_files,
     add_release_texts,
+    blob,
+    blob_id,
     commit,
     not_found,
     owner_repo,
@@ -28,7 +30,9 @@ A, B = "a" * 64, "b" * 64
 LATE = "2026-01-11T00:00:00Z"
 EARLY = "2026-01-05T00:00:00Z"
 NAMED = "Use private vulnerability reporting."
-PLACES = ("policy-comparison", "checksum-comparison", "coding-standard-comparison", "decision-comparison")
+PLACES = (
+    "policy-comparison", "checksum-comparison", "sbom-comparison", "coding-standard-comparison", "decision-comparison",
+)
 
 
 def scanned(files=None, *, change=None, extended=True, **options):
@@ -248,6 +252,177 @@ def test_more_than_thirty_checksum_files():
     assert (found["result"], found["files"], found["read"], found["unknown"]) == ("incomplete", 31, 30, 30)
 
 
+# --- SBOM files and lockfiles ---
+
+
+def cargo(**versions):
+    return "".join(
+        f'[[package]]\nname = "{name}"\nversion = "{version}"\nsource = "registry+x"\n\n'
+        for name, version in versions.items()
+    )
+
+
+def sbom(*purls):
+    return json.dumps({"bomFormat": "CycloneDX", "components": [{"purl": purl} for purl in purls]})
+
+
+def sboms_of(files, texts, change=None, **options):
+    """The lookup, and which release files and blobs were asked for."""
+
+    def with_files(routes):
+        add_release_texts(routes, texts)
+        if change:
+            change(routes)
+
+    graph, client = scanned(files, change=with_files, **options)
+    asked = [route for route in client.requests if route.startswith("asset:") or "/git/blobs/" in route]
+    return {k: v for k, v in lookup(graph, "sbom-comparison").items() if k != "place"}, asked
+
+
+LOCK = {"Cargo.lock": cargo(a="1.0.0", b="2.0.0")}
+LOCK_BLOB = f"/repos/o/r/git/blobs/{blob_id('Cargo.lock')}"
+ONE = {"app.cdx.json": sbom("pkg:cargo/a@1.0.0")}
+NOTHING_COMPARED = {"locked": [], "unread_lockfiles": [], "languages": []}
+
+
+def test_an_sbom_is_compared():
+    purls = ("pkg:cargo/a@1.0.0", "pkg:cargo/b@2.1.0", "pkg:cargo/c@1.0.0", "pkg:cargo/d", "pkg:npm/e@1.0.0")
+    found, asked = sboms_of({**LOCK, "src/Cargo.lock": "", "docs/yarn.lock": ""}, {"app.cdx.json": sbom(*purls)})
+    assert found == {
+        "result": "looked", "files": 1, "read": 1, "locked": ["Cargo.lock"], "unread_lockfiles": [], "languages": [{
+            "language": "Rust", "lockfile": "Cargo.lock", "lockfiles": 2, "agree": 1, "other_version": 1,
+            "not_locked": 1, "no_version": 1, "examples": ["b 2.1.0", "c 1.0.0"],
+        }], "as_of": "scan",
+    }
+    assert asked == [LOCK_BLOB, "asset:1"]
+
+
+def test_all_sbom_files_are_put_together():
+    texts = {"x.cdx.json": sbom("pkg:cargo/a@1.0.0"), "y.sbom": sbom("pkg:cargo/a@1.0.0", "pkg:cargo/b@2.0.0")}
+    found, _ = sboms_of(LOCK, texts)
+    assert (found["files"], found["read"], found["languages"][0]["agree"]) == (2, 2, 2)
+
+
+def test_at_most_three_examples_and_other_versions_first():
+    purls = [f"pkg:cargo/{name}@9.0.0" for name in ("0", "1", "2", "3", "a", "b")]
+    (language,) = sboms_of(LOCK, {"app.cdx.json": sbom(*purls)})[0]["languages"]
+    assert (language["other_version"], language["not_locked"]) == (2, 4)
+    assert language["examples"] == ["a 9.0.0", "b 9.0.0", "0 9.0.0"]
+
+
+def test_languages_and_their_lockfiles():
+    files = {
+        **LOCK, "go.mod": "module m\nrequire x.org/a v1.0.0", "pdm.lock": "", "api/Pipfile.lock": "",
+        "uv.lock": '[[package]]\nname = "a"\nversion = "2"\nsource = { registry = "x" }',
+        "poetry.lock": cargo(a="1"), "yarn.lock": "", "go.sum": "",
+    }
+    found, asked = sboms_of(files, {"a.cdx.json": sbom("pkg:cargo/a@1.0.0", "pkg:pypi/a@1", "pkg:golang/x.org/a@v1.0.0")})
+    assert [(each["language"], each["lockfile"], each["lockfiles"]) for each in found["languages"]] == [
+        ("Rust", "Cargo.lock", 1), ("Go", "go.mod", 1), ("Python", "poetry.lock", 4)]
+    assert found["locked"] == ["Cargo.lock", "go.mod", "poetry.lock"]
+    assert found["unread_lockfiles"] == ["pdm.lock", "yarn.lock"]  # go.mod says what go.sum could say
+    assert len(asked) == 5
+
+
+def test_no_sbom_or_no_lockfile():
+    nothing = {"result": "looked", "files": 0, "read": 0, **NOTHING_COMPARED, "as_of": "scan"}
+    assert sboms_of({}, {}) == (nothing, [])
+    assert sboms_of(LOCK, {"x.zip": ""}) == ({**nothing, "unread_lockfiles": ["Cargo.lock"]}, [])
+    assert sboms_of({"src/Cargo.lock": ""}, ONE) == ({**nothing, "result": "incomplete", "files": 1}, [])
+
+
+@pytest.mark.parametrize("files, change", [
+    ({"Cargo.lock": "x"}, None),
+    ({"Cargo.lock": "x"}, lambda routes: routes.update({LOCK_BLOB: blob(b"\xff")})),
+    (LOCK, lambda routes: routes.update({LOCK_BLOB: refused(BY_INTEGRATION)})),
+    (LOCK, lambda routes: routes.update({LOCK_BLOB: not_found()})),
+], ids=["form", "no-text", "403", "404"])
+def test_a_lockfile_that_was_not_read(files, change):
+    found, asked = sboms_of(files, ONE, change)
+    assert found == {"result": "incomplete", "files": 1, "read": 0, **NOTHING_COMPARED,
+                     "unread_lockfiles": ["Cargo.lock"], "as_of": "scan"}
+    assert asked == [LOCK_BLOB]
+
+
+def test_a_lockfile_that_evgraph_does_not_ask_for():
+    entry = {"path": "Cargo.lock", "mode": "100644", "type": "blob", "sha": sha("x"), "size": 10_000_001}
+    for options in ({"links": {"Cargo.lock": "x"}}, {"extra": [entry]}, {"files": {"yarn.lock": ""}}):
+        found, asked = sboms_of(options.pop("files", {}), ONE, **options)
+        assert (len(found["unread_lockfiles"]), asked) == (1, [])
+
+
+@pytest.mark.parametrize("error", [GitHubError("slow down", status=429), GitHubError("could not reach GitHub")])
+def test_another_error_of_a_lockfile_stops_the_report(error):
+    with pytest.raises(AdapterError, match=str(error)):
+        sboms_of(LOCK, ONE, lambda routes: routes.update({LOCK_BLOB: error}))
+
+
+def test_a_lockfile_that_came_in_part_stops_the_report():
+    with pytest.raises(AdapterError, match="unexpected answer"):
+        sboms_of(LOCK, ONE, lambda routes: routes[LOCK_BLOB].update(size=9999))
+
+
+def test_a_lockfile_above_512_kb_is_read():
+    text = cargo(a="1.0.0") + "# more\n" * 100_000
+    assert sboms_of({"Cargo.lock": text}, ONE)[0]["languages"][0]["agree"] == 1
+
+
+@pytest.mark.parametrize("content", ["<bom/>", b"\xff", b""], ids=["form", "no-text", "empty"])
+def test_an_sbom_that_was_not_read(content):
+    found, _ = sboms_of(LOCK, {**ONE, "b.cdx.json": content})
+    assert (found["result"], found["files"], found["read"], found["languages"][0]["agree"]) == ("incomplete", 2, 1, 1)
+
+
+@pytest.mark.parametrize("error", [refused(BY_INTEGRATION), not_found()], ids=["403", "404"])
+def test_an_sbom_that_is_refused_is_not_read(error):
+    found, _ = sboms_of(LOCK, ONE, lambda routes: routes.update({"asset:1": error}))
+    assert (found["result"], found["locked"], found["read"]) == ("incomplete", ["Cargo.lock"], 0)
+
+
+def test_an_sbom_that_was_cut_stops_the_report():
+    with pytest.raises(AdapterError, match="of an SBOM file. Run the command again"):
+        sboms_of(LOCK, ONE, lambda routes: routes.update({"asset:1": b"{"}))
+
+
+def with_sizes(*sizes):
+    """SBOM files whose stated size is another one. They are read as empty objects."""
+
+    def change(routes):
+        for number, size in enumerate(sizes, 1):
+            routes["/repos/o/r/releases/1/assets"][number - 1]["size"] = size
+            routes[f"asset:{number}"] = b"{}".ljust(size)
+
+    return change
+
+
+def test_a_large_sbom_and_the_total_limit():
+    mega = 1_000_000
+    sizes = [10 * mega, 10 * mega + 1, 10 * mega, 10 * mega, 9 * mega, 2 * mega, mega]
+    found, asked = sboms_of(LOCK, {f"{n}.cdx.json": f"{n}" for n in range(7)}, with_sizes(*sizes))
+    assert asked == [LOCK_BLOB, "asset:1", "asset:3", "asset:4", "asset:5", "asset:7"]
+    assert (found["result"], found["files"]) == ("incomplete", 7)
+
+
+def test_more_than_twenty_sbom_files():
+    texts = {f"{n}.cdx.json": sbom(f"pkg:cargo/a{n}@1.0.0") for n in range(21)}
+    found, asked = sboms_of(LOCK, texts)
+    assert (found["result"], found["files"], found["read"], len(asked)) == ("incomplete", 21, 20, 21)
+
+
+@pytest.mark.parametrize("name, content", [("app.cdx.xml", "<bom/>"), ("app.cdx.json", b"a" * 10_000_001)])
+def test_without_an_sbom_to_read_no_lockfile_is_asked_for(name, content):
+    found, asked = sboms_of(LOCK, {name: content})
+    assert found == {"result": "did-not-look", "files": 1, "read": 0, **NOTHING_COMPARED, "unread_lockfiles": ["Cargo.lock"]}
+    assert asked == []
+
+
+def test_an_sbom_of_an_immutable_release_is_of_the_release():
+    def change(routes):
+        routes["/repos/o/r/releases/latest"]["immutable"] = True
+
+    assert sboms_of(LOCK, ONE, change)[0]["as_of"] == "release"
+
+
 # --- coding standards ---
 
 
@@ -385,16 +560,21 @@ def test_no_email_address_from_these_documents():
     files = {
         f"docs/adr/{address}.md": record(7, text=address),
         f"docs/{address}/a.md": f"# Security policy\n{NAMED} Or {address}.\n# Secure coding\nCodeQL {address}",
+        "package-lock.json": '{"packages": {}}',
     }
 
     def change(routes):
-        add_release_texts(routes, {f"{address}.zip": "x", "checksums.txt": f"{A}  {address}.zip"})
+        add_release_texts(routes, {
+            f"{address}.zip": "x", "checksums.txt": f"{A}  {address}.zip",
+            "sbom.json": sbom("pkg:npm/jo%40example.org@1.0.0", "pkg:npm/a%0Ab@1.0.0"),
+        })
         routes["pullRequest:7"] = change_of("a")
 
     graph, _ = scanned(files, change=change)
     assert "example.org" not in json.dumps([graph.node(f"lookup_{place}").attributes for place in PLACES])
     assert lookup(graph, "checksum-comparison")["differ"] == ["[email removed]"]
     assert lookup(graph, "policy-comparison")["path"] == "[email removed]"
+    assert lookup(graph, "sbom-comparison")["languages"][0]["examples"] == ["a", "[email removed] 1.0.0"]
     assert "example.org" not in json.dumps(graph_to_dict(graph))
 
 
@@ -410,9 +590,9 @@ def test_the_text_of_a_document_stays_out_of_the_graph():
 
 def test_without_a_framework_nothing_is_compared():
     def change(routes):
-        add_release_texts(routes, {"checksums.txt": f"{A}  x.zip"})
+        add_release_texts(routes, {"checksums.txt": f"{A}  x.zip", **ONE})
 
-    graph, client = scanned({RECORD: record(7), "SECURITY.md": NAMED}, change=change, extended=False)
+    graph, client = scanned({RECORD: record(7), "SECURITY.md": NAMED, **LOCK}, change=change, extended=False)
     assert not {f"lookup_{place}" for place in PLACES} & {node.id for node in graph.nodes}
-    extra = {"asset:1", "pullRequest:7", OWNER, "/repos/o/r/releases/1/assets"}
+    extra = {"asset:1", "asset:2", LOCK_BLOB, "pullRequest:7", OWNER, "/repos/o/r/releases/1/assets"}
     assert not extra & set(client.requests)

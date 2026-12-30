@@ -6,6 +6,9 @@ unexpected answer raises GitHubError, as in the other reads.
 
 from __future__ import annotations
 
+import base64
+import posixpath
+from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -21,7 +24,7 @@ from evgraph.adapters._comparisons import (
 )
 from evgraph.adapters._documents import section_texts, whole_text
 from evgraph.adapters._github_client import GitHubError, GitHubNotFound
-from evgraph.adapters._github_files import FilesRead, FoundFile, ReleaseFile
+from evgraph.adapters._github_files import FilesRead, FoundFile, Lockfile, ReleaseFile
 from evgraph.adapters._github_release_data import (
     PARALLEL_REQUESTS,
     OptionalRead,
@@ -31,9 +34,23 @@ from evgraph.adapters._github_release_data import (
     parse_github_time,
     read_optional,
 )
+from evgraph.adapters._sbom import (
+    LOCKFILE_KINDS,
+    OTHER_LOCKFILE_KINDS,
+    Locked,
+    Sbom,
+    SbomCompared,
+    compare_sbom,
+    read_lockfile,
+    read_sbom,
+)
 
 MAX_CHECKSUM_FILES = 30
 MAX_CHECKSUM_BYTES = 1_000_000
+MAX_SBOM_FILES = 20
+MAX_SBOM_BYTES = 10_000_000
+MAX_ALL_SBOM_BYTES = 40_000_000
+MAX_LOCKFILE_BYTES = 10_000_000
 MAX_LINKED = 20
 
 # "result" is that of the lookup in the graph; github_release.py says what it and the other fields mean.
@@ -60,6 +77,17 @@ class ChecksumComparison:
 
 
 @dataclass(frozen=True)
+class SbomComparison:
+    result: str
+    files: int
+    read: int
+    locked: dict[str, str]  # package type to the path of the lockfile that was read for it
+    unread_lockfiles: tuple[str, ...]
+    lockfiles: dict[str, int]  # how many the repository has for each package type
+    compared: tuple[SbomCompared, ...]
+
+
+@dataclass(frozen=True)
 class CodingStandardComparison:
     result: str
     standards: int
@@ -81,6 +109,7 @@ class DecisionComparison:
 class Comparisons:
     policy: PolicyComparison
     checksums: ChecksumComparison
+    sboms: SbomComparison
     coding_standard: CodingStandardComparison
     decisions: DecisionComparison
 
@@ -90,6 +119,7 @@ def read_comparisons(client: Any, snapshot: ReleaseSnapshot) -> Comparisons:
     return Comparisons(
         policy=_policy(snapshot.repo, snapshot.files),
         checksums=_checksum_files(client, snapshot.repo, snapshot.files),
+        sboms=_sbom_files(client, snapshot.repo, snapshot.files),
         coding_standard=_coding_standard(snapshot.files),
         decisions=_decisions(client, snapshot),
     )
@@ -137,14 +167,17 @@ def _policy(repo: str, files: FilesRead) -> PolicyComparison:
     )
 
 
-def _checksum_text(client: Any, repo: str, file: ReleaseFile) -> str | None:
-    """The text of a checksum file. None if GitHub refused it, or if it is no text or not the file that was listed."""
+def _release_text(client: Any, repo: str, file: ReleaseFile, what: str) -> str | None:
+    """The text of a file of the release. None if GitHub refused it, or it is no text or not the file that was listed.
+
+    `what` names the file in an error.
+    """
     content = read_optional(lambda: client.release_file(repo, file.id, file.size), None).answer
     if content is None:
         return None
     if len(content) < file.size:
         raise GitHubError(
-            f"GitHub sent {len(content)} of {file.size} bytes of a checksum file. Run the command again."
+            f"GitHub sent {len(content)} of {file.size} bytes of {what}. Run the command again."
         )
     try:
         return content.decode("utf-8")
@@ -157,10 +190,14 @@ def _checksum_files(client: Any, repo: str, files: FilesRead) -> ChecksumCompari
     listed = [file for file in files.release_files if file.name in names]
     wanted = [file for file in listed if 0 < file.size <= MAX_CHECKSUM_BYTES][:MAX_CHECKSUM_FILES]
     digests = {file.name: file.digest for file in files.release_files}
+
+    def read_text(file: ReleaseFile) -> str | None:
+        return _release_text(client, repo, file, "a checksum file")
+
     agree: set[str] = set()
     differ: set[str] = set()
     read = unknown = 0
-    for file, text in zip(wanted, _in_parallel(lambda file: _checksum_text(client, repo, file), wanted)):
+    for file, text in zip(wanted, _in_parallel(read_text, wanted)):
         stated = None if text is None else checksums(file.name, text)
         if stated is None:
             continue
@@ -176,6 +213,82 @@ def _checksum_files(client: Any, repo: str, files: FilesRead) -> ChecksumCompari
         agree=len(agree - differ),
         differ=tuple(sorted(differ)),
         unknown=unknown,
+    )
+
+
+def _wanted_sboms(listed: list[ReleaseFile]) -> list[ReleaseFile]:
+    """The SBOM files that evgraph reads, in the order of the list. It never reads XML."""
+    wanted: list[ReleaseFile] = []
+    room = MAX_ALL_SBOM_BYTES
+    for file in listed:
+        fits = 0 < file.size <= min(MAX_SBOM_BYTES, room)
+        if fits and len(wanted) < MAX_SBOM_FILES and not file.name.lower().endswith(".xml"):
+            wanted.append(file)
+            room -= file.size
+    return wanted
+
+
+def _read_locked(client: Any, repo: str, file: Lockfile) -> Locked | None:
+    """What a lockfile in the top folder says. None if GitHub refused it or evgraph cannot read it."""
+    if file.path not in LOCKFILE_KINDS or file.is_link or file.size is None or file.size > MAX_LOCKFILE_BYTES:
+        return None
+    # Not by GraphQL, which cuts a text above 512 kB.
+    blob = read_optional(lambda: client.get(f"/repos/{repo}/git/blobs/{file.blob}"), None).answer
+    if blob is None:
+        return None
+    content = base64.b64decode(blob["content"])
+    if blob["encoding"] != "base64" or len(content) != blob["size"]:
+        raise ValueError("the content of a file did not come whole")
+    try:
+        return read_lockfile(file.path, content.decode("utf-8"))
+    except UnicodeDecodeError:
+        return None
+
+
+def _lockfile_counts(files: FilesRead) -> dict[str, int]:
+    kinds = LOCKFILE_KINDS | OTHER_LOCKFILE_KINDS
+    names = [posixpath.basename(file.path) for file in files.lockfiles]
+    return dict(Counter(kinds[name] for name in names if name in kinds))
+
+
+def _sbom_files(client: Any, repo: str, files: FilesRead) -> SbomComparison:
+    names = {file.path for file in files.found if file.kind == "sbom-file"}
+    listed = [file for file in files.release_files if file.name in names]
+    wanted = _wanted_sboms(listed)
+    top = [file for file in files.lockfiles if "/" not in file.path]
+    if any(file.path == "go.mod" for file in top):  # go.sum adds nothing to it
+        top = [file for file in top if file.path != "go.sum"]
+
+    # Nothing is asked for that has nothing to be compared with.
+    found = _in_parallel(lambda file: _read_locked(client, repo, file), top) if wanted else [None] * len(top)
+    locked: dict[str, Locked] = {}
+    paths: dict[str, str] = {}
+    for file, lock in zip(top, found):
+        if lock is not None and LOCKFILE_KINDS[file.path] not in locked:
+            locked[LOCKFILE_KINDS[file.path]], paths[LOCKFILE_KINDS[file.path]] = lock, file.path
+
+    def read(file: ReleaseFile) -> Sbom | None:
+        text = _release_text(client, repo, file, "an SBOM file")
+        return None if text is None else read_sbom(text)
+
+    sboms = [sbom for sbom in _in_parallel(read, wanted if locked else []) if sbom is not None]
+    parts: dict[str, set[tuple[str, str | None]]] = {}
+    for sbom in sboms:
+        for kind, of_kind in sbom.parts.items():
+            parts.setdefault(kind, set()).update(of_kind)
+    together = Sbom(parts, frozenset().union(*(sbom.own for sbom in sboms)))
+    if listed and not wanted:
+        result = "did-not-look"
+    else:
+        result = "looked" if len(sboms) == len(listed) else "incomplete"
+    return SbomComparison(
+        result=result,
+        files=len(listed),
+        read=len(sboms),
+        locked=paths,
+        unread_lockfiles=tuple(file.path for file, lock in zip(top, found) if lock is None),
+        lockfiles=_lockfile_counts(files),
+        compared=tuple(compare_sbom(together, locked)),
     )
 
 

@@ -433,7 +433,9 @@ def test_graphql_says_that_something_does_not_exist():
     [{"type": "NOT_FOUND", "path": ["repository"], "message": "Could not resolve to a Repository"}],
     [{"type": "NOT_FOUND", "path": ["repository", "q0"], "message": "gone"}, {"message": "timeout"}],
     [{"message": "Could not resolve to a PullRequest"}],
-], ids=["repository", "mixed", "words-alone"])
+    [{"type": "NOT_FOUND", "path": ["repository", "q0"], "message": "gone"},
+     {"type": "INTERNAL", "path": ["repository", "q1"], "message": "failed"}],
+], ids=["repository", "mixed", "words-alone", "mixed-with-paths"])
 def test_other_graphql_errors_do_not_say_that(errors):
     assert not isinstance(graphql_error(*errors), GitHubNotFound)
 
@@ -478,6 +480,7 @@ def test_a_redirect_inside_the_api_keeps_the_token():
     "http://release-assets.githubusercontent.com/f",
     "https://release-assets.githubusercontent.com.evil.example/f",
     "https://u@release-assets.githubusercontent.com/f",
+    "https://:pw@release-assets.githubusercontent.com/f",
     "https://release-assets.githubusercontent.com:8443/f",
     "https://release-assets.githubusercontent.com:bad/f",
 ])
@@ -525,6 +528,36 @@ def test_an_error_does_not_show_the_signed_address(answer, status, refusal):
     assert error.value.__cause__ is None and error.value.__context__ is None
     shown = "".join(traceback.format_exception(None, error.value, None)) + repr(vars(error.value))
     assert not [part for part in SIGNED_PARTS if part in shown]
+
+
+def test_five_redirects_are_followed_and_not_six():
+    five = [redirect(SIGNED) for _ in range(5)]
+    assert client(*five, Content(b"abc"))[0].release_file("o/r", 1, 10) == b"abc"
+    github, opener = client(*five, redirect(SIGNED), Content(b"abc"))
+    with pytest.raises(GitHubError, match="too many redirects"):
+        github.release_file("o/r", 1, 10)
+    assert len(opener.requests) == 6
+
+
+def test_a_rate_limit_on_a_release_file_says_what_to_do():
+    github, _ = client(redirect(SIGNED), http_error(403, {}, {"retry-after": "60"}))
+    with pytest.raises(GitHubError, match="asked to slow down. Run the command again in 60 seconds"):
+        github.release_file("o/r", 1, 10)
+
+
+def test_the_answer_of_an_error_is_read_to_a_limit():
+    class Body(io.BytesIO):
+        asked = None
+
+        def read(self, amount=-1):
+            self.asked = amount
+            return super().read(amount)
+
+    body = Body(b"x" * 100_000)
+    github, _ = client(urllib.error.HTTPError(ASSET, 500, "reason", Message(), body))
+    with pytest.raises(GitHubError, match="answered 500"):
+        github.release_file("o/r", 1, 10)
+    assert body.asked == 65_536
 
 
 def test_too_many_redirects_of_a_release_file():

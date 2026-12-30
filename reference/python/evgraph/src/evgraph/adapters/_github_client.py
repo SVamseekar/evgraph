@@ -25,6 +25,7 @@ FILES_HOST = "release-assets.githubusercontent.com"  # where GitHub redirects a 
 TIMEOUT_SECONDS = 30
 MAX_REDIRECTS = 5
 PAGE_SIZE = 100
+_MAX_ERROR_BYTES = 65_536  # of the answer that explains an error
 
 _GITHUB_REMOTE = re.compile(
     r"(?:(?:https?|ssh|git)://(?:[^/@]*@)?(?:www\.|ssh\.)?github\.com(?::\d+)?/|(?:[^/@:]*@)?github\.com:)"
@@ -274,7 +275,7 @@ class GitHubClient:
         code, headers = exc.code, exc.headers
         path = urlsplit(url).path
         try:
-            detail = str(json.loads(exc.read().decode("utf-8")).get("message") or "")
+            detail = str(json.loads(exc.read(_MAX_ERROR_BYTES).decode("utf-8")).get("message") or "")
         except (OSError, HTTPException, ValueError, AttributeError):
             detail = ""
         said = f" GitHub said: {detail}" if detail else ""

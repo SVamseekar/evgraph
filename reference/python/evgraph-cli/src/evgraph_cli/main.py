@@ -107,9 +107,10 @@ def _add_release_parser(subparsers) -> None:
     _add_gate_arguments(
         release_parser,
         " With a framework, it also fails when a document or file was not found, or when a rule about security "
-        "tools, settings, signatures, attestations, advisories or handled alerts, or one that compares documents "
-        "or checksum files with GitHub's records, is not met, which is so for nearly every release: leave rules out "
-        "with --ignore RULE_ID, or use --framework none.",
+        "tools, settings, signatures, attestations, advisories or handled alerts, or one that compares documents, "
+        "checksum files, SBOM files, code owners or packages with other records, is not met, which is so for nearly "
+        "every release: leave rules out with --ignore RULE_ID, or use --framework none. With --strict, the rule "
+        "package-site-names-repository also fails if --package-sites is not given.",
     )
     release_parser.add_argument(
         "--ignore",

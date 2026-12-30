@@ -515,7 +515,11 @@ def test_help_names_the_kinds_of_rules_that_can_fail_with_a_framework(monkeypatc
         main(["release", "--help"])
     text = " ".join(capsys.readouterr().out.split())
     assert "security tools, settings, signatures, attestations, advisories or handled alerts, " in text
-    assert "or one that compares documents or checksum files with GitHub's records, is not met" in text
+    assert (
+        "or one that compares documents, checksum files, SBOM files, code owners or packages with other records, "
+        "is not met"
+    ) in text
+    assert "the rule package-site-names-repository also fails if --package-sites is not given" in text
     assert not re.search("ssdf|nist", text, re.IGNORECASE)
 
 

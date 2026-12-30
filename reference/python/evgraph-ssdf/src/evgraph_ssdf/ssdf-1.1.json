@@ -356,6 +356,42 @@
           ]
          },
          {
+          "id": "PO.2.1_ev3",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "code-owner-approved-change"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PO.2.1.7",
+            "text": "Based on NIST example PO.2.1.7"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PO.2.1_ev3_obj",
+            "name": "assessment-objects",
+            "prose": "An approval by a named owner of the changed files"
+           }
+          ]
+         },
+         {
           "id": "PO.2.1_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
@@ -1535,6 +1571,39 @@
           ]
          },
          {
+          "id": "PS.2.1_ev6",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "package-site-names-repository"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           },
+           {
+            "name": "own-judgement",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "provenance on a package site lets users check where a package comes from"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PS.2.1_ev6_obj",
+            "name": "assessment-objects",
+            "prose": "Provenance on PyPI or npm that names this repository"
+           }
+          ]
+         },
+         {
           "id": "PS.2.1_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
@@ -1748,6 +1817,78 @@
             "id": "PS.3.2_ev2_obj",
             "name": "assessment-objects",
             "prose": "A file on the release that is named like an SBOM"
+           }
+          ]
+         },
+         {
+          "id": "PS.3.2_ev3",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "sbom-agrees-with-lockfile"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PS.3.2.1",
+            "text": "Based on NIST example PS.3.2.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PS.3.2_ev3_obj",
+            "name": "assessment-objects",
+            "prose": "An SBOM whose components have the versions in the lockfile"
+           }
+          ]
+         },
+         {
+          "id": "PS.3.2_ev4",
+          "name": "assessment-method",
+          "props": [
+           {
+            "name": "method",
+            "ns": "http://csrc.nist.gov/ns/rmf",
+            "value": "EXAMINE"
+           },
+           {
+            "name": "rule-id",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "package-site-names-repository"
+           },
+           {
+            "name": "use",
+            "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
+            "value": "counts"
+           }
+          ],
+          "links": [
+           {
+            "href": "#5b0d7a52-8f0e-4b0b-9d0a-2f6f1f7f9a01",
+            "rel": "reference",
+            "resource-fragment": "PS.3.2.1",
+            "text": "Based on NIST example PS.3.2.1"
+           }
+          ],
+          "parts": [
+           {
+            "id": "PS.3.2_ev4_obj",
+            "name": "assessment-objects",
+            "prose": "Provenance on PyPI or npm that names this repository"
            }
           ]
          },

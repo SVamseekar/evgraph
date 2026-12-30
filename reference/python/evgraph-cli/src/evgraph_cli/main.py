@@ -101,7 +101,7 @@ def _add_release_parser(subparsers) -> None:
         release_parser,
         " With a framework, it also fails when a document or file was not found, or when a rule about security "
         "tools, settings, signatures, attestations, advisories or handled alerts, or one that compares documents "
-        "with GitHub's records, is not met, which is so for nearly every release: leave rules out with --ignore "
+        "or checksum files with GitHub's records, is not met, which is so for nearly every release: leave rules out with --ignore "
         "RULE_ID, or use --framework none.",
     )
     release_parser.add_argument(

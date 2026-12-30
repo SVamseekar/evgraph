@@ -10,9 +10,9 @@ The target release is linked by LOOKED_AT to one Lookup node per place, whose
 result is "looked", "incomplete", "did-not-look", "unclear" or "not-allowed", so that
 missing evidence can name where it was searched for. "incomplete" means that GitHub sent
 only part of the list of files, or what the text on the place says. "unclear" means that
-GitHub refused nothing, but its answer does not settle the question. "not-allowed" means that GitHub did not show it to
-this token; "missing_permission" is added only when GitHub says that the token
-lacks a permission.
+GitHub refused nothing, but its answer does not settle the question. "not-allowed"
+means that GitHub did not show it to this token; "missing_permission" is added only
+when GitHub says that the token lacks a permission.
 
 In the lookup "files", "test_folders" holds the folders in the top folder that have a usual name for tests, and
 "test_folders_not_followed" the links and submodules there with such a name.

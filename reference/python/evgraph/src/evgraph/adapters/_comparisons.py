@@ -36,7 +36,8 @@ _DOUBT = re.compile(
     r"\b(?:(?:if|when|where) (?:it is |this is )?(?:enabled|available)|plan(?:s|ned|ning)? to|hop(?:e|es|ing) to"
     r"|will be (?:enabled|available|supported|added|set up|turned on|switched on)|in the future"
     r"|(?:currently|is|are) off"
-    r"|removed|coming soon|soon|may be|later|once|avoid|stopped|we used to|used to (?:be|accept)|deprecated|ignored"
+    r"|removed|closed|working on|prefer(?:s|red)? (?:\w+ )?over|coming soon|soon|may be|later|once|avoid|stopped"
+    r"|we used to|used to (?:be|accept)|deprecated|ignored"
     r"|rejected|yet)\b",
     re.IGNORECASE,
 )
@@ -47,12 +48,12 @@ _HARMLESS = re.compile(
     r"|(?:not|don[’']t) hesitate|no later than|as soon as)",
     re.IGNORECASE,
 )
-_PUBLIC_WAY = re.compile(r"\b(?:public\w*|issues?|discussions?|e?-?mail|forum|pull requests?|tracker)\b", re.IGNORECASE)
+_PUBLIC_WAY = re.compile(r"\b(?:public\w*|issues?|discussions?|forum|pull requests?|tracker)\b", re.IGNORECASE)
 _LINK_TARGET = re.compile(r"\]\([^()\s]*\)|https?://\S+")  # "no" in an address is no negation
 # A part of a sentence that asks for something itself, so a "do not" before it speaks of something else. A noun
 # ("email,", "open discussions") may only go on with the list of what not to use.
 _NEW_REQUEST = re.compile(
-    r"\W*(?:(?:please|instead|but|so|then|also|always|just|kindly|\w+ly),?\s+)*"
+    r"\W*(?:(?:please|instead|but|so|then|also|always|just|\w+ly),?\s+)*"
     r"(?:use|report (?:it|this|them)|go to|submit it|send it|contact us (?:through|via)|open an?)\b",
     re.IGNORECASE,
 )

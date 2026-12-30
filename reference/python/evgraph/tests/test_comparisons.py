@@ -117,6 +117,11 @@ ELSEWHERE_LINK = "https://github.com/o/r/security"
     "Please email us, and the security lead will create a security advisory.",
     f"To report a vulnerability, email us. {PVR.capitalize()} will be enabled soon.",
     f"We hope to have {PVR} enabled soon.",
+    f"Email is preferred over {PVR}.",
+    f"Please prefer email over {PVR}.",
+    f"We are working on getting {PVR} enabled.",
+    f"We only accept email, {PVR} is closed.",
+    f"Please don't email us, open an issue or use {OWN}.",
     f"{PVR.capitalize()} is kept for internal use.",
     f"| Feature | State |\n| {PVR} | Not enabled |",
     f"Use {OWN}. We have disabled it.",
@@ -227,6 +232,14 @@ def filled(piece):
 ])
 def test_reading_a_policy_takes_time_that_grows_with_it(piece):
     read_fast(lambda size: private_reporting(filled(piece)(size), "o/r"))
+
+
+# Some patterns are only tried on a part of a sentence that holds a mention.
+@pytest.mark.parametrize("end", [PVR, OWN], ids=["words", "link"])
+@pytest.mark.parametrize("piece", ["kindly ", "please ", "quickly ", "but ", "but, "])
+def test_reading_words_before_a_mention_takes_time_that_grows_with_them(piece, end):
+    assert private_reporting(piece * 24 + end, "o/r")
+    read_fast(lambda size: private_reporting(filled(piece)(size) + end, "o/r"))
 
 
 @pytest.mark.parametrize("piece", ["https://github.com/o/r/pull/", "https://github.com/o/r/pull/1 ", "Snyk ", "-"])

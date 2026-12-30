@@ -24,6 +24,14 @@ def _in_state(files: list[EvidenceNode], state: str) -> list[EvidenceNode]:
     return [f for f in files if f.attributes["state"] == state]
 
 
+def unseen_owner_place(listing: EvidenceNode, folders: tuple[str, ...] = (".github", "docs")) -> str | None:
+    """Why a CODEOWNERS file in one of these folders may have been missed. `listing` is the lookup "files"."""
+    if listing.attributes["result"] == "incomplete":
+        return PARTIAL_LISTING
+    places = [place for place in listing.attributes["unread_places"] if place.lower() in folders]
+    return not_followed(places) if places else None
+
+
 class _FileRule:
     """RES §3.1 Rule: evaluate(graph) -> list[Finding]. Pure; no graph mutation."""
 
@@ -112,8 +120,7 @@ class CodeOwnersFileFoundRule(_RepositoryFileRule):
         return f"{release.file_name(files[0])} exists, but names no owner"
 
     def _hidden(self, listing: EvidenceNode) -> str | None:
-        places = [p for p in listing.attributes["unread_places"] if p.lower() in (".github", "docs")]
-        return not_followed(places) if places else None
+        return unseen_owner_place(listing)
 
 
 class LockfileFoundRule(_RepositoryFileRule):

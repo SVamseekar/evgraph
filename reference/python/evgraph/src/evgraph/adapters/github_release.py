@@ -99,7 +99,7 @@ A framework report also looks at these places:
   release or at the commit of a scheduled run, or that more than 20 files have a tool and a schedule: evgraph asks
   for the runs of the first 20, and "schedules" has only these.
 
-Five lookups compare a document or file with a record that its own text did not create. Only documents and files that
+Six lookups compare a document or file with a record that its own text did not create. Only documents and files that
 evgraph read are counted and compared; hidden comments do not count.
 
 - "policy-comparison": whether a security policy asks for reports through GitHub's private reporting. "policies" is
@@ -131,6 +131,15 @@ evgraph read are counted and compared; hidden comments do not count.
   out, unless the lockfile has the name from elsewhere too. A replaced Go module has the new version under both names.
   Cargo.lock does not tell members from other crates in a folder: they are left out in the version that it names, and
   else "not_compared".
+- "code-owner-comparison": who owns the files of the pull requests that somebody approved, by the CODEOWNERS file at the
+  release. A pull request may have been approved under an earlier version of it. "path" is that of the file, or null.
+  "did-not-look" means that evgraph did not read the file, or that it has more than 5,000 lines. "pulls" holds one
+  entry for each pull request with an approval, whether or not the approval counts, and none if the file names no
+  owner: its "number", "files_shown" for whether GitHub showed its files, "complete" for whether evgraph compared all of
+  them (it reads the first 100), and "groups", one for each list of owners that some of its files have. A group has the
+  number of these "files", whether "teams" and "email_addresses" are among the owners, whether the one who opened the
+  pull request is ("author_is_owner"), and as "reviewers" those owners who reviewed the pull request in any way. Other
+  owners are not named. Files without an owner are in no group. "incomplete" means that one entry is not "complete".
 - "coding-standard-comparison": "tools" holds a code analysis tool of evgraph's list and the path of the secure
   coding standard that names it, for each pair. "standards" is how many were read. "did-not-look" means that one was
   not read, and those that were read name no tool. The runs of the tools are in "security-tools".
@@ -181,7 +190,7 @@ is no severity or no clear version to compare, or neither a record nor a package
 
 The target release then also says whether it is immutable, or null if GitHub did not.
 
-Usernames are recorded; email addresses never are. Code owners are counted, not named.
+Usernames are recorded; email addresses never are. Code owners are counted, and named only if they reviewed.
 The graph of a private repository contains private information.
 """
 
@@ -191,7 +200,7 @@ import re
 import unicodedata
 import uuid
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote
@@ -829,6 +838,20 @@ class _Builder:
         looked_at("sbom-comparison", f"releases/tag/{quote(release.tag)}", sboms.result, {
             **_sbom_attributes(sboms),
             **({} if sboms.result == "did-not-look" else {"as_of": self._release_files_as_of()}),
+        })
+        owners = found.code_owners
+        page = tree if owners.path is None else _file_page(owners.path, release.commit_sha)
+        looked_at("code-owner-comparison", page, owners.result, {
+            "path": owners.path,  # one of three fixed names
+            "pulls": [
+                {
+                    "number": pull.number,
+                    "files_shown": pull.files_shown,
+                    "complete": pull.complete,
+                    "groups": [{**asdict(group), "reviewers": list(group.reviewers)} for group in pull.groups],
+                }
+                for pull in owners.pulls
+            ],
         })
         looked_at("coding-standard-comparison", tree, standard.result, {
             "standards": standard.standards, "tools": pairs(standard.tools)})

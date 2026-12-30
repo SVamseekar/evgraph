@@ -103,6 +103,28 @@ def compared_sbom(*languages, files=1, read=1, locked=("Cargo.lock",), unread_lo
     }
 
 
+def owned_files(*reviewers, teams=False, email_addresses=False, author_is_owner=False) -> dict:
+    """A group of files with the same owners. `reviewers` are the owners who reviewed the pull request."""
+    return {
+        "files": 1,
+        "teams": teams,
+        "email_addresses": email_addresses,
+        "author_is_owner": author_is_owner,
+        "reviewers": list(reviewers),
+    }
+
+
+def owned_pull(number, *groups, files_shown=True, complete=True) -> dict:
+    """One pull request of the lookup "code-owner-comparison"."""
+    is_complete = files_shown and complete
+    return {"number": number, "files_shown": files_shown, "complete": is_complete, "groups": list(groups)}
+
+
+def compared_owners(*pulls, path="CODEOWNERS", result="looked") -> dict:
+    """The lookup "code-owner-comparison"."""
+    return {"result": result, "path": path, "pulls": list(pulls)}
+
+
 def compared_standard(*tools, standards=1, result="looked") -> dict:
     """The lookup "coding-standard-comparison". `tools` are (tool, path) pairs."""
     return {"result": result, "standards": standards, "tools": [list(pair) for pair in tools]}

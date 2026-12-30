@@ -9,9 +9,13 @@ lookup besides its own only if the answer rests on it, because some are as of th
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
+
 from evgraph_core import EvidenceGraph, EvidenceLevel, EvidenceNode, EvidenceStrength, Finding, Outcome
 
 from evgraph_rules._release_graph import (
+    MAX_LISTED,
     PARTIAL_LISTING,
     REASONING_CLASS,
     Answer,
@@ -32,6 +36,8 @@ from evgraph_rules.release_documents import (
     bare_files,
     hidden_documents,
 )
+from evgraph_rules.release_files import unseen_owner_place
+from evgraph_rules.release_reviews import judge_approval
 from evgraph_rules.release_tools import Cited, answer_on_release
 
 _NOTHING = "Nothing to compare: "
@@ -212,6 +218,145 @@ class SbomAgreesWithLockfileRule(_ComparisonRule):
             examples, more = language["examples"], differing - len(language["examples"])
             text += f"; not so: {', '.join(examples)} and {more} more" if more else f"; not so: {listed(examples)}"
         return text
+
+
+# Why evgraph cannot tell whether owners approved. Each is worded for one pull request and for several.
+_TEAMS = "{path} names teams, whose members evgraph did not look up"
+_EMAIL_ADDRESSES = "{path} names owners by email address, which evgraph does not link to accounts"
+_NOT_ALL_COMPARED = "evgraph compared only some of the files"
+_FILES_NOT_SHOWN = "GitHub did not show evgraph the files"
+_MAY_BE_AN_AUTHOR = "an approval may not be from a second person"
+_CAUSES = (_TEAMS, _EMAIL_ADDRESSES, _NOT_ALL_COMPARED, _FILES_NOT_SHOWN, _MAY_BE_AN_AUTHOR)
+
+
+@dataclass(frozen=True)
+class _OwnedChange:
+    """An approved pull request with files that are, or may be, owned but not by its author."""
+
+    pull: EvidenceNode
+    is_owned: bool  # False if it only may have such files
+    by_others: bool  # for some of these files no owner's approval counts, and all owners are people
+    causes: tuple[str, ...]  # why evgraph cannot tell; empty if it can
+
+    @property
+    def number(self) -> int:
+        return self.pull.attributes["number"]
+
+
+def _owned_change(release: ReleaseGraph, pull: EvidenceNode, found: dict) -> _OwnedChange | None:
+    """None if no approval counts, or if the author is an owner of all files that have owners."""
+    outcome, _, (_, *approvals), _ = judge_approval(release, pull)
+    if outcome is Outcome.EXPECTATION_NOT_MET:
+        return None
+    groups = [group for group in found["groups"] if not group["author_is_owner"]]
+    if not groups and found["complete"]:
+        return None
+    is_owned = bool(groups) and pull.attributes["author"] is not None
+    if outcome is Outcome.INCONCLUSIVE:
+        return _OwnedChange(pull, is_owned, by_others=False, causes=(_MAY_BE_AN_AUTHOR,))
+    if not found["files_shown"]:
+        return _OwnedChange(pull, is_owned, by_others=False, causes=(_FILES_NOT_SHOWN,))
+    approvers = {review.attributes["reviewer"].lower() for review in approvals}
+    left = [group for group in groups if approvers.isdisjoint(login.lower() for login in group["reviewers"])]
+    if any(not group["teams"] and not group["email_addresses"] for group in left):
+        return _OwnedChange(pull, is_owned, by_others=True, causes=())
+    causes = {
+        _TEAMS: any(group["teams"] for group in left),
+        _EMAIL_ADDRESSES: any(group["email_addresses"] for group in left),
+        _NOT_ALL_COMPARED: not found["complete"],
+    }
+    return _OwnedChange(pull, is_owned, by_others=False, causes=tuple(why for why, seen in causes.items() if seen))
+
+
+class CodeOwnerApprovedChangeRule(_ComparisonRule):
+    """Named owners approved the pull requests that changed their files. Files that the author owns are left out.
+
+    It does not show that GitHub asked for these approvals or required them. The CODEOWNERS file is that of the release,
+    and a pull request may have been approved under an earlier version. The approvals that count are those of the rule
+    change-reviewed-by-second-person.
+    """
+
+    id = "code-owner-approved-change"
+    name = "Code owners approved changes to their files"
+    places = ("code-owner-comparison", "files")
+
+    def _answer(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
+        found, listing = lookup.attributes, release.lookup("files")
+        path = found["path"]
+        if path is None:
+            if hidden := unseen_owner_place(listing):
+                why = f"Could not tell whether there is a CODEOWNERS file to compare, because {hidden}"
+                return did_not_look(why), [listing]
+            return not_there("Evgraph found no CODEOWNERS file to compare with approvals"), [lookup]
+        if not path.startswith(".github/") and (hidden := unseen_owner_place(listing, (".github",))):
+            in_use = f"evgraph does not know whether GitHub uses {path} or another file"
+            return did_not_look(f"{_COULD_NOT}{hidden}, so {in_use}"), [lookup, listing]
+        if found["result"] == "did-not-look":
+            is_unread = any(file.attributes["state"] == "not-opened" for file in release.files("code-owners"))
+            why = f"evgraph did not read {path}" if is_unread else f"{path} has more lines than evgraph compares"
+            return did_not_look(_COULD_NOT + why), [lookup]
+
+        by_number = {pull.attributes["number"]: pull for pull in release.pull_requests()}
+        judged = [
+            _owned_change(release, by_number[each["number"]], each)
+            for each in found["pulls"]
+            if each["number"] in by_number
+        ]
+        changes = [change for change in judged if change is not None]
+        if not changes:
+            return not_there(
+                f"{_NOTHING}evgraph counted no approval of a pull request that changed a file for which {path} names "
+                "owners but not the author's account"
+            ), [lookup]
+        answer, basis = self._compare(changes, path)
+        return answer, [lookup, *(change.pull for change in basis[:MAX_LISTED])]
+
+    def _compare(self, changes: list[_OwnedChange], path: str) -> tuple[Answer, list[_OwnedChange]]:
+        """The answer, and the pull requests that it rests on."""
+        by_others = [change for change in changes if change.by_others]
+        is_open = [change for change in changes if change.causes]
+        by_owners = len(changes) - len(by_others) - len(is_open)
+        counts = "counts or may count" if any(_MAY_BE_AN_AUTHOR in change.causes for change in changes) else "counts"
+        names = "names" if all(change.is_owned for change in changes) else "names, or may name,"
+        those = (
+            f"{_count(len(changes), 'pull request')} with an approval that {counts} and files for which {path} "
+            f"{names} owners but not the author's account"
+        )
+        if len(is_open) == len(changes):
+            any_of = "any of " if len(changes) > 1 else ""
+            statement = (
+                f"Could not tell for {any_of}{those}, whether named owners of all these files approved: "
+                f"{self._why(is_open, path)}"
+            )
+            return self._judge_open(is_open)(statement), is_open
+        has = "has" if by_owners == 1 else "have"
+        statement = f"Of {those}, {by_owners} {has} such approvals by named owners of all these files"
+        if by_others:
+            numbers = _numbers([change.number for change in by_others])
+            statement += f". For some of these files, no such approval is by a named owner: {numbers}"
+        if is_open:
+            numbers = _numbers([change.number for change in is_open])
+            statement += f". Could not tell for {len(is_open)} ({numbers}): {self._why(is_open, path)}"
+        if by_others:
+            return speaks_against(statement), by_others
+        return met(statement), [change for change in changes if not change.causes]
+
+    @staticmethod
+    def _judge_open(changes: list[_OwnedChange]) -> Callable[[str], Answer]:
+        causes = {cause for change in changes for cause in change.causes}
+        if causes == {_MAY_BE_AN_AUTHOR}:  # evgraph saw all there is
+            return left_open
+        return not_shown if causes <= {_MAY_BE_AN_AUTHOR, _FILES_NOT_SHOWN} else did_not_look
+
+    @staticmethod
+    def _why(changes: list[_OwnedChange], path: str) -> str:
+        """Each cause that was seen, with the number of pull requests if it is not that of all."""
+        parts = []
+        for cause in _CAUSES:
+            if number := sum(cause in change.causes for change in changes):
+                text = cause.format(path=path)
+                parts.append(text if number == len(changes) else f"for {number}, {text}")
+        return "; ".join(parts)
 
 
 class _DocumentComparisonRule(_ComparisonRule):

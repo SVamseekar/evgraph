@@ -5,7 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from evgraph.adapters import _code_owners
 from evgraph.adapters._github_client import GitHubError, GitHubNotFound
+from evgraph.adapters._github_files import FoundFile
 from evgraph.adapters.github_release import GitHubReleaseAdapter, GitHubReleaseSource, _sbom_attributes
 from evgraph_core import AdapterError, graph_to_dict
 from github_fakes import (
@@ -13,7 +15,9 @@ from github_fakes import (
     OWNER,
     POLICY,
     FakeClient,
+    actor,
     add_files,
+    add_pull,
     add_release_files,
     add_release_texts,
     blob,
@@ -24,6 +28,7 @@ from github_fakes import (
     policy,
     range_routes,
     refused,
+    review,
     sha,
 )
 
@@ -32,7 +37,8 @@ LATE = "2026-01-11T00:00:00Z"
 EARLY = "2026-01-05T00:00:00Z"
 NAMED = "Use private vulnerability reporting."
 PLACES = (
-    "policy-comparison", "checksum-comparison", "sbom-comparison", "coding-standard-comparison", "decision-comparison",
+    "policy-comparison", "checksum-comparison", "sbom-comparison", "code-owner-comparison",
+    "coding-standard-comparison", "decision-comparison",
 )
 
 
@@ -454,6 +460,165 @@ def test_an_sbom_of_an_immutable_release_is_of_the_release():
     assert sboms_of(LOCK, ONE, change)[0]["as_of"] == "release"
 
 
+# --- code owners ---
+
+OWNERS = "/src/ @bob @o/team\n/docs/ @carol\n/own/ @Alice\n/mail/ jo@example.org\n/free/\n"
+FILES_READ = "files(first: 100) { totalCount"
+
+
+def changed(*paths, total=None):
+    """The files of a pull request as GitHub lists them."""
+    return {"totalCount": len(paths) if total is None else total, "nodes": [{"path": path} for path in paths]}
+
+
+def owned(pulls, text=OWNERS, *, change=None, at="CODEOWNERS", **options):
+    """The lookup and the queries for files. `pulls` maps a number to its files and its reviews."""
+
+    def add(routes):
+        for number, (files, reviews) in pulls.items():
+            add_pull(routes, number, [f"c{number}"], reviews=reviews)
+            routes[f"pullRequest:{number}"]["files"] = files
+        if change:
+            change(routes)
+
+    routes = range_routes([commit(f"c{number}") for number in pulls])
+    add_files(routes, {} if text is None else {at: text}, **options)
+    add(routes)
+    client = FakeClient(routes)
+    graph = GitHubReleaseAdapter().scan(client, GitHubReleaseSource("o/r", extended=True))
+    asked = [query for query in client.queries if FILES_READ in query]
+    return {k: v for k, v in lookup(graph, "code-owner-comparison").items() if k != "place"}, asked
+
+
+def group(*reviewers, files=1, teams=False, email_addresses=False, author_is_owner=False):
+    return {"files": files, "teams": teams, "email_addresses": email_addresses, "author_is_owner": author_is_owner,
+            "reviewers": list(reviewers)}
+
+
+def test_the_owners_of_the_files_of_a_pull_request():
+    files = changed("src/a", "src/b", "docs/a", "own/a", "mail/a", "free/a", "other")
+    found, asked = owned({7: (files, [review(1, "Bob"), review(2, "dave"), review(3, "Bob", "COMMENTED")])})
+    assert found == {"result": "looked", "path": "CODEOWNERS", "pulls": [{
+        "number": 7, "files_shown": True, "complete": True,
+        "groups": [group("Bob", files=2, teams=True), group(), group(author_is_owner=True), group(email_addresses=True)],
+    }]}
+    assert len(asked) == 1
+
+
+def test_owners_who_did_not_review_are_not_in_the_graph():
+    routes = range_routes([commit("a")])
+    add_files(routes, {"CODEOWNERS": "* @bob @zanzibar @o/zanzibar zanzibar@example.org"})
+    add_pull(routes, 7, ["a"], reviews=[review(1)])
+    routes["pullRequest:7"]["files"] = changed("x")
+    client = FakeClient(routes)
+    graph = GitHubReleaseAdapter().scan(client, GitHubReleaseSource("o/r", extended=True))
+    assert lookup(graph, "code-owner-comparison")["pulls"][0]["groups"][0]["reviewers"] == ["bob"]
+    text = json.dumps(graph_to_dict(graph))
+    assert "zanzibar" not in text and "example.org" not in text
+
+
+def test_the_text_of_the_owners_file_is_not_printed():
+    found = FoundFile("code-owners", "CODEOWNERS", "found", "repository", text="zanzibar")
+    assert "zanzibar" not in repr(found)
+
+
+def test_no_request_without_owners_or_approvals():
+    approved = {7: (changed("src/a"), [review(1)])}
+    nothing = {"result": "looked", "path": "CODEOWNERS", "pulls": []}
+    assert owned({7: (changed("src/a"), [review(1, state="COMMENTED")])}) == (nothing, [])
+    for text in ("# nobody", "/src/", "/src/ bob @carol", "!src @bob"):
+        assert owned(approved, text) == (nothing, [])
+    assert owned(approved, None) == ({**nothing, "path": None}, [])
+
+
+def test_the_owners_file_was_not_read():
+    approved = {7: (changed("src/a"), [review(1)])}
+    unread = {"result": "did-not-look", "path": "CODEOWNERS", "pulls": []}
+    assert owned(approved, None, links={"CODEOWNERS": "x"}) == (unread, [])
+    assert owned(approved, "* @bob\n" * 5_001) == (unread, [])
+    # GitHub uses the first of these files, also if evgraph cannot read it.
+    found, _ = owned(approved, links={".github/CODEOWNERS": "../x"})
+    assert found == {**unread, "path": ".github/CODEOWNERS"}
+
+
+def test_twenty_pull_requests_in_one_query():
+    found, asked = owned({number: (changed("src/a"), [review(number)]) for number in range(1, 42)})
+    assert sorted(query.count("pullRequest(") for query in asked) == [1, 20, 20]
+    assert [pull["number"] for pull in found["pulls"]] == list(range(1, 42))
+
+
+@pytest.mark.parametrize("files", [None, changed()], ids=["no-list", "empty-list"])
+def test_a_list_of_files_that_github_did_not_show(files):
+    found, _ = owned({7: (files, [review(1)]), 8: (changed("docs/a"), [review(2)])})
+    assert found["result"] == "incomplete"
+    assert found["pulls"] == [
+        {"number": 7, "files_shown": False, "complete": False, "groups": []},
+        {"number": 8, "files_shown": True, "complete": True, "groups": [group()]},
+    ]
+
+
+def test_a_cut_list_of_files():
+    found, _ = owned({7: (changed("docs/a", total=101), [review(1)])})
+    assert found == {"result": "incomplete", "path": "CODEOWNERS", "pulls": [
+        {"number": 7, "files_shown": True, "complete": False, "groups": [group()]}]}
+
+
+def test_files_beyond_the_limit_of_work_were_not_compared(monkeypatch):
+    monkeypatch.setattr(_code_owners, "MAX_STEPS", 8)
+    found, _ = owned({7: (changed("src/a", "docs/a", "docs/b", "docs/c", "docs/d"), [review(1)])})
+    assert not found["pulls"][0]["complete"] and found["pulls"][0]["files_shown"]
+    assert 0 < sum(each["files"] for each in found["pulls"][0]["groups"]) < 5
+
+
+class RefusesFiles(FakeClient):
+    """Answers the queries for the files of pull requests with an error."""
+
+    def __init__(self, routes, error):
+        super().__init__(routes)
+        self.error = error
+
+    def graphql(self, query, variables):
+        if FILES_READ in query:
+            raise self.error
+        return super().graphql(query, variables)
+
+
+def without_files(error):
+    routes = range_routes([commit("a")])
+    add_files(routes, {"CODEOWNERS": OWNERS})
+    add_pull(routes, 7, ["a"], reviews=[review(1)])
+    graph = GitHubReleaseAdapter().scan(RefusesFiles(routes, error), GitHubReleaseSource("o/r", extended=True))
+    return lookup(graph, "code-owner-comparison")
+
+
+@pytest.mark.parametrize("error", [refused(BY_INTEGRATION), not_found()], ids=["403", "404"])
+def test_a_refused_read_of_the_files(error):
+    found = without_files(error)
+    assert found["result"] == "incomplete"
+    assert found["pulls"] == [{"number": 7, "files_shown": False, "complete": False, "groups": []}]
+
+
+@pytest.mark.parametrize("error", [
+    GitHubError("slow down", status=429), GitHubError("could not reach GitHub"), GitHubNotFound("no such pull request"),
+])
+def test_another_error_of_the_files_stops_the_report(error):
+    with pytest.raises(AdapterError, match=str(error)):
+        without_files(error)
+
+
+def test_an_unexpected_list_of_files_stops_the_report():
+    with pytest.raises(AdapterError, match="unexpected answer"):
+        owned({7: ({"totalCount": 1}, [review(1)])})
+
+
+def test_a_pull_request_without_a_known_author():
+    def change(routes):
+        routes["pullRequest:7"]["author"] = actor(None)
+
+    found, _ = owned({7: (changed("own/a"), [review(1)])}, change=change)
+    assert found["pulls"][0]["groups"] == [group()]
+
+
 # --- coding standards ---
 
 
@@ -624,7 +789,8 @@ def test_without_a_framework_nothing_is_compared():
     def change(routes):
         add_release_texts(routes, {"checksums.txt": f"{A}  x.zip", **ONE})
 
-    graph, client = scanned({RECORD: record(7), "SECURITY.md": NAMED, **LOCK}, change=change, extended=False)
+    files = {RECORD: record(7), "SECURITY.md": NAMED, "CODEOWNERS": OWNERS, **LOCK}
+    graph, client = scanned(files, change=change, extended=False)
     assert not {f"lookup_{place}" for place in PLACES} & {node.id for node in graph.nodes}
     extra = {"asset:1", "asset:2", LOCK_BLOB, "pullRequest:7", OWNER, "/repos/o/r/releases/1/assets"}
     assert not extra & set(client.requests)

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from evgraph.adapters._code_owners import owner_lines, owners_by_path
 from evgraph.adapters._comparisons import (
     checksums,
     compare_checksums,
@@ -27,8 +28,11 @@ from evgraph.adapters._github_client import GitHubError, GitHubNotFound
 from evgraph.adapters._github_files import FilesRead, FoundFile, Lockfile, ReleaseFile
 from evgraph.adapters._github_release_data import (
     PARALLEL_REQUESTS,
+    PULLS_PER_QUERY,
     OptionalRead,
+    PullInfo,
     ReleaseSnapshot,
+    _batches,
     _on_pull,
     _query,
     parse_github_time,
@@ -88,6 +92,32 @@ class SbomComparison:
 
 
 @dataclass(frozen=True)
+class OwnedFiles:
+    """The files of a pull request that have the same owners. Only owners who reviewed it are named."""
+
+    files: int
+    teams: bool  # whether a team is among the owners
+    email_addresses: bool  # the same
+    author_is_owner: bool
+    reviewers: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class OwnedPull:
+    number: int
+    files_shown: bool
+    complete: bool  # whether evgraph compared every file
+    groups: tuple[OwnedFiles, ...]
+
+
+@dataclass(frozen=True)
+class CodeOwnerComparison:
+    result: str
+    path: str | None
+    pulls: tuple[OwnedPull, ...]
+
+
+@dataclass(frozen=True)
 class CodingStandardComparison:
     result: str
     standards: int
@@ -110,6 +140,7 @@ class Comparisons:
     policy: PolicyComparison
     checksums: ChecksumComparison
     sboms: SbomComparison
+    code_owners: CodeOwnerComparison
     coding_standard: CodingStandardComparison
     decisions: DecisionComparison
 
@@ -120,6 +151,7 @@ def read_comparisons(client: Any, snapshot: ReleaseSnapshot) -> Comparisons:
         policy=_policy(snapshot.repo, snapshot.files),
         checksums=_checksum_files(client, snapshot.repo, snapshot.files),
         sboms=_sbom_files(client, snapshot.repo, snapshot.files),
+        code_owners=_code_owners(client, snapshot),
         coding_standard=_coding_standard(snapshot.files),
         decisions=_decisions(client, snapshot),
     )
@@ -288,6 +320,68 @@ def _sbom_files(client: Any, repo: str, files: FilesRead) -> SbomComparison:
         unread_lockfiles=tuple(file.path for file, lock in zip(top, found) if lock is None),
         lockfiles=_lockfile_counts(files),
         compared=tuple(compare_sbom(together, locked)),
+    )
+
+
+def _files_of_pulls(client: Any, repo: str, pulls: list[PullInfo]) -> list[tuple[list[str], bool] | None]:
+    """For each pull request the first 100 files, and whether these are all. None if GitHub did not show them."""
+
+    def read(batch: list[PullInfo]) -> list[dict | None]:
+        fields = "files(first: 100) { totalCount nodes { path } }"
+        selections = [_on_pull(pull.number, fields) for pull in batch]
+        found = read_optional(lambda: _query(client, repo, selections), None)
+        return [answer["files"] for answer in found.answer] if found.allowed else [None] * len(batch)
+
+    lists = [files for batch in _in_parallel(read, _batches(pulls, PULLS_PER_QUERY)) for files in batch]
+    return [
+        ([node["path"] for node in files["nodes"]], len(files["nodes"]) == files["totalCount"])
+        if files is not None and files["nodes"]  # a merged change has files
+        else None
+        for files in lists
+    ]
+
+
+def _owned_pull(pull: PullInfo, files: tuple[list[str], bool] | None, owners: dict[str, tuple[str, ...]]) -> OwnedPull:
+    """`owners` holds the owners of each path that was compared."""
+    if files is None:
+        return OwnedPull(pull.number, files_shown=False, complete=False, groups=())
+    paths, is_whole = files
+    author = None if pull.author is None else f"@{pull.author.lower()}"
+    reviewers = dict.fromkeys(review.reviewer for review in pull.reviews if review.reviewer is not None)
+    counts = Counter(owners[path] for path in paths if owners.get(path))
+    return OwnedPull(
+        pull.number,
+        files_shown=True,
+        complete=is_whole and all(path in owners for path in paths),
+        groups=tuple(
+            OwnedFiles(
+                files=count,
+                teams=any("/" in owner for owner in named if owner.startswith("@")),
+                email_addresses=any(not owner.startswith("@") for owner in named),
+                author_is_owner=author in named,
+                reviewers=tuple(login for login in reviewers if f"@{login.lower()}" in named),
+            )
+            for named, count in counts.items()
+        ),
+    )
+
+
+def _code_owners(client: Any, snapshot: ReleaseSnapshot) -> CodeOwnerComparison:
+    file = next((file for file in snapshot.files.found if file.kind == "code-owners"), None)
+    if file is None or file.state == "empty":
+        return CodeOwnerComparison("looked", None if file is None else file.path, ())
+    lines = None if file.text is None else owner_lines(file.text)
+    if lines is None:
+        return CodeOwnerComparison("did-not-look", file.path, ())
+    # Which approvals count is for the rule to say.
+    approved = [pull for pull in snapshot.pulls if any(review.state == "APPROVED" for review in pull.reviews)]
+    if not any(line.owners for line in lines):
+        approved = []
+    files = _files_of_pulls(client, snapshot.repo, approved)
+    owners = owners_by_path(lines, (path for each in files if each is not None for path in each[0]))
+    pulls = tuple(_owned_pull(pull, each, owners) for pull, each in zip(approved, files))
+    return CodeOwnerComparison(
+        "looked" if all(pull.complete for pull in pulls) else "incomplete", file.path, pulls
     )
 
 

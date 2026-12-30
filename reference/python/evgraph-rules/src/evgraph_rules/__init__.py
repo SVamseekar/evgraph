@@ -7,6 +7,7 @@ from evgraph_rules.release_changes import ChangeHasPullRequestRule
 from evgraph_rules.release_checks import ChecksPassedBeforeMergeRule, ReleaseChecksPassedRule
 from evgraph_rules.release_comparisons import (
     ChecksumFileAgreesWithGitHubRule,
+    CodeOwnerApprovedChangeRule,
     CodingStandardToolRanRule,
     SbomAgreesWithLockfileRule,
     SecurityDecisionChangeMergedRule,
@@ -89,6 +90,7 @@ __all__ = [
     "ChecksumFileOnReleaseRule",
     "CodeAnalysisRanOnReleaseRule",
     "CodeAnalysisRequiredByBranchRule",
+    "CodeOwnerApprovedChangeRule",
     "CodeOwnerReviewRequiredByBranchRule",
     "CodeOwnersFileFoundRule",
     "CodeReviewRuleFoundRule",

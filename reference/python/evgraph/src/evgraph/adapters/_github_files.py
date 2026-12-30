@@ -77,7 +77,8 @@ class FoundFile:
     hosts: tuple[str, ...] = ()
     blob: str | None = None
     size: int | None = None  # in bytes, of a document
-    # Of the whole file, for a document that was found and whose kind is in _KEPT_TEXTS. It never enters the graph.
+    # Of the whole file, for a CODEOWNERS file with owners, and for a document that was found and whose kind is in
+    # _KEPT_TEXTS. It never enters the graph.
     text: str | None = field(default=None, repr=False)
 
     @property
@@ -272,7 +273,8 @@ def _project_file(entry: dict, kind: str, text: str | None) -> FoundFile | None:
         if not details:
             return None
         state = "found"
-    return FoundFile(kind, path, state, "repository", details=details, blob=entry["sha"])
+    kept = text if kind == "code-owners" and state == "found" else None
+    return FoundFile(kind, path, state, "repository", details=details, blob=entry["sha"], text=kept)
 
 
 def _release_files(

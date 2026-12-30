@@ -5,21 +5,27 @@ from evgraph_core import EvidenceLevel, EvidenceStrength, Outcome, Reason, rule_
 from evgraph_rules import (
     AdvisoryAgreesWithDatabaseRule,
     ChecksumFileAgreesWithGitHubRule,
+    CodeOwnerApprovedChangeRule,
     CodingStandardToolRanRule,
     SbomAgreesWithLockfileRule,
     SecurityDecisionChangeMergedRule,
     SecurityPolicyAgreesWithSettingRule,
 )
 from release_graphs import (
+    AFTER_MERGE,
     PUBLISHED,
     compared_checksums,
     compared_decisions,
     compared_language,
+    compared_owners,
     compared_policy,
     compared_sbom,
     compared_standard,
+    owned_files,
+    owned_pull,
     pull,
     release_graph,
+    review,
 )
 
 MET, NOT_MET, UNKNOWN = Outcome.EXPECTATION_MET, Outcome.EXPECTATION_NOT_MET, Outcome.INCONCLUSIVE
@@ -33,6 +39,7 @@ RULES = {
     SecurityPolicyAgreesWithSettingRule: "security-policy-agrees-with-setting",
     ChecksumFileAgreesWithGitHubRule: "checksum-file-agrees-with-github",
     SbomAgreesWithLockfileRule: "sbom-agrees-with-lockfile",
+    CodeOwnerApprovedChangeRule: "code-owner-approved-change",
     CodingStandardToolRanRule: "coding-standard-tool-ran",
     SecurityDecisionChangeMergedRule: "security-decision-change-merged",
 }
@@ -297,6 +304,150 @@ def test_sboms(graph, outcome, reason, statement):
     assert answer(SbomAgreesWithLockfileRule, graph) == (outcome, reason, statement)
 
 
+# --- code owners ---
+
+BOB, TEAM, MAIL = owned_files("bob"), owned_files(teams=True), owned_files(email_addresses=True)
+CAROL, OWN = owned_files(), owned_files(author_is_owner=True)  # a person who did not review, and the author
+
+
+def owners_graph(*pulls, listing=None, path="CODEOWNERS", files=(), **found):
+    """`pulls` are pairs of owned_pull() and the attributes of the pull request. Bob approves unless they say otherwise."""
+    changes = [pull(each["number"], **{"reviews": [review()], **more}) for each, more in pulls]
+    lookups = {
+        "code-owner-comparison": compared_owners(*(each for each, _ in pulls), path=path, **found),
+        "files": {**LISTING, **(listing or {})},
+    }
+    return release_graph(changes, lookups=lookups, files=files)
+
+
+def owned(number, *groups, reviews=None, attributes=None, **more):
+    changed = {**({} if reviews is None else {"reviews": reviews}), **(attributes or {})}
+    return owned_pull(number, *groups, **more), changed
+
+
+def with_files(count, counts="counts", names="names"):
+    return (f"{count} pull request{'' if count == 1 else 's'} with an approval that {counts} and files for which "
+            f"CODEOWNERS {names} owners but not the author's account")
+
+
+def approved(number, total, **words):
+    has = "has" if number == 1 else "have"
+    return f"Of {with_files(total, **words)}, {number} {has} such approvals by named owners of all these files"
+
+
+def cannot_tell(total, **words):
+    return (f"Could not tell for {'' if total == 1 else 'any of '}{with_files(total, **words)}, whether named owners "
+            "of all these files approved: ")
+
+
+UNKNOWN_AUTHOR = {"has_unknown_author": True}
+NO_AUTHOR = {"has_unknown_author": True, "author": None, "commit_authors": []}
+TEAMS = "CODEOWNERS names teams, whose members evgraph did not look up"
+MAILS = "CODEOWNERS names owners by email address, which evgraph does not link to accounts"
+PART = "evgraph compared only some of the files"
+HIDDEN_FILES = "GitHub did not show evgraph the files"
+SECOND = "an approval may not be from a second person"
+BY_OTHERS = ". For some of these files, no such approval is by a named owner: "
+NO_OWNED = ("evgraph counted no approval of a pull request that changed a file for which CODEOWNERS names owners but "
+            "not the author's account")
+MAY = {"names": "names, or may name,"}
+MAY_COUNT = {"counts": "counts or may count"}
+IN_GITHUB = document("code-owners", ".github/CODEOWNERS")
+LONG = document("code-owners", "CODEOWNERS", "found")
+OTHER_FILE = ", so evgraph does not know whether GitHub uses CODEOWNERS or another file"
+
+MIXED = [  # 2 by owners, 1 by others, 7 open, 4 that do not belong to them
+    owned(1, BOB), owned(2, BOB, OWN), owned(3, BOB, CAROL, TEAM), owned(4, TEAM), owned(5, TEAM, MAIL),
+    owned(6, BOB, complete=False), owned(7, files_shown=False), owned(8, BOB, attributes=UNKNOWN_AUTHOR),
+    owned(9, CAROL, attributes=NO_AUTHOR), owned(10, OWN, complete=False), owned(11, OWN), owned(12),
+    owned(13, CAROL, reviews=[review(can_push=False)]), owned(14, CAROL, reviews=[]),
+]
+
+CODE_OWNERS = [
+    (owners_graph(owned(1, BOB)), MET, None, approved(1, 1)),
+    (owners_graph(owned(1, owned_files("Bob", teams=True)), owned(2, BOB, OWN)), MET, None, approved(2, 2)),
+    # Two people who own different files both have to approve.
+    (owners_graph(owned(1, BOB, owned_files("carol"), reviews=[review(), review("carol")])), MET, None, approved(1, 1)),
+    (owners_graph(owned(1, BOB, owned_files("carol"), reviews=[review(), review("carol", "COMMENTED")])), NOT_MET, None,
+     approved(0, 1) + BY_OTHERS + "#1"),
+    (owners_graph(*(owned(n, BOB) for n in range(1, 38)), *(owned(n, TEAM) for n in range(38, 167))), MET, None,
+     approved(37, 166) + f". Could not tell for 129 (#38, #39, #40 and 126 more): {TEAMS}"),
+    (owners_graph(owned(1, BOB), owned(12, CAROL)), NOT_MET, None, approved(1, 2) + BY_OTHERS + "#12"),
+    (owners_graph(owned(12, CAROL, complete=False)), NOT_MET, None, approved(0, 1) + BY_OTHERS + "#12"),
+    (owners_graph(*MIXED), NOT_MET, None,
+     approved(2, 10, **MAY, **MAY_COUNT) + BY_OTHERS + "#3. Could not tell for 7 (#4, #5, #6 and 4 more): "
+     f"for 2, {TEAMS}; for 1, {MAILS}; for 2, {PART}; for 1, {HIDDEN_FILES}; for 2, {SECOND}"),
+    (owners_graph(*(owned(n, TEAM) for n in range(15))), UNKNOWN, DID_NOT, cannot_tell(15) + TEAMS),
+    (owners_graph(owned(1, MAIL)), UNKNOWN, DID_NOT, cannot_tell(1) + MAILS),
+    (owners_graph(owned(1, TEAM, MAIL)), UNKNOWN, DID_NOT, cannot_tell(1) + f"{TEAMS}; {MAILS}"),
+    (owners_graph(owned(1, TEAM), owned(2, MAIL)), UNKNOWN, DID_NOT, cannot_tell(2) + f"for 1, {TEAMS}; for 1, {MAILS}"),
+    (owners_graph(owned(1, BOB, complete=False)), UNKNOWN, DID_NOT, cannot_tell(1) + PART),
+    (owners_graph(owned(1, complete=False)), UNKNOWN, DID_NOT, cannot_tell(1, **MAY) + PART),
+    (owners_graph(owned(1, files_shown=False)), UNKNOWN, NOT_SHOWN, cannot_tell(1, **MAY) + HIDDEN_FILES),
+    (owners_graph(owned(1, files_shown=False), owned(2, TEAM)), UNKNOWN, DID_NOT,
+     cannot_tell(2, **MAY) + f"for 1, {TEAMS}; for 1, {HIDDEN_FILES}"),
+    (owners_graph(owned(1, BOB, attributes=UNKNOWN_AUTHOR)), UNKNOWN, None, cannot_tell(1, **MAY_COUNT) + SECOND),
+    (owners_graph(owned(1, CAROL, attributes=NO_AUTHOR)), UNKNOWN, None, cannot_tell(1, **MAY, **MAY_COUNT) + SECOND),
+    (owners_graph(owned(1, BOB, attributes={"merge_authors": ["bob"]})), UNKNOWN, None,
+     cannot_tell(1, **MAY_COUNT) + SECOND),
+    (owners_graph(owned(1, CAROL, reviews=[review(None)])), UNKNOWN, None, cannot_tell(1, **MAY_COUNT) + SECOND),
+    (owners_graph(owned(1, OWN), owned(2)), NOT_MET, NOT_THERE, "Nothing to compare: " + NO_OWNED),
+    (owners_graph(), NOT_MET, NOT_THERE, "Nothing to compare: " + NO_OWNED),
+    (owners_graph(path=None), NOT_MET, NOT_THERE, "Evgraph found no CODEOWNERS file to compare with approvals"),
+    (owners_graph(path=None, listing=CUT), UNKNOWN, DID_NOT,
+     f"Could not tell whether there is a CODEOWNERS file to compare, because {WHY_CUT}"),
+    (owners_graph(path=None, listing=LINKED_PLACE), UNKNOWN, DID_NOT,
+     f"Could not tell whether there is a CODEOWNERS file to compare, because {WHY_PLACE}"),
+    (owners_graph(path=None, listing={"unread_places": ["src/docs"], **UNREAD}), NOT_MET, NOT_THERE,
+     "Evgraph found no CODEOWNERS file to compare with approvals"),
+    # GitHub uses the file in .github first.
+    (owners_graph(owned(1, CAROL), listing=CUT), UNKNOWN, DID_NOT, f"Could not compare: {WHY_CUT}{OTHER_FILE}"),
+    (owners_graph(owned(1, BOB), listing={"unread_places": [".github"]}), UNKNOWN, DID_NOT,
+     f"Could not compare: {WHY_PLACE.replace('docs', '.github')}{OTHER_FILE}"),
+    (owners_graph(owned(1, BOB), listing=LINKED_PLACE), MET, None, approved(1, 1)),
+    (owners_graph(owned(1, BOB), listing=CUT, path=".github/CODEOWNERS"), MET, None,
+     approved(1, 1).replace("CODEOWNERS", ".github/CODEOWNERS")),
+    (owners_graph(path=".github/CODEOWNERS", result="did-not-look", files=[IN_GITHUB]), UNKNOWN, DID_NOT,
+     "Could not compare: evgraph did not read .github/CODEOWNERS"),
+    (owners_graph(result="did-not-look", files=[LONG]), UNKNOWN, DID_NOT,
+     "Could not compare: CODEOWNERS has more lines than evgraph compares"),
+]
+
+
+@pytest.mark.parametrize("graph, outcome, reason, statement", CODE_OWNERS)
+def test_code_owners(graph, outcome, reason, statement):
+    assert answer(CodeOwnerApprovedChangeRule, graph) == (outcome, reason, statement)
+
+
+def test_a_team_is_never_called_the_wrong_one():
+    for group in (TEAM, MAIL, owned_files(teams=True, email_addresses=True)):
+        found = only(CodeOwnerApprovedChangeRule, owners_graph(owned(1, BOB), owned(2, group), owned(3, BOB, group)))
+        assert found.outcome is MET and BY_OTHERS not in found.statement
+
+
+def test_an_owner_approving_with_an_unknown_author():
+    found = only(CodeOwnerApprovedChangeRule, owners_graph(owned(1, BOB, attributes=UNKNOWN_AUTHOR)))
+    assert (found.outcome, found.reason) == (UNKNOWN, None)
+
+
+@pytest.mark.parametrize("bobs", [
+    [review(is_bot=True)], [review(can_push=False)], [review(state="DISMISSED")], [review(at=AFTER_MERGE)],
+    [review(), review(state="CHANGES_REQUESTED")],
+], ids=["bot", "no-push-access", "dismissed", "after-the-merge", "changed-mind"])
+def test_an_approval_that_does_not_count_elsewhere_does_not_count_here(bobs):
+    alone = only(CodeOwnerApprovedChangeRule, owners_graph(owned(1, BOB, reviews=bobs)))
+    assert (alone.outcome, alone.reason) == (NOT_MET, NOT_THERE)
+    # Bob did approve, so the sentence must not say that no owner did.
+    beside = only(CodeOwnerApprovedChangeRule, owners_graph(owned(1, BOB, reviews=[*bobs, review("dave")])))
+    assert (beside.outcome, beside.statement) == (NOT_MET, approved(0, 1) + BY_OTHERS + "#1")
+
+
+def test_an_approving_author_who_owns_the_file_does_not_count():
+    graph = owners_graph(owned(1, BOB, reviews=[review(), review("dave")], attributes={"commit_authors": ["alice", "bob"]}))
+    assert only(CodeOwnerApprovedChangeRule, graph).outcome is NOT_MET
+
+
+
 # --- the coding standard and its tools ---
 
 
@@ -460,21 +611,22 @@ def test_one_record_is_not_credited_with_the_links_of_another():
 
 # --- all of them ---
 
-ALL = [*POLICY, *CHECKSUMS, *SBOMS, *STANDARD, *DECISIONS]
+ALL = [*POLICY, *CHECKSUMS, *SBOMS, *CODE_OWNERS, *STANDARD, *DECISIONS]
 
 
 def test_a_disagreement_has_no_reason_and_the_rest_has_one():
     disagreements = [statement for _, outcome, reason, statement in ALL if outcome is NOT_MET and reason is None]
     assert disagreements and all(
         "but it is switched off" in each or "another SHA-256" in each or "not merged before the release" in each
-        or "not so: " in each
+        or "not so: " in each or "no such approval is by a named owner" in each
         for each in disagreements
     )
     assert all(reason is None for _, outcome, reason, _ in ALL if outcome is MET)
     # An unknown without a reason: evgraph saw the record, and it does not settle the question.
     left_open = [statement for _, outcome, reason, statement in ALL if outcome is UNKNOWN and reason is None]
     assert all("evgraph could not tell" in each or "cannot tell" in each or "may explain" in each
-               or "found no entry" in each or "could not be compared" in each for each in left_open)
+               or "found no entry" in each or "could not be compared" in each
+               or "may not be from a second person" in each for each in left_open)
 
 
 def test_a_named_tool_that_did_not_run_is_no_disagreement():
@@ -490,6 +642,7 @@ def test_rules_are_silent_without_their_lookup(rule):
     (SecurityPolicyAgreesWithSettingRule, ("policy-comparison", "files", "private-reporting")),
     (ChecksumFileAgreesWithGitHubRule, ("checksum-comparison",)),
     (SbomAgreesWithLockfileRule, ("sbom-comparison", "files")),
+    (CodeOwnerApprovedChangeRule, ("code-owner-comparison", "files")),
     (CodingStandardToolRanRule, ("coding-standard-comparison", "files", "security-tools")),
     (SecurityDecisionChangeMergedRule, ("decision-comparison", "files")),
 ])
@@ -497,7 +650,7 @@ def test_each_lookup_is_needed(rule, places):
     lookups = {
         "policy-comparison": compared_policy("named"), "private-reporting": ON, "files": LISTING,
         "checksum-comparison": compared_checksums(agree=1), "sbom-comparison": compared_sbom(RUST),
-        "coding-standard-comparison": SEMGREP,
+        "code-owner-comparison": compared_owners(), "coding-standard-comparison": SEMGREP,
         "security-tools": {"result": "not-allowed", "named": [], "runs": None},
         "decision-comparison": compared_decisions(),
     }
@@ -509,6 +662,7 @@ def test_each_lookup_is_needed(rule, places):
 
 POLICY_RULE, STANDARD_RULE = SecurityPolicyAgreesWithSettingRule, CodingStandardToolRanRule
 DECISION_RULE, SBOM_RULE = SecurityDecisionChangeMergedRule, SbomAgreesWithLockfileRule
+OWNER_RULE = CodeOwnerApprovedChangeRule
 
 
 @pytest.mark.parametrize("rule, graph, cited", [
@@ -535,6 +689,14 @@ DECISION_RULE, SBOM_RULE = SecurityDecisionChangeMergedRule, SbomAgreesWithLockf
     (SBOM_RULE, sbom_graph(listing=CUT), ["lookup_sbom-comparison", "lookup_files"]),
     (SBOM_RULE, sbom_graph(locked=(), listing=CUT), ["lookup_files"]),
     (SBOM_RULE, sbom_graph(locked=()), ["lookup_sbom-comparison"]),
+    (OWNER_RULE, owners_graph(owned(1, BOB), owned(2, TEAM)), ["lookup_code-owner-comparison", "pull_1"]),
+    (OWNER_RULE, owners_graph(owned(1, BOB), owned(2, CAROL)), ["lookup_code-owner-comparison", "pull_2"]),
+    (OWNER_RULE, owners_graph(*(owned(n, TEAM) for n in range(1, 6))),
+     ["lookup_code-owner-comparison", "pull_1", "pull_2", "pull_3"]),
+    (OWNER_RULE, owners_graph(owned(1, OWN)), ["lookup_code-owner-comparison"]),
+    (OWNER_RULE, owners_graph(path=None), ["lookup_code-owner-comparison"]),
+    (OWNER_RULE, owners_graph(path=None, listing=CUT), ["lookup_files"]),
+    (OWNER_RULE, owners_graph(owned(1, BOB), listing=CUT), ["lookup_code-owner-comparison", "lookup_files"]),
     (STANDARD_RULE, standard_graph(SEMGREP, ran("Semgrep")), ["lookup_coding-standard-comparison", "toolrun_1_1"]),
     (STANDARD_RULE, standard_graph(SEMGREP), ["lookup_coding-standard-comparison", "lookup_security-tools"]),
     (STANDARD_RULE, standard_graph(compared_standard()), ["lookup_coding-standard-comparison"]),
@@ -553,10 +715,11 @@ def test_rules_say_how_they_know():
         assert rule_strength(rule()) is EvidenceStrength.CROSS_CHECKED
         assert points[rule_id.replace("-", "_")].load() is rule
     # Checksums are compared value by value. The others rest on what evgraph recognized in a text.
-    levels = [only(rule, rows[0][0]).level for rule, rows in zip(RULES, (POLICY, CHECKSUMS, SBOMS, STANDARD, DECISIONS))]
+    first = [rows[0][0] for rows in (POLICY, CHECKSUMS, SBOMS, CODE_OWNERS, STANDARD, DECISIONS)]
+    levels = [only(rule, graph).level for rule, graph in zip(RULES, first)]
     assert levels == [
-        EvidenceLevel.HEURISTIC, EvidenceLevel.CONSISTENCY, EvidenceLevel.CONSISTENCY, EvidenceLevel.HEURISTIC,
-        EvidenceLevel.HEURISTIC]
+        EvidenceLevel.HEURISTIC, EvidenceLevel.CONSISTENCY, EvidenceLevel.CONSISTENCY, EvidenceLevel.CONSISTENCY,
+        EvidenceLevel.HEURISTIC, EvidenceLevel.HEURISTIC]
 
 
 def test_advisories_are_found_only():

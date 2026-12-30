@@ -201,6 +201,8 @@ classDiagram
   }
   class release_checks {
   }
+  class release_comparisons {
+  }
   class release_design {
   }
   class release_documents {
@@ -226,6 +228,7 @@ classDiagram
   evgraph_rules --> model_version_has_training_provenance
   evgraph_rules --> release_changes
   evgraph_rules --> release_checks
+  evgraph_rules --> release_comparisons
   evgraph_rules --> release_design
   evgraph_rules --> release_documents
   evgraph_rules --> release_files
@@ -238,6 +241,9 @@ classDiagram
   evgraph_rules --> release_vulnerabilities
   release_changes --> _release_graph
   release_checks --> _release_graph
+  release_comparisons --> _release_graph
+  release_comparisons --> release_documents
+  release_comparisons --> release_tools
   release_design --> _release_graph
   release_design --> release_documents
   release_design --> release_reviews
@@ -259,7 +265,7 @@ classDiagram
 ```mermaid
 classDiagram
   class AdvisoryAgreesWithDatabaseRule {
-    evidence_strength : CROSS_CHECKED
+    evidence_strength : FOUND_ONLY
     id : str
     name : str
     none : str
@@ -325,6 +331,11 @@ classDiagram
     reasoning_class : CONSISTENCY
     evaluate(graph: EvidenceGraph) list[Finding]
   }
+  class ChecksumFileAgreesWithGitHubRule {
+    id : str
+    name : str
+    places : tuple
+  }
   class ChecksumFileOnReleaseRule {
     id : str
     kind : str
@@ -367,6 +378,16 @@ classDiagram
     id : str
     name : str
     place : str
+  }
+  class CodingStandardToolRanRule {
+    id : str
+    kind : str
+    name : str
+    one : str
+    places : tuple
+    read : str
+    several : str
+    to_compare : str
   }
   class CompilerSafetyOptionFoundRule {
     absent : str
@@ -553,11 +574,31 @@ classDiagram
     label : str
     name : str
   }
+  class SecurityDecisionChangeMergedRule {
+    id : str
+    kind : str
+    name : str
+    one : str
+    places : tuple
+    read : str
+    several : str
+    to_compare : str
+  }
   class SecurityDecisionRecordFoundRule {
     id : str
     kind : str
     label : str
     name : str
+  }
+  class SecurityPolicyAgreesWithSettingRule {
+    id : str
+    kind : str
+    name : str
+    one : str
+    places : tuple
+    read : str
+    several : str
+    to_compare : str
   }
   class SecurityPolicyFoundRule {
     id : str
@@ -653,6 +694,22 @@ classDiagram
   class _AttestationRule {
     place : str
   }
+  class _ComparisonRule {
+    evidence_strength : CROSS_CHECKED
+    id : str
+    name : str
+    places : tuple[str, ...]
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class _DocumentComparisonRule {
+    kind : str
+    one : str
+    read : str
+    reasoning_class : HEURISTIC
+    several : str
+    to_compare : str
+  }
   class _FileRule {
     evidence_strength : FOUND_ONLY
     id : str
@@ -661,6 +718,13 @@ classDiagram
     place : str
     reasoning_class : CONSISTENCY
     evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class _LinkedChanges {
+    numbers
+    other_records
+    path
+    and_others(one: str, several: str) str
+    links() str
   }
   class _RanOnReleaseRule {
     kinds : frozenset[str]
@@ -708,6 +772,11 @@ classDiagram
     words : str
     evaluate(graph: EvidenceGraph) list[Finding]
   }
+  ChecksumFileAgreesWithGitHubRule --|> _ComparisonRule
+  CodingStandardToolRanRule --|> _DocumentComparisonRule
+  SecurityDecisionChangeMergedRule --|> _DocumentComparisonRule
+  SecurityPolicyAgreesWithSettingRule --|> _DocumentComparisonRule
+  _DocumentComparisonRule --|> _ComparisonRule
   CodeReviewRuleFoundRule --|> DocumentRule
   SecureCodingStandardFoundRule --|> DocumentRule
   SecureSettingsFoundRule --|> DocumentRule
@@ -773,9 +842,13 @@ classDiagram
   }
   class adapters {
   }
+  class _comparisons {
+  }
   class _documents {
   }
   class _github_client {
+  }
+  class _github_comparisons {
   }
   class _github_files {
   }
@@ -839,6 +912,11 @@ classDiagram
   evgraph --> packs
   evgraph --> report
   evgraph --> scan
+  _github_comparisons --> _comparisons
+  _github_comparisons --> _documents
+  _github_comparisons --> _github_client
+  _github_comparisons --> _github_files
+  _github_comparisons --> _github_release_data
   _github_files --> _documents
   _github_files --> _github_client
   _github_files --> _github_release_data
@@ -848,6 +926,7 @@ classDiagram
   _github_records --> _github_release_data
   _github_records --> _records
   _github_release_data --> _github_client
+  _github_release_data --> _github_comparisons
   _github_release_data --> _github_files
   _github_release_data --> _github_records
   _github_release_data --> _github_tools
@@ -859,6 +938,7 @@ classDiagram
   _github_tools --> _workflows
   _workflows --> _security_tools
   github_release --> _github_client
+  github_release --> _github_comparisons
   github_release --> _github_files
   github_release --> _github_records
   github_release --> _github_release_data
@@ -955,6 +1035,24 @@ classDiagram
     name : str
     started_at : datetime | None
   }
+  class ChecksumComparison {
+    agree : int
+    differ : tuple[str, ...]
+    files : int
+    read : int
+    result : str
+    unknown : int
+  }
+  class ChecksumsCompared {
+    agree : tuple[str, ...]
+    differ : tuple[str, ...]
+    unknown : int
+  }
+  class CodingStandardComparison {
+    result : str
+    standards : int
+    tools : tuple[tuple[str, str], ...]
+  }
   class CommitInfo {
     sha : str
     subject : str
@@ -968,6 +1066,12 @@ classDiagram
     same_content : dict[str, str]
     status : str
   }
+  class Comparisons {
+    checksums
+    coding_standard
+    decisions
+    policy
+  }
   class DatasetManifestAdapter {
     assumptions : list
     evidence_level : STRUCTURAL
@@ -980,13 +1084,21 @@ classDiagram
   class DatasetManifestArtifact {
     manifest_path : Path
   }
+  class DecisionComparison {
+    linked : int
+    merged : tuple[tuple[int, str], ...]
+    not_merged : tuple[tuple[int, str], ...]
+    not_shown : int
+    only_record : tuple[tuple[int, str], ...]
+    records : int
+    result : str
+  }
   class FilesRead {
     complete : bool
-    digests : tuple[tuple[str, str | None], ...]
     found : tuple[FoundFile, ...]
     has_c_files : bool
     owner_policy : str | None
-    release_file_count : int
+    release_files : tuple[ReleaseFile, ...]
     test_folders : tuple[str, ...]
     test_folders_not_followed : tuple[str, ...]
     unread_documents : int
@@ -1018,9 +1130,12 @@ classDiagram
     get(path: str, params: dict | None) Any
     get_all(path: str, params: dict | None, key: str | None) list
     graphql(query: str, variables: dict) dict
+    release_file(repo: str, asset_id: int, limit: int) bytes | None
   }
   class GitHubError {
     status : NoneType
+  }
+  class GitHubNotFound {
   }
   class GitHubRefused {
     fine_grained : bool
@@ -1104,6 +1219,14 @@ classDiagram
   }
   class PackError {
   }
+  class PolicyComparison {
+    owner_asked : bool
+    path : str | None
+    policies : int
+    repo : str | None
+    result : str
+    says : str | None
+  }
   class PullInfo {
     author : str | None
     author_is_bot : bool
@@ -1121,6 +1244,12 @@ classDiagram
     id : str
     text : str
   }
+  class ReleaseFile {
+    digest : str | None
+    id : int
+    name : str
+    size : int
+  }
   class ReleaseInfo {
     commit_sha : str
     id : int | None
@@ -1131,6 +1260,7 @@ classDiagram
     tag_signature : str | None
   }
   class ReleaseSnapshot {
+    comparisons : Comparisons | None
     design_changes : tuple[TextChange, ...]
     design_pull_for_commit : dict[str, int]
     design_pulls : tuple[PullInfo, ...]
@@ -1332,7 +1462,12 @@ classDiagram
     step : dict | None
     use
   }
+  GitHubNotFound --|> GitHubError
   GitHubRefused --|> GitHubError
+  Comparisons --> ChecksumComparison : checksums
+  Comparisons --> CodingStandardComparison : coding_standard
+  Comparisons --> DecisionComparison : decisions
+  Comparisons --> PolicyComparison : policy
   VulnerabilitiesRead --> AlertsRead : alerts
   SettingsRead --> AttestationsRead : attestations
   ReleaseSnapshot --> CommitRange : range

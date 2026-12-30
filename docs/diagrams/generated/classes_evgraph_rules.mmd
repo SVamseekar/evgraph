@@ -1,6 +1,6 @@
 classDiagram
   class AdvisoryAgreesWithDatabaseRule {
-    evidence_strength : CROSS_CHECKED
+    evidence_strength : FOUND_ONLY
     id : str
     name : str
     none : str
@@ -66,6 +66,11 @@ classDiagram
     reasoning_class : CONSISTENCY
     evaluate(graph: EvidenceGraph) list[Finding]
   }
+  class ChecksumFileAgreesWithGitHubRule {
+    id : str
+    name : str
+    places : tuple
+  }
   class ChecksumFileOnReleaseRule {
     id : str
     kind : str
@@ -108,6 +113,16 @@ classDiagram
     id : str
     name : str
     place : str
+  }
+  class CodingStandardToolRanRule {
+    id : str
+    kind : str
+    name : str
+    one : str
+    places : tuple
+    read : str
+    several : str
+    to_compare : str
   }
   class CompilerSafetyOptionFoundRule {
     absent : str
@@ -294,11 +309,31 @@ classDiagram
     label : str
     name : str
   }
+  class SecurityDecisionChangeMergedRule {
+    id : str
+    kind : str
+    name : str
+    one : str
+    places : tuple
+    read : str
+    several : str
+    to_compare : str
+  }
   class SecurityDecisionRecordFoundRule {
     id : str
     kind : str
     label : str
     name : str
+  }
+  class SecurityPolicyAgreesWithSettingRule {
+    id : str
+    kind : str
+    name : str
+    one : str
+    places : tuple
+    read : str
+    several : str
+    to_compare : str
   }
   class SecurityPolicyFoundRule {
     id : str
@@ -394,6 +429,22 @@ classDiagram
   class _AttestationRule {
     place : str
   }
+  class _ComparisonRule {
+    evidence_strength : CROSS_CHECKED
+    id : str
+    name : str
+    places : tuple[str, ...]
+    reasoning_class : CONSISTENCY
+    evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class _DocumentComparisonRule {
+    kind : str
+    one : str
+    read : str
+    reasoning_class : HEURISTIC
+    several : str
+    to_compare : str
+  }
   class _FileRule {
     evidence_strength : FOUND_ONLY
     id : str
@@ -402,6 +453,13 @@ classDiagram
     place : str
     reasoning_class : CONSISTENCY
     evaluate(graph: EvidenceGraph) list[Finding]
+  }
+  class _LinkedChanges {
+    numbers
+    other_records
+    path
+    and_others(one: str, several: str) str
+    links() str
   }
   class _RanOnReleaseRule {
     kinds : frozenset[str]
@@ -449,6 +507,11 @@ classDiagram
     words : str
     evaluate(graph: EvidenceGraph) list[Finding]
   }
+  ChecksumFileAgreesWithGitHubRule --|> _ComparisonRule
+  CodingStandardToolRanRule --|> _DocumentComparisonRule
+  SecurityDecisionChangeMergedRule --|> _DocumentComparisonRule
+  SecurityPolicyAgreesWithSettingRule --|> _DocumentComparisonRule
+  _DocumentComparisonRule --|> _ComparisonRule
   CodeReviewRuleFoundRule --|> DocumentRule
   SecureCodingStandardFoundRule --|> DocumentRule
   SecureSettingsFoundRule --|> DocumentRule

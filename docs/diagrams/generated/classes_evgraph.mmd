@@ -51,6 +51,24 @@ classDiagram
     name : str
     started_at : datetime | None
   }
+  class ChecksumComparison {
+    agree : int
+    differ : tuple[str, ...]
+    files : int
+    read : int
+    result : str
+    unknown : int
+  }
+  class ChecksumsCompared {
+    agree : tuple[str, ...]
+    differ : tuple[str, ...]
+    unknown : int
+  }
+  class CodingStandardComparison {
+    result : str
+    standards : int
+    tools : tuple[tuple[str, str], ...]
+  }
   class CommitInfo {
     sha : str
     subject : str
@@ -64,6 +82,12 @@ classDiagram
     same_content : dict[str, str]
     status : str
   }
+  class Comparisons {
+    checksums
+    coding_standard
+    decisions
+    policy
+  }
   class DatasetManifestAdapter {
     assumptions : list
     evidence_level : STRUCTURAL
@@ -76,13 +100,21 @@ classDiagram
   class DatasetManifestArtifact {
     manifest_path : Path
   }
+  class DecisionComparison {
+    linked : int
+    merged : tuple[tuple[int, str], ...]
+    not_merged : tuple[tuple[int, str], ...]
+    not_shown : int
+    only_record : tuple[tuple[int, str], ...]
+    records : int
+    result : str
+  }
   class FilesRead {
     complete : bool
-    digests : tuple[tuple[str, str | None], ...]
     found : tuple[FoundFile, ...]
     has_c_files : bool
     owner_policy : str | None
-    release_file_count : int
+    release_files : tuple[ReleaseFile, ...]
     test_folders : tuple[str, ...]
     test_folders_not_followed : tuple[str, ...]
     unread_documents : int
@@ -114,9 +146,12 @@ classDiagram
     get(path: str, params: dict | None) Any
     get_all(path: str, params: dict | None, key: str | None) list
     graphql(query: str, variables: dict) dict
+    release_file(repo: str, asset_id: int, limit: int) bytes | None
   }
   class GitHubError {
     status : NoneType
+  }
+  class GitHubNotFound {
   }
   class GitHubRefused {
     fine_grained : bool
@@ -200,6 +235,14 @@ classDiagram
   }
   class PackError {
   }
+  class PolicyComparison {
+    owner_asked : bool
+    path : str | None
+    policies : int
+    repo : str | None
+    result : str
+    says : str | None
+  }
   class PullInfo {
     author : str | None
     author_is_bot : bool
@@ -217,6 +260,12 @@ classDiagram
     id : str
     text : str
   }
+  class ReleaseFile {
+    digest : str | None
+    id : int
+    name : str
+    size : int
+  }
   class ReleaseInfo {
     commit_sha : str
     id : int | None
@@ -227,6 +276,7 @@ classDiagram
     tag_signature : str | None
   }
   class ReleaseSnapshot {
+    comparisons : Comparisons | None
     design_changes : tuple[TextChange, ...]
     design_pull_for_commit : dict[str, int]
     design_pulls : tuple[PullInfo, ...]
@@ -428,7 +478,12 @@ classDiagram
     step : dict | None
     use
   }
+  GitHubNotFound --|> GitHubError
   GitHubRefused --|> GitHubError
+  Comparisons --> ChecksumComparison : checksums
+  Comparisons --> CodingStandardComparison : coding_standard
+  Comparisons --> DecisionComparison : decisions
+  Comparisons --> PolicyComparison : policy
   VulnerabilitiesRead --> AlertsRead : alerts
   SettingsRead --> AttestationsRead : attestations
   ReleaseSnapshot --> CommitRange : range

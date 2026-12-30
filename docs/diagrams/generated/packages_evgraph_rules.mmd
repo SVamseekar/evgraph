@@ -13,6 +13,8 @@ classDiagram
   }
   class release_checks {
   }
+  class release_comparisons {
+  }
   class release_design {
   }
   class release_documents {
@@ -38,6 +40,7 @@ classDiagram
   evgraph_rules --> model_version_has_training_provenance
   evgraph_rules --> release_changes
   evgraph_rules --> release_checks
+  evgraph_rules --> release_comparisons
   evgraph_rules --> release_design
   evgraph_rules --> release_documents
   evgraph_rules --> release_files
@@ -50,6 +53,9 @@ classDiagram
   evgraph_rules --> release_vulnerabilities
   release_changes --> _release_graph
   release_checks --> _release_graph
+  release_comparisons --> _release_graph
+  release_comparisons --> release_documents
+  release_comparisons --> release_tools
   release_design --> _release_graph
   release_design --> release_documents
   release_design --> release_reviews

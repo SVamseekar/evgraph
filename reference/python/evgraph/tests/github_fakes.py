@@ -29,7 +29,8 @@ class FakeClient:
     "/repos/o/r/commits?path=<path>", with "&sha=<sha>" added where that route is given. A branch or tag
     asked for by its full name has the key "ref:refs/heads/<branch>" or "ref:refs/tags/<tag>". A read that
     asks for one type of attestation has the key "<path>?predicate_type=<type>". A list that is asked for page
-    by page is cut into pages, and ends at 1,000 entries as GitHub's lists of workflow runs do.
+    by page is cut into pages, and ends at 1,000 entries as GitHub's lists of workflow runs do. The content of a
+    release file has the key "asset:<id>".
     """
 
     def __init__(self, routes: dict) -> None:
@@ -77,6 +78,10 @@ class FakeClient:
         }
         assert found, "query asks for no known object"
         return {"repository": found}
+
+    def release_file(self, repo, asset_id, limit):
+        content = self._answer(f"asset:{asset_id}")
+        return content if content is None or len(content) <= limit else None
 
 
 def not_found() -> GitHubError:
@@ -335,11 +340,26 @@ def add_scheduled_run(
 
 def add_release_files(routes, *names, size=10) -> None:
     """The files of the release. GitHub lists no attestation for any of them; see add_attestations."""
-    routes["/repos/o/r/releases/1/assets"] = [
-        {"name": name, "size": size, "state": "uploaded", "digest": f"sha256:{sha(name)}"} for name in names
-    ]
+    routes["/repos/o/r/releases/1/assets"] = []
     for name in names:
-        routes[f"/repos/o/r/attestations/sha256:{sha(name)}"] = not_found()
+        _add_asset(routes, name, b"x" * size, sha(name))
+
+
+def add_release_texts(routes, texts: dict[str, str | bytes]) -> None:
+    """Files of the release with these contents, beside those that are there already. The digests are true."""
+    for name, text in texts.items():
+        content = text if isinstance(text, bytes) else text.encode()
+        _add_asset(routes, name, content, hashlib.sha256(content).hexdigest())
+
+
+def _add_asset(routes, name, content, digest) -> None:
+    listed = routes["/repos/o/r/releases/1/assets"]
+    number = len(listed) + 1
+    listed.append(
+        {"id": number, "name": name, "size": len(content), "state": "uploaded", "digest": f"sha256:{digest}"}
+    )
+    routes[f"asset:{number}"] = content
+    routes[f"/repos/o/r/attestations/sha256:{digest}"] = not_found()
 
 
 _PREDICATES = {

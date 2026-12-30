@@ -1,15 +1,16 @@
 import io
 import json
 import subprocess
+import traceback
 import urllib.error
 import urllib.request
 from email.message import Message
-from http.client import IncompleteRead
+from http.client import IncompleteRead, InvalidURL
 
 import pytest
 
 from evgraph.adapters import _github_client
-from evgraph.adapters._github_client import GitHubClient, GitHubError, GitHubRefused, find_token
+from evgraph.adapters._github_client import GitHubClient, GitHubError, GitHubNotFound, GitHubRefused, find_token
 
 TOKEN = "ghp_secret123"
 
@@ -419,3 +420,114 @@ def test_403_without_a_readable_reason(body):
     with pytest.raises(GitHubRefused) as error:
         github.get("/x")
     assert error.value.said == "" and not error.value.lacks_permission
+
+
+def test_graphql_says_that_something_does_not_exist():
+    missing = {"type": "NOT_FOUND", "path": ["repository", "q0"], "message": "Could not resolve to a PullRequest."}
+    found = graphql_error(missing)
+    assert isinstance(found, GitHubNotFound) and found.status is None
+    assert "Could not resolve to a PullRequest." in str(found)
+
+
+@pytest.mark.parametrize("errors", [
+    [{"type": "NOT_FOUND", "path": ["repository"], "message": "Could not resolve to a Repository"}],
+    [{"type": "NOT_FOUND", "path": ["repository", "q0"], "message": "gone"}, {"message": "timeout"}],
+    [{"message": "Could not resolve to a PullRequest"}],
+], ids=["repository", "mixed", "words-alone"])
+def test_other_graphql_errors_do_not_say_that(errors):
+    assert not isinstance(graphql_error(*errors), GitHubNotFound)
+
+
+# --- files of a release ---
+
+ASSET = "https://api.github.com/repos/o/r/releases/assets/1"
+SIGNED = "https://release-assets.githubusercontent.com/folder-7/f?sig=1&jwt=abc"
+SIGNED_PARTS = ("sig=", "jwt", "folder-7")
+
+
+class Content(Response):
+    """The content of a file, which says how many bytes it was asked for."""
+
+    asked = None
+
+    def read(self, amount=None):
+        self.asked = amount
+        return self._body[:amount]
+
+
+def redirect(target):
+    return http_error(302, {}, {"Location": target})
+
+
+def test_the_token_stays_on_the_api():
+    github, opener = client(redirect(SIGNED), Content(b"abc"))
+    assert github.release_file("o/r", 1, 10) == b"abc"
+    assert [request.full_url for request in opener.requests] == [ASSET, SIGNED]
+    assert [TOKEN in str(request.header_items()) for request in opener.requests] == [True, False]
+    assert opener.requests[0].get_header("Accept") == "application/octet-stream"
+
+
+def test_a_redirect_inside_the_api_keeps_the_token():
+    github, opener = client(redirect("/repositories/1/releases/assets/1"), Content(b"abc"))
+    assert github.release_file("o/r", 1, 10) == b"abc"
+    assert TOKEN in str(opener.requests[1].header_items())
+
+
+@pytest.mark.parametrize("target", [
+    "https://evil.example/f",
+    "http://release-assets.githubusercontent.com/f",
+    "https://release-assets.githubusercontent.com.evil.example/f",
+    "https://u@release-assets.githubusercontent.com/f",
+    "https://release-assets.githubusercontent.com:8443/f",
+    "https://release-assets.githubusercontent.com:bad/f",
+])
+def test_a_release_file_from_another_host_is_not_read(target):
+    github, opener = client(redirect(target), Content(b"abc"))
+    with pytest.raises(GitHubError, match="outside") as error:
+        github.release_file("o/r", 1, 10)
+    assert len(opener.requests) == 1 and not isinstance(error.value, GitHubRefused)
+
+
+def test_a_file_above_the_limit_is_not_read_on():
+    content = Content(b"abcdef")
+    github, _ = client(content)
+    assert github.release_file("o/r", 1, 5) is None
+    assert content.asked == 6
+    assert client(Content(b"abcde"))[0].release_file("o/r", 1, 5) == b"abcde"
+
+
+def test_other_reads_still_follow_no_redirect_to_the_files_host():
+    github, opener = client(redirect(SIGNED), Response({}))
+    with pytest.raises(GitHubError, match="outside api.github.com,"):
+        github.get("/x")
+    assert len(opener.requests) == 1
+
+
+@pytest.mark.parametrize("answer, status, refusal", [
+    (http_error(403, {"message": SIGNED}, {"x-accepted-github-permissions": SIGNED}), 403, True),
+    (http_error(404, {"message": SIGNED}), 404, False),
+    (http_error(500, {"message": SIGNED}), 500, False),
+    (http_error(401, {"message": SIGNED}), 401, False),
+    (http_error(429, {"message": SIGNED}, {"retry-after": SIGNED}), 429, False),
+    (http_error(403, {"message": f"rate limit {SIGNED}"}), 403, False),
+    (urllib.error.URLError(SIGNED), None, False),
+    (InvalidURL(f"URL can't contain control characters. {SIGNED!r}"), None, False),
+    (OSError(SIGNED), None, False),
+    (ValueError(SIGNED), None, False),
+    (redirect(f"https://evil.example/{SIGNED}"), None, False),
+], ids=["403", "404", "500", "401", "429", "rate-limit", "url-error", "invalid-url", "os-error", "value-error", "host"])
+def test_an_error_does_not_show_the_signed_address(answer, status, refusal):
+    github, opener = client(redirect(SIGNED), answer)
+    with pytest.raises(GitHubError) as error:
+        github.release_file("o/r", 1, 10)
+    assert len(opener.requests) == 2
+    assert (error.value.status, isinstance(error.value, GitHubRefused)) == (status, refusal)
+    assert error.value.__cause__ is None and error.value.__context__ is None
+    shown = "".join(traceback.format_exception(None, error.value, None)) + repr(vars(error.value))
+    assert not [part for part in SIGNED_PARTS if part in shown]
+
+
+def test_too_many_redirects_of_a_release_file():
+    github, _ = client(*[redirect(SIGNED) for _ in range(20)])
+    with pytest.raises(GitHubError, match="too many redirects"):
+        github.release_file("o/r", 1, 10)

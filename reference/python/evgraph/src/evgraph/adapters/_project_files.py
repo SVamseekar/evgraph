@@ -54,7 +54,7 @@ _RELEASE_FILES = (
     ("signature-file", re.compile(r"\.(?:asc|sig|minisig|sigstore|sigstore\.json)\Z")),
     ("sbom-file", re.compile(r"\.(?:spdx|spdx\.json|cdx\.json|cdx\.xml|cyclonedx\.json|sbom\.json|syft\.json)\Z"
                              r"|\A(?:bom|sbom)\.json\Z")),
-    ("checksum-file", re.compile(r"checksums|sha256sums|sha512sums|\.(?:sha256|sha512)\Z")),
+    ("checksum-file", re.compile(r"checksums|sha256sums|sha512sums|\.(?:sha256|sha512|sha256sum)\Z|\Asha256\.sum\Z")),
 )
 
 

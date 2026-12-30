@@ -537,8 +537,8 @@ def test_no_email_address_from_files():
 def test_release_files():
     def change(routes):
         routes["/repos/o/r/releases/1/assets"] += [
-            {"name": "a.sig", "size": 0, "state": "uploaded", "digest": None},
-            {"name": "b.sig", "size": 0, "state": "starter", "digest": None},
+            {"id": 8, "name": "a.sig", "size": 0, "state": "uploaded", "digest": None},
+            {"id": 9, "name": "b.sig", "size": 0, "state": "starter", "digest": None},
         ]
 
     graph, _ = scanned(release_files=["app.zip", "sbom.json"], change=change)

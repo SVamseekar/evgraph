@@ -62,6 +62,7 @@ _POLICY = "security-policy"
 _TEST_FOLDERS = frozenset({"test", "tests", "spec", "__tests__"})
 _PULLS_OF_LANDED = "associatedPullRequests(first: 10) { nodes { number } }"
 _POLICY_FOLDERS = (".github", "", "docs")  # GitHub uses the first of these
+_KEPT_TEXTS = frozenset({"threat-model", _POLICY, "secure-coding-standard", "security-decision-record"})
 
 
 @dataclass(frozen=True)
@@ -75,12 +76,23 @@ class FoundFile:
     hosts: tuple[str, ...] = ()
     blob: str | None = None
     size: int | None = None  # in bytes, of a document
-    text: str | None = field(default=None, repr=False)  # of the whole file, for a threat model that was read
+    # Of the whole file, for a document that was found and whose kind is in _KEPT_TEXTS. It never enters the graph.
+    text: str | None = field(default=None, repr=False)
 
     @property
     def is_read_threat_model(self) -> bool:
         """Whether it is a threat model with text, in the repository of the release."""
         return (self.kind, self.state, self.source) == ("threat-model", "found", "repository")
+
+
+@dataclass(frozen=True)
+class ReleaseFile:
+    """A file attached to the release."""
+
+    name: str
+    id: int
+    size: int
+    digest: str | None  # as GitHub writes it, "sha256:..."
 
 
 @dataclass(frozen=True)
@@ -100,9 +112,8 @@ class FilesRead:
     unread_documents: int  # files with headings that are too large, cut, too many, not text or behind a link
     unread_places: tuple[str, ...]  # submodules and links in searched places whose files evgraph did not see
     found: tuple[FoundFile, ...]
-    release_file_count: int
+    release_files: tuple[ReleaseFile, ...]
     owner_policy: str | None  # looked or not-allowed; None if it was not needed
-    digests: tuple[tuple[str, str | None], ...] = ()  # name and digest of each file of the release
     # Path and text of each workflow file that is no link. The text is None if it did not come whole.
     workflows: tuple[tuple[str, str | None], ...] = field(default=(), repr=False)
     test_folders: tuple[str, ...] = ()  # those in the top folder
@@ -192,7 +203,7 @@ def _behind_links(
     return documents, places
 
 
-def _document(match: Match, source: str, entry: dict) -> FoundFile:
+def _document(match: Match, source: str, entry: dict, text: str | None) -> FoundFile:
     return FoundFile(
         match.kind,
         match.path,
@@ -202,6 +213,7 @@ def _document(match: Match, source: str, entry: dict) -> FoundFile:
         hosts=match.hosts,
         blob=entry["sha"],
         size=entry.get("size"),
+        text=text if match.state == "found" and match.kind in _KEPT_TEXTS else None,
     )
 
 
@@ -213,8 +225,7 @@ def _documents(entry: dict, text: str | None, repo: str) -> list[FoundFile]:
         matches = match_unread(path)
     else:
         matches = match_document(path, text, repo)
-    documents = [_document(match, "repository", entry) for match in matches]
-    return [replace(file, text=text) if file.is_read_threat_model else file for file in documents]
+    return [_document(match, "repository", entry, text) for match in matches]
 
 
 def _project_kind(path: str, owner_file: str | None) -> str | None:
@@ -254,18 +265,22 @@ def _project_file(entry: dict, kind: str, text: str | None) -> FoundFile | None:
 
 def _release_files(
     client: Any, repo: str, release: ReleaseInfo
-) -> tuple[tuple[tuple[str, str | None], ...], list[FoundFile]]:
-    """Name and digest of each file of the release, and those files that are known by their name."""
+) -> tuple[tuple[ReleaseFile, ...], list[FoundFile]]:
+    """The files of the release, and those of them that are known by their name."""
     if release.id is None:
         raise ValueError("the release has no id")
     assets = client.get_all(f"/repos/{repo}/releases/{release.id}/assets")
-    uploaded = [asset for asset in assets if asset["state"] == "uploaded"]
+    uploaded = tuple(
+        ReleaseFile(asset["name"], asset["id"], asset["size"], asset["digest"])
+        for asset in assets
+        if asset["state"] == "uploaded"
+    )
     found = []
-    for asset in uploaded:
-        kind = release_file_kind(asset["name"])
+    for file in uploaded:
+        kind = release_file_kind(file.name)
         if kind is not None:
-            found.append(FoundFile(kind, asset["name"], "found" if asset["size"] else "empty", "release"))
-    return tuple((asset["name"], asset["digest"]) for asset in uploaded), found
+            found.append(FoundFile(kind, file.name, "found" if file.size else "empty", "release"))
+    return uploaded, found
 
 
 def _policy_rank(entry: dict) -> int | None:
@@ -288,7 +303,7 @@ def _read_owner_policy(client: Any, repo: str) -> tuple[str, FoundFile | None]:
     path = entry["path"]
     text = None if _is_link(entry) else _read_texts(client, repo, [entry]).get(path)
     matches = match_unread(path) if text is None else match_document(path, text, repo)
-    return "looked", next(_document(match, "owner", entry) for match in matches if match.kind == _POLICY)
+    return "looked", next(_document(match, "owner", entry, text) for match in matches if match.kind == _POLICY)
 
 
 def _owner_policy(client: Any, owner: str) -> tuple[str, FoundFile | None]:
@@ -341,8 +356,8 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
             project_file = _project_file(entry, kinds[path], texts.get(path))
             found += [] if project_file is None else [project_file]
 
-    digests, release_files = _release_files(client, repo, release)
-    found += release_files
+    release_files, known_files = _release_files(client, repo, release)
+    found += known_files
 
     owner, name = repo.split("/")
     # GitHub uses the owner's policy only without such a file here, whatever that file holds.
@@ -360,9 +375,8 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
         unread_documents=len((with_headings - read) | behind_links),
         unread_places=tuple(sorted([*linked_places, *submodules])),
         found=tuple(found),
-        release_file_count=len(digests),
+        release_files=release_files,
         owner_policy=owner_policy,
-        digests=digests,
         workflows=tuple((entry["path"], texts.get(entry["path"])) for entry in workflows),
         test_folders=tuple(sorted(folders & _TEST_FOLDERS)),
         test_folders_not_followed=tuple(

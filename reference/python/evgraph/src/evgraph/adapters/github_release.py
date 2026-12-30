@@ -9,8 +9,8 @@ read, the graph is built without it and says so.
 The target release is linked by LOOKED_AT to one Lookup node per place, whose
 result is "looked", "incomplete", "did-not-look", "unclear" or "not-allowed", so that
 missing evidence can name where it was searched for. "incomplete" means that GitHub sent
-only part of the list of files. "unclear" means that GitHub refused nothing, but its
-answer does not settle the question. "not-allowed" means that GitHub did not show it to
+only part of the list of files, or what the text on the place says. "unclear" means that
+GitHub refused nothing, but its answer does not settle the question. "not-allowed" means that GitHub did not show it to
 this token; "missing_permission" is added only when GitHub says that the token
 lacks a permission.
 
@@ -99,6 +99,31 @@ A framework report also looks at these places:
   release or at the commit of a scheduled run, or that more than 20 files have a tool and a schedule: evgraph asks
   for the runs of the first 20, and "schedules" has only these.
 
+Four lookups compare a document or file with a record that its own text did not create. Only documents and files that
+evgraph read are counted and compared; hidden comments do not count.
+
+- "policy-comparison": whether a security policy asks for reports through GitHub's private reporting. "policies" is
+  how many were read, in the repository or in the owner's .github repository. "says" is "named" if one asks for it,
+  "unclear" if one mentions it and evgraph could not tell whether it asks for it, "elsewhere" if one links to that of
+  another repository only, or null. "path" and "repo" are those of the policy that "says" rests on. "did-not-look"
+  means that a policy was not read, and none that was read is "named". "as_of" is "scan" only if
+  the owner's repository was asked and there is a result. The setting is in "private-reporting".
+- "checksum-comparison": the SHA-256 values in the checksum "files" of the release against those that GitHub recorded.
+  "read" counts the files that stated a SHA-256; "incomplete" means that others did not, or were not read: evgraph
+  downloads at most 30, none above 1 MB. "agree" is the number of release files for which every value stated is the
+  recorded one, "differ" the names of those for which one is not. "unknown" counts the names, for each checksum
+  file, that are on no file of the release. "release_files" counts all files of the release.
+- "coding-standard-comparison": "tools" holds a code analysis tool of evgraph's list and the path of the secure
+  coding standard that names it, for each pair. "standards" is how many were read. "did-not-look" means that one was
+  not read, and those that were read name no tool. The runs of the tools are in "security-tools".
+- "decision-comparison": the pull requests of this repository that security decision records link to. "records" is how
+  many were read, "linked" how many different issues and pull requests they link to. "merged", "not_merged" and
+  "only_record" hold a number and the path of a record that links to it, for each pair. A merge after the release
+  does not count. "only_record" means that the merged change held nothing but such records. "not_shown" counts the
+  numbers for which GitHub showed no pull request or no complete list of its files. An issue, or a number that does
+  not exist, is in none of them. "did-not-look" means that a record was not read, and "incomplete" that more than 20
+  numbers are linked: evgraph looks up the first 20.
+
 The release is linked by HAS_TOOL_RUN to one ToolRun node per step that names such a tool, in a job that GitHub
 recorded for the released commit. If the recorded steps do not tell which job of the file it was, there is one
 node for each tool of the jobs that it can be. It is linked by HAS_SCHEDULED_TOOL_RUN to the same nodes for the
@@ -154,6 +179,7 @@ from typing import Any
 from urllib.parse import quote
 
 from evgraph.adapters._github_client import GitHubError
+from evgraph.adapters._github_comparisons import Comparisons
 from evgraph.adapters._github_files import MAX_CHANGES, FilesRead, FoundFile
 from evgraph.adapters._github_records import SettingsRead, VulnerabilitiesRead
 from evgraph.adapters._github_release_data import CheckInfo, ReleaseInfo, ReleaseSnapshot, fetch_release
@@ -305,7 +331,7 @@ class GitHubReleaseAdapter:
     supported_source_kinds = SUPPORTED_SOURCE_KINDS
 
     def scan(self, client: Any, source: GitHubReleaseSource) -> EvidenceGraph:
-        """`client` offers get, get_all and graphql, as GitHubClient does."""
+        """`client` offers get, get_all, graphql and release_file, as GitHubClient does."""
         try:
             snapshot = fetch_release(client, source.repo, source.tag, source.since, source.extended)
         except GitHubError as exc:
@@ -393,6 +419,8 @@ class _Builder:
             self._settings(target, self.snapshot.settings)
         if vulnerabilities is not None:
             self._vulnerabilities(target, vulnerabilities)
+        if self.snapshot.comparisons is not None:
+            self._comparisons(target, self.snapshot.comparisons)
         if self.snapshot.tools is not None:
             self._tool_runs(target, self.snapshot.tools.found, scheduled=False)
             self._tool_runs(target, self.snapshot.tools.scheduled, scheduled=True)
@@ -540,10 +568,13 @@ class _Builder:
             })
             self._edge(release_id, edge, node)
 
+    def _release_files_as_of(self) -> str:
+        return "release" if self.snapshot.range.release.immutable is True else "scan"
+
     def _files(self, release_id: str, files: FilesRead) -> None:
         release = self.snapshot.range.release
         release_page = f"releases/tag/{quote(release.tag)}"
-        release_files_as_of = "release" if release.immutable is True else "scan"
+        release_files_as_of = self._release_files_as_of()
         owner = self.snapshot.repo.split("/")[0]
         owner_repo = f"{owner}/.github"
 
@@ -559,7 +590,7 @@ class _Builder:
             "test_folders_not_followed": list(files.test_folders_not_followed),
         })
         looked_at("release-files", release_page, {
-            "result": "looked", "count": files.release_file_count, "as_of": release_files_as_of})
+            "result": "looked", "count": len(files.release_files), "as_of": release_files_as_of})
         if files.owner_policy is not None:
             # Without a file from it, the repository may not exist, and a link to it would lead nowhere.
             shown = owner_repo if any(file.source == "owner" for file in files.found) else owner
@@ -655,7 +686,7 @@ class _Builder:
         attested = settings.attestations
         if attested.asked or not attested.files:
             result = "looked"
-        elif any(digest is not None for _, digest in self.snapshot.files.digests):
+        elif any(file.digest is not None for file in self.snapshot.files.release_files):
             result = "not-allowed"
         else:
             result = "did-not-look"
@@ -707,6 +738,47 @@ class _Builder:
             handled = {"optional_permission": alerts.missing_permission}
         looked_at("alerts", "security/dependabot", alerts.allowed, {**handled, "as_of": "scan"})
         looked_at("updates", f"commits/{release.commit_sha}", True, {})
+
+    def _comparisons(self, release_id: str, found: Comparisons) -> None:
+        release = self.snapshot.range.release
+        policy, checksums, standard, decisions = found.policy, found.checksums, found.coding_standard, found.decisions
+        tree = f"tree/{release.commit_sha}"
+
+        def looked_at(place: str, page: str, result: str, attributes: dict, repo: str | None = None) -> None:
+            self._looked_at(release_id, page, {"place": place, "result": result, **attributes}, repo)
+
+        def pairs(values: tuple[tuple[Any, str], ...]) -> list[list]:
+            return [[value, clean_text(path)] for value, path in values]
+
+        page = tree
+        if policy.path is not None:
+            page = _file_page(policy.path, release.commit_sha if policy.repo == self.snapshot.repo else "HEAD")
+        looked_at("policy-comparison", page, policy.result, {
+            "policies": policy.policies,
+            "says": policy.says,
+            "path": None if policy.path is None else clean_text(policy.path),
+            "repo": policy.repo,
+            **({"as_of": "scan"} if policy.owner_asked and policy.result == "looked" else {}),
+        }, policy.repo)
+        looked_at("checksum-comparison", f"releases/tag/{quote(release.tag)}", checksums.result, {
+            "files": checksums.files,
+            "read": checksums.read,
+            "agree": checksums.agree,
+            "differ": [clean_text(name) for name in checksums.differ],
+            "unknown": checksums.unknown,
+            "release_files": len(self.snapshot.files.release_files),
+            "as_of": self._release_files_as_of(),
+        })
+        looked_at("coding-standard-comparison", tree, standard.result, {
+            "standards": standard.standards, "tools": pairs(standard.tools)})
+        looked_at("decision-comparison", tree, decisions.result, {
+            "records": decisions.records,
+            "linked": decisions.linked,
+            "merged": pairs(decisions.merged),
+            "not_merged": pairs(decisions.not_merged),
+            "only_record": pairs(decisions.only_record),
+            "not_shown": decisions.not_shown,
+        })
 
     def _checks(self, owner_id: str, checks: tuple[CheckInfo, ...], sha: str) -> None:
         for check in checks:

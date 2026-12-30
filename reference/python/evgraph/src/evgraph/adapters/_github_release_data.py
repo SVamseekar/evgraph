@@ -19,6 +19,7 @@ from evgraph.adapters._github_client import GitHubError, GitHubRefused, required
 from evgraph.adapters._records import tag_signature_kind
 
 if TYPE_CHECKING:
+    from evgraph.adapters._github_comparisons import Comparisons
     from evgraph.adapters._github_files import FilesRead, TextChange
     from evgraph.adapters._github_records import SettingsRead, VulnerabilitiesRead
     from evgraph.adapters._github_tools import ToolsRead
@@ -367,6 +368,7 @@ class ReleaseSnapshot:
     files: FilesRead | None = None  # None means that evgraph did not ask
     settings: SettingsRead | None = None  # the same
     vulnerabilities: VulnerabilitiesRead | None = None  # the same
+    comparisons: Comparisons | None = None  # the same
     tools: ToolsRead | None = None  # the same
     design_changes: tuple[TextChange, ...] = ()  # the last change to each threat model that was looked at
     # What is known of those commits only because they changed a threat model. The release did not bring it.
@@ -610,6 +612,7 @@ def fetch_release(
         snapshot = _read_snapshot(client, record["full_name"], tag, since)
         if extended:
             # these modules import this one
+            from evgraph.adapters._github_comparisons import read_comparisons
             from evgraph.adapters._github_files import read_files
             from evgraph.adapters._github_records import read_settings, read_vulnerabilities
 
@@ -618,6 +621,7 @@ def fetch_release(
             # The last of these, because GitHub may refuse most of what they read.
             snapshot = replace(snapshot, settings=read_settings(client, snapshot, record["default_branch"]))
             snapshot = replace(snapshot, vulnerabilities=read_vulnerabilities(client, snapshot))
+            snapshot = replace(snapshot, comparisons=read_comparisons(client, snapshot))
     except GitHubRefused as exc:
         raise GitHubError(required_read_message(exc, private=private), status=exc.status) from exc
     if not extended:

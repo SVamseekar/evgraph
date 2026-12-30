@@ -666,8 +666,8 @@ evgraph release v2.108.0 --repo cli/cli --framework ssdf
           The release has a file that is named like a checksum file: gh_2.108.0_checksums.txt.
           None of the 22 files on the release is named like a signature.
           The checksum file states the SHA-256 that GitHub recorded for 21 of 22 release files.
-          Recorded by GitHub. Does not show that a signature is valid; a release attestation is not
-          build provenance.
+          Recorded by GitHub. Does not show that a signature is valid, or who built files whose
+          checksums match; a release attestation is not build provenance.
 ...
   RV.1.3  Security policy: .github/SECURITY.md. Links to github.com, pkg.go.dev and 1 more were not
           opened.

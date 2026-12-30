@@ -208,7 +208,7 @@ OWN_JUDGEMENTS = {
         "a test folder shows that tests exist, not that security testing was decided",
     ("RV.1.1", "private-reporting-enabled"): "a private channel lets users report a vulnerability",
     ("RV.2.1", "advisory-agrees-with-database"):
-        "two records that agree on severity show that the vulnerability was studied",
+        "a published severity that GitHub's database also records shows that the risk was rated",
     ("RV.2.1", "advisory-published"): "a published severity shows that the risk was looked at",
     ("RV.2.2", "dependabot-alerts-fixed"): "an alert recorded as fixed shows a response",
 }

@@ -1538,7 +1538,7 @@
           "id": "PS.2.1_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
-          "prose": "that a signature is valid; a release attestation is not build provenance"
+          "prose": "that a signature is valid, or who built files whose checksums match; a release attestation is not build provenance"
          }
         ]
        }
@@ -1976,7 +1976,7 @@
           "id": "PW.1.2_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
-          "prose": "that the decisions were good, or that all are recorded"
+          "prose": "that the decisions were good, that a linked change carries them out, or that all are recorded"
          }
         ]
        },
@@ -3978,7 +3978,7 @@
            {
             "name": "own-judgement",
             "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
-            "value": "two records that agree on severity show that the vulnerability was studied"
+            "value": "a published severity that GitHub's database also records shows that the risk was rated"
            }
           ],
           "parts": [

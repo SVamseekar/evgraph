@@ -337,8 +337,9 @@ def clean_release(monkeypatch):
 
 
 def _rules_about_files():
-    found_only = [r.id for r in discover_rules() if rule_strength(r) is EvidenceStrength.FOUND_ONLY]
-    return [*found_only, "design-document-change-reviewed"]
+    """The rules that look for a document or file, or compare one with a record."""
+    strengths = (EvidenceStrength.FOUND_ONLY, EvidenceStrength.CROSS_CHECKED)
+    return [*(r.id for r in discover_rules() if rule_strength(r) in strengths), "design-document-change-reviewed"]
 
 
 # The repository of these tests has no rules, environments, private reporting, advisories, alerts or scheduled

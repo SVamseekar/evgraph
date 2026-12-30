@@ -1,0 +1,419 @@
+from importlib.metadata import entry_points
+
+import pytest
+from evgraph_core import EvidenceLevel, EvidenceStrength, Outcome, Reason, rule_strength
+from evgraph_rules import (
+    AdvisoryAgreesWithDatabaseRule,
+    ChecksumFileAgreesWithGitHubRule,
+    CodingStandardToolRanRule,
+    SecurityDecisionChangeMergedRule,
+    SecurityPolicyAgreesWithSettingRule,
+)
+from release_graphs import (
+    PUBLISHED,
+    compared_checksums,
+    compared_decisions,
+    compared_policy,
+    compared_standard,
+    pull,
+    release_graph,
+)
+
+MET, NOT_MET, UNKNOWN = Outcome.EXPECTATION_MET, Outcome.EXPECTATION_NOT_MET, Outcome.INCONCLUSIVE
+NOT_THERE, NOT_SHOWN, DID_NOT = Reason.NOT_THERE, Reason.NOT_ALLOWED_TO_LOOK, Reason.DID_NOT_LOOK
+LISTING = {"result": "looked", "has_c_files": False, "unread_documents": 0, "unread_places": []}
+CUT, LINKED_PLACE, UNREAD = {"result": "incomplete"}, {"unread_places": ["docs"]}, {"unread_documents": 1}
+WHY_CUT = "GitHub sent only part of the list of files"
+WHY_PLACE = "docs is a link or submodule that evgraph did not follow"
+WHY_UNREAD = "evgraph did not read 1 document that is a link, too large or not text"
+RULES = {
+    SecurityPolicyAgreesWithSettingRule: "security-policy-agrees-with-setting",
+    ChecksumFileAgreesWithGitHubRule: "checksum-file-agrees-with-github",
+    CodingStandardToolRanRule: "coding-standard-tool-ran",
+    SecurityDecisionChangeMergedRule: "security-decision-change-merged",
+}
+
+
+def only(rule, graph):
+    findings = rule().evaluate(graph)
+    assert len(findings) == 1
+    return findings[0]
+
+
+def answer(rule, graph):
+    found = only(rule, graph)
+    return found.outcome, found.reason, found.statement
+
+
+def document(kind, path="SECURITY.md", state="not-opened", **more):
+    return {"kind": kind, "path": path, "state": state, "as_of": "release", **more}
+
+
+# --- the security policy and the setting ---
+
+ON = {"result": "looked", "enabled": True, "as_of": "scan"}
+OFF = {**ON, "enabled": False}
+REFUSED = {"result": "not-allowed", "as_of": "scan"}
+UNREAD_POLICY = document("security-policy")
+OWNERS = {"repo": "o/.github", "as_of": "scan"}
+
+
+def policy_graph(comparison, setting=ON, *files, owner=None, **listing):
+    lookups = {"policy-comparison": comparison, "private-reporting": setting, "files": {**LISTING, **listing}}
+    if owner:
+        lookups["owner-security-policy"] = {"result": owner, "as_of": "scan"}
+    return release_graph([pull()], lookups=lookups, files=files)
+
+
+NAMES = "SECURITY.md names private reporting on GitHub, "
+NO_POLICY = "Evgraph found no security policy to compare with GitHub's setting for private reporting"
+CANNOT_TELL_POLICY = "Could not tell whether there is a security policy to compare, because "
+NOT_NAMED = "evgraph did not recognize private reporting on this repository in the security policy"
+NO_POLICIES = {"policies": 0}
+WITH_OWNER = {**NO_POLICIES, "as_of": "scan"}
+
+POLICY = [
+    (policy_graph(compared_policy("named")), MET, None, NAMES + "and it is switched on"),
+    (policy_graph(compared_policy("named"), OFF), NOT_MET, None, NAMES + "but it is switched off"),
+    (policy_graph(compared_policy("named"), REFUSED), UNKNOWN, NOT_SHOWN,
+     NAMES + "but GitHub did not show evgraph whether it is switched on"),
+    (policy_graph(compared_policy("named", **OWNERS), owner="looked"), MET, None,
+     "SECURITY.md in o/.github names private reporting on GitHub, and it is switched on"),
+    # What evgraph could not see does not change what it read.
+    (policy_graph(compared_policy("named"), OFF, **CUT), NOT_MET, None, NAMES + "but it is switched off"),
+    (policy_graph(compared_policy("unclear")), UNKNOWN, None,
+     "SECURITY.md mentions private reporting on GitHub, but evgraph could not tell whether it asks for it"),
+    (policy_graph(compared_policy("unclear"), **UNREAD), UNKNOWN, None,
+     "SECURITY.md mentions private reporting on GitHub, but evgraph could not tell whether it asks for it"),
+    (policy_graph(compared_policy()), NOT_MET, NOT_THERE, "Nothing to compare: " + NOT_NAMED),
+    (policy_graph(compared_policy("elsewhere")), NOT_MET, NOT_THERE, "Nothing to compare: " + NOT_NAMED),
+    (policy_graph(compared_policy(policies=2)), NOT_MET, NOT_THERE,
+     "Nothing to compare: evgraph did not recognize private reporting on this repository in the security policies"),
+    (policy_graph(compared_policy(), **UNREAD), UNKNOWN, DID_NOT,
+     f"Could not compare: {WHY_UNREAD}, and {NOT_NAMED}"),
+    (policy_graph(compared_policy(result="did-not-look"), ON, UNREAD_POLICY), UNKNOWN, DID_NOT,
+     "Could not compare: evgraph did not read every security policy"),
+    (policy_graph(compared_policy("unclear", result="did-not-look"), ON, UNREAD_POLICY), UNKNOWN, DID_NOT,
+     "Could not compare: evgraph did not read every security policy"),
+    (policy_graph(compared_policy(result="did-not-look", **NO_POLICIES), ON, UNREAD_POLICY), UNKNOWN, DID_NOT,
+     "Could not compare: evgraph did not read the security policy"),
+    (policy_graph(compared_policy(result="did-not-look", **NO_POLICIES), ON, UNREAD_POLICY, UNREAD_POLICY),
+     UNKNOWN, DID_NOT, "Could not compare: evgraph did not read the security policies"),
+    (policy_graph(compared_policy(**NO_POLICIES)), NOT_MET, NOT_THERE, NO_POLICY),
+    (policy_graph(compared_policy(**NO_POLICIES), ON, document("security-policy", state="template")),
+     NOT_MET, NOT_THERE, NO_POLICY),
+    (policy_graph(compared_policy(**NO_POLICIES), **CUT), UNKNOWN, DID_NOT, CANNOT_TELL_POLICY + WHY_CUT),
+    (policy_graph(compared_policy(**NO_POLICIES), **LINKED_PLACE), UNKNOWN, DID_NOT, CANNOT_TELL_POLICY + WHY_PLACE),
+    (policy_graph(compared_policy(**NO_POLICIES), **UNREAD), UNKNOWN, DID_NOT, CANNOT_TELL_POLICY + WHY_UNREAD),
+    (policy_graph(compared_policy(**WITH_OWNER), owner="not-allowed"), UNKNOWN, NOT_SHOWN,
+     CANNOT_TELL_POLICY + "GitHub did not show evgraph whether the owner has one for all repositories"),
+    (policy_graph(compared_policy(**WITH_OWNER), owner="not-allowed", **UNREAD), UNKNOWN, DID_NOT,
+     CANNOT_TELL_POLICY + WHY_UNREAD),
+    # The end is about today, and so is what the owner's repository holds.
+    (policy_graph(compared_policy(**WITH_OWNER), owner="looked"), NOT_MET, NOT_THERE,
+     NO_POLICY + ". None found in a public .github repository of the owner either"),
+    (policy_graph(compared_policy(**WITH_OWNER), ON, document("security-policy", "docs/security-policy.md", "empty"),
+                  owner="looked"), NOT_MET, NOT_THERE,
+     NO_POLICY + ". None found in a public .github repository of the owner either"),
+    (policy_graph(compared_policy(**WITH_OWNER), ON, document("security-policy", state="template", repo="o/.github"),
+                  owner="looked"), NOT_MET, NOT_THERE,
+     NO_POLICY + ". SECURITY.md in o/.github still holds the unfilled text of GitHub's template"),
+]
+
+
+@pytest.mark.parametrize("graph, outcome, reason, statement", POLICY)
+def test_policy(graph, outcome, reason, statement):
+    assert answer(SecurityPolicyAgreesWithSettingRule, graph) == (outcome, reason, statement)
+
+
+# --- checksum files ---
+
+
+def checksum_graph(*differ, **found):
+    return release_graph([pull()], lookups={"checksum-comparison": compared_checksums(*differ, **found)})
+
+
+STATE = "The checksum files state the SHA-256 that GitHub recorded for "
+STATES = "The checksum file states the SHA-256 that GitHub recorded for "
+ANOTHER = "The checksum file states another SHA-256 than GitHub recorded for "
+NONE_COMMON = "evgraph recognized no SHA-256 of another release file for which GitHub recorded one"
+
+CHECKSUMS = [
+    (checksum_graph(agree=21), MET, None, STATES + "21 of 22 release files"),
+    (checksum_graph(agree=21, files=2, read=2), MET, None, STATE + "21 of 22 release files"),
+    (checksum_graph(agree=1, files=2, read=1), MET, None,
+     STATES + "1 of 22 release files. Evgraph read no SHA-256 in 1 other checksum file"),
+    (checksum_graph(agree=29, files=5, read=3, release_files=32), MET, None,
+     STATE + "29 of 32 release files. Evgraph read no SHA-256 in 2 other checksum files"),
+    (checksum_graph("x.zip"), NOT_MET, None, ANOTHER + "x.zip"),
+    (checksum_graph("x.zip", agree=20, files=2), NOT_MET, None,
+     ANOTHER + "x.zip. Evgraph read no SHA-256 in 1 other checksum file"),
+    (checksum_graph(*"abcde", files=2, read=2), NOT_MET, None,
+     "The checksum files state another SHA-256 than GitHub recorded for a, b, c and 2 more"),
+    (checksum_graph(read=0), UNKNOWN, DID_NOT, "Could not compare: evgraph read no SHA-256 in 1 checksum file"),
+    (checksum_graph(files=2, read=0), UNKNOWN, DID_NOT,
+     "Could not compare: evgraph read no SHA-256 in 2 checksum files"),
+    (checksum_graph(), NOT_MET, NOT_THERE, f"Nothing to compare: in the checksum file, {NONE_COMMON}"),
+    (checksum_graph(files=2, read=2), NOT_MET, NOT_THERE,
+     f"Nothing to compare: in the checksum files, {NONE_COMMON}"),
+    (checksum_graph(files=2), UNKNOWN, DID_NOT,
+     f"Could not compare: in the checksum file, {NONE_COMMON}. Evgraph read no SHA-256 in 1 other checksum file"),
+    (checksum_graph(files=0, read=0), NOT_MET, NOT_THERE, "Evgraph found no checksum file on the release to compare"),
+]
+
+
+@pytest.mark.parametrize("graph, outcome, reason, statement", CHECKSUMS)
+def test_checksums(graph, outcome, reason, statement):
+    assert answer(ChecksumFileAgreesWithGitHubRule, graph) == (outcome, reason, statement)
+
+
+# --- the coding standard and its tools ---
+
+
+def ran(tool, result="finished", job=1):
+    return {
+        "tool": tool, "kind": "code-analysis", "workflow": ".github/workflows/scan.yml", "job": "scan", "job_id": job,
+        "run_id": 1, "result": result, "event": "push", "branch": "main", "commit_sha": "head",
+        "started_at": PUBLISHED, "run_started_at": PUBLISHED, "scheduled": False, "as_of": "release",
+    }
+
+
+def standard_graph(comparison, *runs, files=(), listing=None, **tools):
+    seen = {
+        "result": "looked", "runs": 5, "named": [], "unread_workflows": 0, "unread_runs": 0,
+        "default_setup_listed": False, "list_version": "2026-12-26", "older_than_90_days": False, **tools,
+    }
+    listing = {**LISTING, **(listing or {})}
+    lookups = {"coding-standard-comparison": comparison, "security-tools": seen, "files": listing}
+    return release_graph([pull()], lookups=lookups, files=files, tool_runs=runs)
+
+
+UNREAD_STANDARD = document("secure-coding-standard", "docs/secure-coding.pdf")
+SEMGREP = compared_standard(("Semgrep", "docs/A.md"))
+FOUR = compared_standard(*((tool, "docs/A.md") for tool in ("CodeQL", "Semgrep", "Bandit", "gosec")))
+NO_TOOL = "names no code analysis tool that evgraph knows"
+NO_STANDARD = "Evgraph found no secure coding standard to compare with the workflow runs"
+CANNOT_TELL_STANDARD = "Could not tell whether there is a secure coding standard to compare, because "
+FINISHED = "ran and finished on the released commit"
+NOT_IN_RUNS = "in the workflow runs of the released commit"
+
+STANDARD = [
+    (standard_graph(SEMGREP, ran("Semgrep")), MET, None, f"docs/A.md names Semgrep. Semgrep {FINISHED}"),
+    # Only the tools that the standard names count.
+    (standard_graph(SEMGREP, ran("CodeQL")), NOT_MET, NOT_THERE,
+     f"docs/A.md names Semgrep. Evgraph did not recognize Semgrep {NOT_IN_RUNS}"),
+    (standard_graph(SEMGREP, ran("Semgrep", "failed")), UNKNOWN, None,
+     "docs/A.md names Semgrep. A step that names Semgrep failed in a workflow for the released commit; evgraph "
+     "cannot tell whether the tool found a problem or something else went wrong"),
+    (standard_graph(SEMGREP, ran("Semgrep", "steps-deleted")), UNKNOWN, Reason.MAY_BE_DELETED,
+     "docs/A.md names Semgrep. A workflow for the released commit names Semgrep, but GitHub shows no steps of its job"),
+    (standard_graph(SEMGREP, result="not-allowed", runs=None), UNKNOWN, NOT_SHOWN,
+     "docs/A.md names Semgrep. GitHub did not show evgraph the workflow runs of the released commit"),
+    (standard_graph(compared_standard(("Semgrep", "docs/A.md"), ("CodeQL", "docs/B.md")), ran("CodeQL")), MET, None,
+     f"docs/A.md names Semgrep; docs/B.md names CodeQL. CodeQL {FINISHED}"),
+    (standard_graph(compared_standard(("CodeQL", "docs/A.md"), ("Semgrep", "docs/A.md"))), NOT_MET, NOT_THERE,
+     f"docs/A.md names CodeQL and Semgrep. Evgraph did not recognize CodeQL or Semgrep {NOT_IN_RUNS}"),
+    (standard_graph(compared_standard(("CodeQL", "docs/A.md"), ("CodeQL", "docs/B.md"))), NOT_MET, NOT_THERE,
+     f"docs/A.md names CodeQL; docs/B.md names CodeQL. Evgraph did not recognize CodeQL {NOT_IN_RUNS}"),
+    (standard_graph(FOUR), NOT_MET, NOT_THERE, "docs/A.md names CodeQL, Semgrep, Bandit and 1 more. "
+     f"Evgraph did not recognize CodeQL, Semgrep, Bandit or gosec {NOT_IN_RUNS}"),
+    (standard_graph(compared_standard(*(("CodeQL", f"docs/{name}.md") for name in "ABCD")), ran("CodeQL")), MET, None,
+     f"docs/A.md names CodeQL; docs/B.md names CodeQL; docs/C.md names CodeQL; and 1 more file. CodeQL {FINISHED}"),
+    (standard_graph(compared_standard()), NOT_MET, NOT_THERE,
+     f"Nothing to compare: the secure coding standard {NO_TOOL}"),
+    (standard_graph(compared_standard(standards=2)), NOT_MET, NOT_THERE,
+     "Nothing to compare: the secure coding standards name no code analysis tool that evgraph knows"),
+    (standard_graph(compared_standard(), listing=UNREAD), UNKNOWN, DID_NOT,
+     f"Could not compare: {WHY_UNREAD}, and the secure coding standard {NO_TOOL}"),
+    (standard_graph(compared_standard(result="did-not-look"), files=[UNREAD_STANDARD]), UNKNOWN, DID_NOT,
+     "Could not compare: evgraph did not read every secure coding standard"),
+    (standard_graph(compared_standard(standards=0, result="did-not-look"), files=[UNREAD_STANDARD]), UNKNOWN, DID_NOT,
+     "Could not compare: evgraph did not read the secure coding standard"),
+    (standard_graph(compared_standard(standards=0, result="did-not-look"), files=[UNREAD_STANDARD] * 2),
+     UNKNOWN, DID_NOT, "Could not compare: evgraph did not read the secure coding standards"),
+    (standard_graph(compared_standard(standards=0)), NOT_MET, NOT_THERE, NO_STANDARD),
+    (standard_graph(compared_standard(standards=0), listing=CUT), UNKNOWN, DID_NOT, CANNOT_TELL_STANDARD + WHY_CUT),
+]
+
+
+@pytest.mark.parametrize("graph, outcome, reason, statement", STANDARD)
+def test_coding_standard(graph, outcome, reason, statement):
+    assert answer(CodingStandardToolRanRule, graph) == (outcome, reason, statement)
+
+
+# --- decision records and their changes ---
+
+A, B, C, D = (f"docs/adr/{number}.md" for number in range(1, 5))
+
+
+def decision_graph(files=(), listing=None, **found):
+    lookups = {"decision-comparison": compared_decisions(**found), "files": {**LISTING, **(listing or {})}}
+    return release_graph([pull()], lookups=lookups, files=files)
+
+
+UNREAD_RECORD = document("security-decision-record", A)
+MERGED_7 = f"{A} links to pull request #7, merged before the release"
+NOT_MERGED_8 = f"{A} links to pull request #8, which was not merged before the release"
+NO_LINK = "evgraph recognized no link to a pull request of this repository in the security decision record"
+ONLY_RECORDS = "changed only security decision records"
+
+DECISIONS = [
+    (decision_graph(merged=[(7, A)]), MET, None, MERGED_7),
+    (decision_graph(merged=[(7, A), (9, A)]), MET, None,
+     f"{A} links to pull requests #7 and #9, merged before the release"),
+    (decision_graph(merged=[(number, A) for number in range(1, 6)]), MET, None,
+     f"{A} links to pull requests #1, #2, #3 and 2 more, merged before the release"),
+    (decision_graph(merged=[(7, A)], not_merged=[(8, A)]), MET, None, MERGED_7 + "; #8, linked too, was not"),
+    (decision_graph(merged=[(7, A)], not_merged=[(8, A), (9, A)]), MET, None,
+     MERGED_7 + "; #8 and #9, linked too, were not"),
+    (decision_graph(merged=[(7, A), (7, B)], records=2), MET, None,
+     MERGED_7 + ", and 1 more record links to a merged pull request"),
+    (decision_graph(merged=[(7, A), (9, B), (10, B), (11, C), (12, D)], records=4), MET, None,
+     MERGED_7 + ", and 3 more records link to merged pull requests"),
+    # A merged change settles it, whatever else was not seen.
+    (decision_graph(merged=[(7, A)], result="did-not-look", not_shown=1, listing=CUT), MET, None, MERGED_7),
+    (decision_graph(result="did-not-look", not_merged=[(8, B)], files=[UNREAD_RECORD]), UNKNOWN, DID_NOT,
+     "Could not compare: evgraph did not read every security decision record"),
+    (decision_graph(result="did-not-look", records=0, files=[UNREAD_RECORD]), UNKNOWN, DID_NOT,
+     "Could not compare: evgraph did not read the security decision record"),
+    (decision_graph(result="did-not-look", records=0, files=[UNREAD_RECORD] * 2), UNKNOWN, DID_NOT,
+     "Could not compare: evgraph did not read the security decision records"),
+    (decision_graph(result="incomplete", not_merged=[(8, A)], not_shown=1), UNKNOWN, DID_NOT,
+     "Could not compare: the security decision record links to more issues and pull requests than evgraph looks up"),
+    (decision_graph(result="incomplete", records=2), UNKNOWN, DID_NOT,
+     "Could not compare: the security decision records link to more issues and pull requests than evgraph looks up"),
+    (decision_graph(not_shown=2, linked=3, not_merged=[(8, A)]), UNKNOWN, NOT_SHOWN,
+     "Could not compare: GitHub did not show evgraph 2 of the linked changes"),
+    (decision_graph(not_shown=1, linked=2), UNKNOWN, NOT_SHOWN,
+     "Could not compare: GitHub did not show evgraph 1 of the linked changes"),
+    (decision_graph(not_shown=1, linked=1), UNKNOWN, NOT_SHOWN,
+     "Could not compare: GitHub did not show evgraph the linked change"),
+    (decision_graph(not_merged=[(8, A)], only_record=[(7, A)]), NOT_MET, None, NOT_MERGED_8),
+    (decision_graph(not_merged=[(8, A), (9, A)]), NOT_MET, None,
+     f"{A} links to pull requests #8 and #9, which were not merged before the release"),
+    (decision_graph(not_merged=[(8, A), (9, B)], records=2), NOT_MET, None,
+     NOT_MERGED_8 + ", and 1 more record links to such a pull request"),
+    (decision_graph(not_merged=[(8, A), (9, B), (8, C)], records=3), NOT_MET, None,
+     NOT_MERGED_8 + ", and 2 more records link to such pull requests"),
+    # A record that evgraph did not see could link to a change that was merged.
+    (decision_graph(not_merged=[(8, A)], listing=LINKED_PLACE), UNKNOWN, DID_NOT,
+     f"Could not compare: {WHY_PLACE}, and {NOT_MERGED_8}"),
+    (decision_graph(only_record=[(7, A), (7, B)], records=2), NOT_MET, NOT_THERE,
+     f"Nothing to compare: pull request #7 {ONLY_RECORDS}"),
+    (decision_graph(only_record=[(7, A), (9, B)], records=2), NOT_MET, NOT_THERE,
+     f"Nothing to compare: pull requests #7 and #9 {ONLY_RECORDS}"),
+    (decision_graph(only_record=[(7, A)], listing=UNREAD), UNKNOWN, DID_NOT,
+     f"Could not compare: {WHY_UNREAD}, and pull request #7 {ONLY_RECORDS}"),
+    (decision_graph(), NOT_MET, NOT_THERE, f"Nothing to compare: {NO_LINK}"),
+    (decision_graph(records=2, linked=1), NOT_MET, NOT_THERE, f"Nothing to compare: {NO_LINK}s"),
+    (decision_graph(listing=UNREAD), UNKNOWN, DID_NOT, f"Could not compare: {WHY_UNREAD}, and {NO_LINK}"),
+    (decision_graph(records=0), NOT_MET, NOT_THERE, "Evgraph found no security decision record to compare"),
+    (decision_graph(records=0, listing=UNREAD), UNKNOWN, DID_NOT,
+     f"Could not tell whether there is a security decision record to compare, because {WHY_UNREAD}"),
+]
+
+
+@pytest.mark.parametrize("graph, outcome, reason, statement", DECISIONS)
+def test_decision_records(graph, outcome, reason, statement):
+    assert answer(SecurityDecisionChangeMergedRule, graph) == (outcome, reason, statement)
+
+
+def test_one_record_is_not_credited_with_the_links_of_another():
+    graph = decision_graph(merged=[(7, A), (9, B)], not_merged=[(8, B)], records=2)
+    statement = only(SecurityDecisionChangeMergedRule, graph).statement
+    assert statement == MERGED_7 + ", and 1 more record links to a merged pull request"
+
+
+# --- all of them ---
+
+ALL = [*POLICY, *CHECKSUMS, *STANDARD, *DECISIONS]
+
+
+def test_a_disagreement_has_no_reason_and_the_rest_has_one():
+    disagreements = [statement for _, outcome, reason, statement in ALL if outcome is NOT_MET and reason is None]
+    assert disagreements and all(
+        "but it is switched off" in each or "another SHA-256" in each or "not merged before the release" in each
+        for each in disagreements
+    )
+    assert all(reason is None for _, outcome, reason, _ in ALL if outcome is MET)
+    # An unknown without a reason: evgraph saw the record, and it does not settle the question.
+    left_open = [statement for _, outcome, reason, statement in ALL if outcome is UNKNOWN and reason is None]
+    assert all("evgraph could not tell" in each or "cannot tell" in each for each in left_open)
+
+
+def test_a_named_tool_that_did_not_run_is_no_disagreement():
+    assert all(reason is not None for _, outcome, reason, _ in STANDARD if outcome is NOT_MET)
+
+
+@pytest.mark.parametrize("rule", RULES)
+def test_rules_are_silent_without_their_lookup(rule):
+    assert rule().evaluate(release_graph([pull()])) == []
+
+
+@pytest.mark.parametrize("rule, places", [
+    (SecurityPolicyAgreesWithSettingRule, ("policy-comparison", "files", "private-reporting")),
+    (ChecksumFileAgreesWithGitHubRule, ("checksum-comparison",)),
+    (CodingStandardToolRanRule, ("coding-standard-comparison", "files", "security-tools")),
+    (SecurityDecisionChangeMergedRule, ("decision-comparison", "files")),
+])
+def test_each_lookup_is_needed(rule, places):
+    lookups = {
+        "policy-comparison": compared_policy("named"), "private-reporting": ON, "files": LISTING,
+        "checksum-comparison": compared_checksums(agree=1), "coding-standard-comparison": SEMGREP,
+        "security-tools": {"result": "not-allowed", "named": [], "runs": None},
+        "decision-comparison": compared_decisions(),
+    }
+    assert only(rule, release_graph([pull()], lookups={place: lookups[place] for place in places}))
+    for missing in places:
+        rest = {place: lookups[place] for place in places if place != missing}
+        assert rule().evaluate(release_graph([pull()], lookups=rest)) == []
+
+
+POLICY_RULE, STANDARD_RULE = SecurityPolicyAgreesWithSettingRule, CodingStandardToolRanRule
+DECISION_RULE = SecurityDecisionChangeMergedRule
+
+
+@pytest.mark.parametrize("rule, graph, cited", [
+    # The setting is as of today, so an answer cites it only if it rests on it.
+    (POLICY_RULE, policy_graph(compared_policy("named")), ["lookup_policy-comparison", "lookup_private-reporting"]),
+    (POLICY_RULE, policy_graph(compared_policy("named"), REFUSED),
+     ["lookup_policy-comparison", "lookup_private-reporting"]),
+    (POLICY_RULE, policy_graph(compared_policy("unclear")), ["lookup_policy-comparison"]),
+    (POLICY_RULE, policy_graph(compared_policy()), ["lookup_policy-comparison"]),
+    (POLICY_RULE, policy_graph(compared_policy(), **UNREAD), ["lookup_policy-comparison", "lookup_files"]),
+    # Asked of the owner today, but it is the release that hides something.
+    (POLICY_RULE, policy_graph(compared_policy(**WITH_OWNER), owner="looked", **UNREAD), ["lookup_files"]),
+    (POLICY_RULE, policy_graph(compared_policy(**WITH_OWNER), owner="not-allowed"),
+     ["lookup_policy-comparison", "lookup_owner-security-policy"]),
+    (POLICY_RULE, policy_graph(compared_policy(**WITH_OWNER), owner="looked"),
+     ["lookup_policy-comparison", "lookup_owner-security-policy"]),
+    (POLICY_RULE, policy_graph(compared_policy(**WITH_OWNER), ON,
+                               document("security-policy", state="empty", repo="o/.github"), owner="looked"),
+     ["lookup_policy-comparison", "file_security-policy_1"]),
+    (POLICY_RULE, policy_graph(compared_policy(**NO_POLICIES)), ["lookup_policy-comparison"]),
+    (ChecksumFileAgreesWithGitHubRule, checksum_graph(agree=1), ["lookup_checksum-comparison"]),
+    (STANDARD_RULE, standard_graph(SEMGREP, ran("Semgrep")), ["lookup_coding-standard-comparison", "toolrun_1_1"]),
+    (STANDARD_RULE, standard_graph(SEMGREP), ["lookup_coding-standard-comparison", "lookup_security-tools"]),
+    (STANDARD_RULE, standard_graph(compared_standard()), ["lookup_coding-standard-comparison"]),
+    (DECISION_RULE, decision_graph(merged=[(7, A)]), ["lookup_decision-comparison"]),
+    (DECISION_RULE, decision_graph(records=0, listing=CUT), ["lookup_files"]),
+    (DECISION_RULE, decision_graph(not_merged=[(8, A)], listing=CUT), ["lookup_decision-comparison", "lookup_files"]),
+])
+def test_an_answer_cites_what_it_rests_on(rule, graph, cited):
+    assert only(rule, graph).cited_node_ids == ("release_v1.1.0", *cited)
+
+
+def test_rules_say_how_they_know():
+    points = {point.name: point for point in entry_points(group="evgraph.rules")}
+    for rule, rule_id in RULES.items():
+        assert rule.id == rule_id
+        assert rule_strength(rule()) is EvidenceStrength.CROSS_CHECKED
+        assert points[rule_id.replace("-", "_")].load() is rule
+    # Checksums are compared value by value. The others rest on what evgraph recognized in a text.
+    levels = [only(rule, rows[0][0]).level for rule, rows in zip(RULES, (POLICY, CHECKSUMS, STANDARD, DECISIONS))]
+    assert levels == [
+        EvidenceLevel.HEURISTIC, EvidenceLevel.CONSISTENCY, EvidenceLevel.HEURISTIC, EvidenceLevel.HEURISTIC]
+
+
+def test_advisories_are_found_only():
+    assert rule_strength(AdvisoryAgreesWithDatabaseRule()) is EvidenceStrength.FOUND_ONLY

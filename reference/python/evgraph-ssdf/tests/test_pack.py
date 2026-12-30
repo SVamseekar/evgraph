@@ -67,7 +67,7 @@ MAPPING = {
     "RV.1.1": (R, "vulnerability-found", 2),
     "RV.1.2": (R, "vulnerability-found", 3),
     "RV.1.3": (X, "vulnerability-found", 1),
-    "RV.2.1": (X, "vulnerability-found", 4),
+    "RV.2.1": (F, "vulnerability-found", 4),
     "RV.2.2": (R, "vulnerability-found", 5),
     "RV.3.1": (None, None, None),
     "RV.3.2": (None, None, None),
@@ -283,7 +283,7 @@ def test_statements_are_nists_own_words():
 
 def test_tasks_match_the_agreed_mapping():
     assert {t.id: (t.strongest, t.question_id, t.position) for t in PACK.tasks} == MAPPING
-    assert Counter(strongest for strongest, _, _ in MAPPING.values()) == {R: 21, X: 4, F: 5, None: 12}
+    assert Counter(strongest for strongest, _, _ in MAPPING.values()) == {R: 21, X: 3, F: 6, None: 12}
 
 
 def test_tasks_have_the_agreed_rules():

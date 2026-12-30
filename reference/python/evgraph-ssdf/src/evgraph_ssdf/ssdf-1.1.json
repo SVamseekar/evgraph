@@ -3794,7 +3794,7 @@
          {
           "name": "strongest",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
-          "value": "found-and-cross-checked"
+          "value": "found-only"
          },
          {
           "name": "expert-review",

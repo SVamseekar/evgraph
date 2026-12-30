@@ -1,0 +1,319 @@
+"""The rules that compare a document or file with a record that its own text did not create.
+
+A disagreement is "not met" without a reason. Whatever could not be compared has a reason, unless evgraph saw both
+the document and the record, or a passage of the document, and that does not settle the question. A rule speaks only
+when the adapter recorded its lookups. It cites a lookup besides its own only if the answer rests on it, because
+some are as of the day of the scan.
+"""
+
+from __future__ import annotations
+
+from evgraph_core import EvidenceGraph, EvidenceLevel, EvidenceNode, EvidenceStrength, Finding, Outcome
+
+from evgraph_rules._release_graph import (
+    REASONING_CLASS,
+    Answer,
+    ReleaseGraph,
+    did_not_look,
+    each_file,
+    finding,
+    left_open,
+    listed,
+    met,
+    not_shown,
+    not_there,
+    speaks_against,
+)
+from evgraph_rules.release_documents import (
+    NONE_OF_THE_OWNER,
+    OWNER_NOT_SHOWN,
+    bare_files,
+    hidden_documents,
+)
+from evgraph_rules.release_tools import Cited, answer_on_release
+
+_NOTHING = "Nothing to compare: "
+_COULD_NOT = "Could not compare: "
+
+
+def _count(number: int, thing: str) -> str:
+    return f"{number} {thing}{'' if number == 1 else 's'}"
+
+
+class _ComparisonRule:
+    """RES §3.1 Rule: evaluate(graph) -> list[Finding]. Pure; no graph mutation."""
+
+    reasoning_class = REASONING_CLASS
+    evidence_strength = EvidenceStrength.CROSS_CHECKED
+    id: str
+    name: str
+    places: tuple[str, ...]  # the rule is silent unless all are there; the first holds the comparison
+
+    def evaluate(self, graph: EvidenceGraph) -> list[Finding]:
+        release = ReleaseGraph(graph)
+        lookups = [release.lookup(place) for place in self.places]
+        if any(lookup is None for lookup in lookups):
+            return []
+        (outcome, statement, reason), cited = self._answer(release, lookups[0])
+        return [finding(self.id, outcome, statement, [release.target, *cited], reason, self.reasoning_class)]
+
+    def _answer(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
+        raise NotImplementedError
+
+
+class ChecksumFileAgreesWithGitHubRule(_ComparisonRule):
+    """The checksum files on the release state the SHA-256 values that GitHub recorded for its files.
+
+    It does not show who built the files, or who wrote the checksums.
+    """
+
+    id = "checksum-file-agrees-with-github"
+    name = "Checksum file agrees with GitHub's records"
+    places = ("checksum-comparison",)
+
+    def _answer(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
+        return self._compare(lookup.attributes), [lookup]
+
+    @staticmethod
+    def _compare(found: dict) -> Answer:
+        read, unread = found["read"], found["files"] - found["read"]
+        if not found["files"]:
+            return not_there("Evgraph found no checksum file on the release to compare")
+        if not read:
+            return did_not_look(f"{_COULD_NOT}evgraph read no SHA-256 in {_count(unread, 'checksum file')}")
+        files, state = ("checksum file", "states") if read == 1 else ("checksum files", "state")
+        rest = f". Evgraph read no SHA-256 in {_count(unread, 'other checksum file')}" if unread else ""
+        if found["differ"]:
+            return speaks_against(
+                f"The {files} {state} another SHA-256 than GitHub recorded for {listed(found['differ'])}{rest}"
+            )
+        if found["agree"]:
+            return met(
+                f"The {files} {state} the SHA-256 that GitHub recorded for {found['agree']} of "
+                f"{_count(found['release_files'], 'release file')}{rest}"
+            )
+        none = f"in the {files}, evgraph recognized no SHA-256 of another release file for which GitHub recorded one"
+        return did_not_look(f"{_COULD_NOT}{none}{rest}") if unread else not_there(_NOTHING + none)
+
+
+class _DocumentComparisonRule(_ComparisonRule):
+    """The base of the rules that compare what documents of one kind say.
+
+    Evgraph recognizes the documents, and what they say, by names and words.
+    """
+
+    reasoning_class = EvidenceLevel.HEURISTIC
+    kind: str
+    one: str
+    several: str
+    read: str  # the attribute that says how many documents were read
+    to_compare: str  # what one of them is compared with
+
+    def _answer(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
+        found = lookup.attributes
+        if compared := self._compared(release, lookup):
+            return compared
+        if found["result"] == "did-not-look":
+            unread = [file for file in release.files(self.kind) if file.attributes["state"] == "not-opened"]
+            which = f"every {self.one}" if found[self.read] else f"the {self._documents(len(unread))}"
+            return did_not_look(f"{_COULD_NOT}evgraph did not read {which}"), [lookup]
+        listing = release.lookup("files")
+        hidden = hidden_documents(listing)
+        if not found[self.read]:
+            if hidden:
+                return did_not_look(self._could_not_tell(hidden)), [listing]
+            return self._none_found(release, lookup)
+        outcome, statement, reason = self._unsettled(release, found)
+        if hidden and outcome is Outcome.EXPECTATION_NOT_MET:
+            # A document that evgraph did not see could agree. What it did see stands last: the owner's policy is of
+            # today, and the report says so at the end.
+            seen = statement.removeprefix(_NOTHING)
+            return did_not_look(f"{_COULD_NOT}{hidden}, and {seen}"), [lookup, listing]
+        return (outcome, statement, reason), [lookup]
+
+    def _compared(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited | None:
+        """The answer that stands whatever evgraph did not see."""
+        raise NotImplementedError
+
+    def _unsettled(self, release: ReleaseGraph, found: dict) -> Answer:
+        """The answer if documents were read and `_compared` has none."""
+        raise NotImplementedError
+
+    def _none_found(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
+        return not_there(f"Evgraph found no {self.one} to compare{self.to_compare}"), [lookup]
+
+    def _could_not_tell(self, why: str) -> str:
+        return f"Could not tell whether there is a {self.one} to compare, because {why}"
+
+    def _documents(self, count: int) -> str:
+        return self.several if count > 1 else self.one
+
+
+class SecurityPolicyAgreesWithSettingRule(_DocumentComparisonRule):
+    """A security policy asks for reports through GitHub's private reporting, and that is switched on.
+
+    It does not show that anyone reads or answers the reports. The setting is that of today.
+    """
+
+    id = "security-policy-agrees-with-setting"
+    name = "Security policy agrees with GitHub's setting"
+    places = ("policy-comparison", "files", "private-reporting")
+    kind = "security-policy"
+    one = "security policy"
+    several = "security policies"
+    read = "policies"
+    to_compare = " with GitHub's setting for private reporting"
+
+    @staticmethod
+    def _name(release: ReleaseGraph, found: dict) -> str:
+        is_own = found["repo"] == release.target.attributes["repo"]
+        return found["path"] if is_own else f"{found['path']} in {found['repo']}"
+
+    def _compared(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited | None:
+        found = lookup.attributes
+        if found["says"] != "named":
+            return None
+        setting = release.lookup("private-reporting")
+        names = f"{self._name(release, found)} names private reporting on GitHub"
+        if setting.attributes["result"] == "not-allowed":
+            answer = not_shown(f"{names}, but GitHub did not show evgraph whether it is switched on")
+        elif setting.attributes["enabled"]:
+            answer = met(f"{names}, and it is switched on")
+        else:
+            answer = speaks_against(f"{names}, but it is switched off")
+        return answer, [lookup, setting]
+
+    def _unsettled(self, release: ReleaseGraph, found: dict) -> Answer:
+        if found["says"] == "unclear":
+            return left_open(
+                f"{self._name(release, found)} mentions private reporting on GitHub, but evgraph could not tell "
+                "whether it asks for it"
+            )
+        policies = self._documents(found["policies"])
+        return not_there(
+            f"{_NOTHING}evgraph did not recognize private reporting on this repository in the {policies}"
+        )
+
+    def _none_found(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited:
+        (outcome, statement, reason), cited = super()._none_found(release, lookup)
+        owner = release.lookup("owner-security-policy")
+        if owner is None:
+            return (outcome, statement, reason), cited
+        if owner.attributes["result"] == "not-allowed":
+            return not_shown(self._could_not_tell(OWNER_NOT_SHOWN)), [*cited, owner]
+        # Only the owner's repository was looked at today, so the statement ends with it.
+        if bare := [file for file in release.files(self.kind) if release.is_held_elsewhere(file)]:
+            return (outcome, f"{statement}. {bare_files(release, bare)}", reason), [*cited, *bare]
+        return (outcome, f"{statement}. {NONE_OF_THE_OWNER}", reason), [*cited, owner]
+
+
+class CodingStandardToolRanRule(_DocumentComparisonRule):
+    """A code analysis tool that a secure coding standard names ran and finished on the released commit.
+
+    It does not show that the rest of the standard is followed, or what the tool found.
+    """
+
+    id = "coding-standard-tool-ran"
+    name = "A tool that the secure coding standard names ran"
+    places = ("coding-standard-comparison", "files", "security-tools")
+    kind = "secure-coding-standard"
+    one = "secure coding standard"
+    several = "secure coding standards"
+    read = "standards"
+    to_compare = " with the workflow runs"
+
+    def _compared(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited | None:
+        by_path: dict[str, list[str]] = {}
+        for tool, path in lookup.attributes["tools"]:
+            by_path.setdefault(path, []).append(tool)
+        if not by_path:
+            return None
+        tools = list(dict.fromkeys(tool for named in by_path.values() for tool in named))
+        *others, last = tools
+        any_of_them = f"{', '.join(others)} or {last}" if others else last
+        (outcome, statement, reason), cited = answer_on_release(
+            release, release.lookup("security-tools"), lambda found: found["tool"] in tools, any_of_them
+        )
+        names = each_file([f"{path} names {listed(named)}" for path, named in by_path.items()])
+        return (outcome, f"{names}. {statement}", reason), [lookup, *cited]
+
+    def _unsettled(self, release: ReleaseGraph, found: dict) -> Answer:
+        name = "names" if found["standards"] == 1 else "name"
+        standards = self._documents(found["standards"])
+        return not_there(f"{_NOTHING}the {standards} {name} no code analysis tool that evgraph knows")
+
+
+def _pulls(numbers: list[int]) -> str:
+    return f"pull request{'' if len(numbers) == 1 else 's'} {_numbers(numbers)}"
+
+
+def _numbers(numbers: list[int]) -> str:
+    return listed([f"#{number}" for number in numbers])
+
+
+class _LinkedChanges:
+    """Changes in one state, by the record that links to them. Only the first record is named, with its own links."""
+
+    def __init__(self, pairs: list[list]) -> None:
+        self.path = pairs[0][1]
+        self.numbers = [number for number, path in pairs if path == self.path]
+        self.other_records = len({path for _, path in pairs}) - 1
+
+    def links(self) -> str:
+        return f"{self.path} links to {_pulls(self.numbers)}"
+
+    def and_others(self, one: str, several: str) -> str:
+        """How many more records link to such changes. `one` and `several` name the changes."""
+        if not self.other_records:
+            return ""
+        if self.other_records == 1:
+            return f", and 1 more record links to {one}"
+        return f", and {self.other_records} more records link to {several}"
+
+
+class SecurityDecisionChangeMergedRule(_DocumentComparisonRule):
+    """A security decision record links to a pull request of this repository that was merged before the release.
+
+    It does not show that the change does what the record says, or that it was merged into the released branch.
+    """
+
+    id = "security-decision-change-merged"
+    name = "A change that a security decision record links to was merged"
+    places = ("decision-comparison", "files")
+    kind = "security-decision-record"
+    one = "security decision record"
+    several = "security decision records"
+    read = "records"
+    to_compare = ""
+
+    def _compared(self, release: ReleaseGraph, lookup: EvidenceNode) -> Cited | None:
+        found = lookup.attributes
+        if not found["merged"]:
+            return None
+        merged = _LinkedChanges(found["merged"])
+        statement = f"{merged.links()}, merged before the release"
+        if left_out := [number for number, path in found["not_merged"] if path == merged.path]:
+            statement += f"; {_numbers(left_out)}, linked too, {'was' if len(left_out) == 1 else 'were'} not"
+        return met(statement + merged.and_others("a merged pull request", "merged pull requests")), [lookup]
+
+    def _unsettled(self, release: ReleaseGraph, found: dict) -> Answer:
+        records = self._documents(found["records"])
+        if found["result"] == "incomplete":
+            link = "links" if found["records"] == 1 else "link"
+            return did_not_look(
+                f"{_COULD_NOT}the {records} {link} to more issues and pull requests than evgraph looks up"
+            )
+        if found["not_shown"]:
+            which = "the linked change" if found["linked"] == 1 else f"{found['not_shown']} of the linked changes"
+            return not_shown(f"{_COULD_NOT}GitHub did not show evgraph {which}")
+        if found["not_merged"]:
+            changes = _LinkedChanges(found["not_merged"])
+            were = "was" if len(changes.numbers) == 1 else "were"
+            others = changes.and_others("such a pull request", "such pull requests")
+            return speaks_against(f"{changes.links()}, which {were} not merged before the release{others}")
+        if found["only_record"]:
+            numbers = list(dict.fromkeys(number for number, _ in found["only_record"]))
+            return not_there(f"{_NOTHING}{_pulls(numbers)} changed only security decision records")
+        return not_there(
+            f"{_NOTHING}evgraph recognized no link to a pull request of this repository in the {records}"
+        )

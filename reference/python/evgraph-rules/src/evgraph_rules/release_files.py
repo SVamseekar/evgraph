@@ -9,9 +9,9 @@ from __future__ import annotations
 from evgraph_core import EvidenceGraph, EvidenceLevel, EvidenceNode, EvidenceStrength, Finding, Outcome, Reason
 
 from evgraph_rules._release_graph import (
-    MAX_LISTED,
     PARTIAL_LISTING,
     ReleaseGraph,
+    each_file,
     finding,
     listed,
     not_followed,
@@ -22,15 +22,6 @@ from evgraph_rules._release_graph import (
 
 def _in_state(files: list[EvidenceNode], state: str) -> list[EvidenceNode]:
     return [f for f in files if f.attributes["state"] == state]
-
-
-def _each_file(parts: list[str]) -> str:
-    """One part for each file. The word "file" keeps the rest from reading as versions or options."""
-    text = "; ".join(parts[:MAX_LISTED])
-    rest = len(parts) - MAX_LISTED
-    if rest > 0:
-        text += f"; and {rest} more file{'' if rest == 1 else 's'}"
-    return text
 
 
 class _FileRule:
@@ -151,7 +142,7 @@ class ExactBuildToolVersionFoundRule(_RepositoryFileRule):
             versions = file.attributes["details"]
             what = "an exact version" if len(versions) == 1 else "exact versions"
             parts.append(f"{release.file_name(file)} names {what}: {listed(versions)}")
-        return _each_file(parts)
+        return each_file(parts)
 
 
 class CompilerSafetyOptionFoundRule(_RepositoryFileRule):
@@ -168,7 +159,7 @@ class CompilerSafetyOptionFoundRule(_RepositoryFileRule):
             options = file.attributes["details"]  # only known options, so the list stays short
             what = "a safety option" if len(options) == 1 else "safety options"
             parts.append(f"{release.file_name(file)} names {what} of the compiler: {', '.join(options)}")
-        return _each_file(parts)
+        return each_file(parts)
 
     def _empty(self, release: ReleaseGraph, files: list[EvidenceNode]) -> str:
         *names, last = [release.file_name(f) for f in files]

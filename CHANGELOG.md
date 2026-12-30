@@ -97,7 +97,8 @@ form `vX.Y.Z`.
   [README](README.md#documents-compared-with-records) says what each comparison shows and
   what its limits are.
   - A security policy that asks for reports through GitHub's private reporting, with
-    GitHub's setting of today.
+    GitHub's setting of today. A policy that asks for a report by another way only, such
+    as an advisory sent by email, does not count.
   - The SHA-256 values in the checksum files on the release, with those that GitHub
     recorded. A match shows that the files are those that GitHub recorded, not who built
     them.

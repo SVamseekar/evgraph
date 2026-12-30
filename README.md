@@ -681,21 +681,32 @@ for itself.
 
 **What evgraph recognizes**
 
-- **Security policy.** English phrases, such as "private vulnerability reporting" in a request
-  to the reader, or "please open a draft security advisory". Also a link to
-  `security/advisories/new` of this repository, or to its security page in a sentence that says
-  "Report a vulnerability". If the sentence also holds a "not", an "if enabled", a "soon" or the
-  like, evgraph mostly says that it could not tell whether the policy asks for it. If the
-  policy is the one in the owner's `.github` repository, a relative link is not enough, because
-  it can lead to the advisories of that repository.
+- **Security policy.** A link to `security/advisories/new` of this repository, or to its
+  security page in a sentence that says "Report a vulnerability". Also English phrases, such as
+  "private vulnerability reporting" in a request to the reader, or "please open a draft security
+  advisory".
+  - Without a link, the phrase must be tied to GitHub or to the repository, as in "GitHub's
+    private vulnerability reporting". Or nothing that evgraph takes for another way may be near
+    it, such as an email address, another platform or another team. "Please submit a security
+    advisory to security@example.org" does not count.
+  - If the sentence also holds a "not", an "if enabled", a "soon" or the like, evgraph mostly
+    says that it could not tell whether the policy asks for it. It looks for a list of English
+    words and a few short ones of other languages, so it can miss a denial in unusual words.
+  - Fenced code blocks and `<pre>` blocks in Markdown do not count.
+  - If the policy is the one in the owner's `.github` repository, a relative link is not enough,
+    because it can lead to the advisories of that repository.
 - **Checksum files.** SHA-256 only, in the forms that `sha256sum`, `shasum`, BSD tools and
   `certutil` write, or one bare value in a file named after the file it speaks of, such as
   `app.zip.sha256`. Evgraph reads at most 30 checksum files, each of at most 1 MB and 5,000
-  lines. Files that GitHub recorded no SHA-256 for are left out.
+  lines. Files that GitHub recorded no SHA-256 for are left out. If the name of the file, or a
+  line without a value, names another algorithm with values of the same length, such as SHA3-256
+  or BLAKE3, evgraph leaves out the values below that do not name their algorithm themselves,
+  until a line names SHA-256.
 - **Secure coding standard.** The names of the five code analysis tools that evgraph knows:
   CodeQL, Semgrep, Bandit, gosec and Snyk Code. A name counts wherever it stands, also in "we
-  do not use Bandit". If the standard names several tools, one that ran is enough, and the
-  report says which. How evgraph recognizes a run is [above](#known-security-tools).
+  do not use Bandit" or in a code block, but "Snyk Code" must stand on one line. If the
+  standard names several tools, one that ran is enough, and the report says which. How evgraph
+  recognizes a run is [above](#known-security-tools).
 - **Security decision record.** Whole addresses of this repository only, such as
   `https://github.com/OWNER/REPO/pull/7` or `.../issues/7`. "#7" and relative links do not
   count. Evgraph looks up the first 20 different numbers, over all records together. Issues use
@@ -707,7 +718,9 @@ for itself.
     branch.
 
 If a document was found by a heading, evgraph compares only the text below that heading. For a
-decision record it reads the whole file. Hidden comments do not count.
+decision record it reads the whole file. In all three kinds of documents, text struck through
+with `~~` does not count, and neither do comments: HTML comments and lines such as
+`[//]: # (...)` in Markdown, and the comments of reStructuredText and AsciiDoc.
 
 **How the answers differ**
 

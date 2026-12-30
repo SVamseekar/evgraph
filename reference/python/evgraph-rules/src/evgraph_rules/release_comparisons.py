@@ -1,7 +1,7 @@
 """The rules that compare a document or file with a record that its own text did not create.
 
-A disagreement is "not met" without a reason. The one about the tools of a coding standard is the exception: it answers
-as the rules about security tools do, so a named tool that evgraph did not recognize in the runs is "not there".
+A disagreement is "not met" without a reason. A tool that a coding standard names and that evgraph did not recognize in
+the runs is no disagreement: that rule answers as the rules about security tools do, "not there".
 Whatever could not be compared has a reason, unless evgraph saw both the document and the record, or a passage of the
 document, and that does not settle the question. A rule speaks only when the adapter recorded its lookups. It cites a
 lookup besides its own only if the answer rests on it, because some are as of the day of the scan.

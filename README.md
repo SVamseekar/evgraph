@@ -690,8 +690,9 @@ for itself.
     it, such as an email address, another platform or another team. "Please submit a security
     advisory to security@example.org" does not count.
   - If the sentence, or the one after it, holds a "not", an "if enabled", a "soon" or the like,
-    evgraph mostly says that it could not tell whether the policy asks for it. It looks for a list of English
-    words and a few short ones of other languages, so it can miss a denial in unusual words.
+    evgraph mostly says that it could not tell whether the policy asks for it. It looks for a
+    list of English words and a few short ones of other languages, so it can miss a denial in
+    unusual words.
   - Fenced code blocks and `<pre>` blocks in Markdown do not count.
   - If the policy is the one in the owner's `.github` repository, a relative link is not enough,
     because it can lead to the advisories of that repository.
@@ -700,8 +701,8 @@ for itself.
   `app.zip.sha256`. Evgraph reads at most 30 checksum files, each of at most 1 MB and 5,000
   lines. Files that GitHub recorded no SHA-256 for are left out. If the name of the file names
   another algorithm with values of the same length, such as SHA3-256 or BLAKE3, evgraph leaves
-  the file out. If a line without a value names one, evgraph leaves out the values below that do not name their algorithm themselves,
-  until a line names SHA-256.
+  the file out. If a line without a value names one, evgraph leaves out the values below that do
+  not name their algorithm themselves, until a line names SHA-256.
 - **Secure coding standard.** The names of the five code analysis tools that evgraph knows:
   CodeQL, Semgrep, Bandit, gosec and Snyk Code. A name counts wherever it stands, also in "we
   do not use Bandit" or in a code block, but "Snyk Code" must stand on one line. If the
@@ -727,8 +728,9 @@ with `~~` does not count, and neither do comments: HTML comments and lines such 
 | Answer | When | Plain `--gate` |
 | --- | --- | --- |
 | Match | The record agrees | Passes |
-| Disagreement | Private reporting is switched off. A checksum file states another SHA-256 for at least one file. Evgraph did not recognize the named tool in the runs. The linked pull requests were not merged before the release | Fails |
+| Disagreement | Private reporting is switched off. A checksum file states another SHA-256 for at least one file. The linked pull requests were not merged before the release | Fails |
 | "Nothing to compare", or no such document found | There is no such document or file, or it says nothing that evgraph can compare | Fails |
+| Named tool not recognized | The standard names a tool that evgraph did not recognize in the runs of the released commit. This is no disagreement: a standard that names a tool does not say that it runs on every release | Fails |
 | "Could not compare" or "could not tell" | Evgraph did not see everything it needed. For example, GitHub did not show the setting or a pull request, the tool's step failed, a checksum file has only SHA-512 values, the records link to more than 20 numbers, or a document that evgraph did not read could be the one that agrees | Passes; `--gate --strict` fails |
 
 A disagreement does not say which side is right. It is a line in the report, and the task can

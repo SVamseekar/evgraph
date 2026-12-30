@@ -325,38 +325,40 @@ def owned(number, *groups, reviews=None, attributes=None, **more):
     return owned_pull(number, *groups, **more), changed
 
 
-def with_files(count, counts="counts", names="names"):
-    return (f"{count} pull request{'' if count == 1 else 's'} with an approval that {counts} and files for which "
-            f"CODEOWNERS {names} owners but not the author's account")
+def names_owners(total, counts="counts"):
+    return (f"For files in {total} pull request{'' if total == 1 else 's'} with an approval that {counts}, CODEOWNERS "
+            "names owners but not the author's account")
 
 
-def approved(number, total, **words):
-    has = "has" if number == 1 else "have"
-    return f"Of {with_files(total, **words)}, {number} {has} such approvals by named owners of all these files"
-
-
-def cannot_tell(total, **words):
-    return (f"Could not tell for {'' if total == 1 else 'any of '}{with_files(total, **words)}, whether named owners "
-            "of all these files approved: ")
+def cannot_tell(where):
+    return ("Could not tell whether named owners approved all files for which CODEOWNERS names owners but not the "
+            f"author's account, in {where}: ")
 
 
 UNKNOWN_AUTHOR = {"has_unknown_author": True}
 NO_AUTHOR = {"has_unknown_author": True, "author": None, "commit_authors": []}
+MERGED_BY_BOB = {"merge_authors": ["bob"]}
 TEAMS = "CODEOWNERS names teams, whose members evgraph did not look up"
 MAILS = "CODEOWNERS names owners by email address, which evgraph does not link to accounts"
-PART = "evgraph compared only some of the files"
+PART = "evgraph did not compare all of the files"
 HIDDEN_FILES = "GitHub did not show evgraph the files"
 SECOND = "an approval may not be from a second person"
-BY_OTHERS = ". For some of these files, no such approval is by a named owner: "
+GHOST = "GitHub does not say who the author is"
+MAY_COUNT = "counts or may count"
+COUNTED = "approvals by named owners of all these files"
+WHETHER_NAMED = "ould not tell whether CODEOWNERS names owners but not the author's account for files in "
 NO_OWNED = ("evgraph counted no approval of a pull request that changed a file for which CODEOWNERS names owners but "
             "not the author's account")
-MAY = {"names": "names, or may name,"}
-MAY_COUNT = {"counts": "counts or may count"}
 IN_GITHUB = document("code-owners", ".github/CODEOWNERS")
 LONG = document("code-owners", "CODEOWNERS", "found")
 OTHER_FILE = ", so evgraph does not know whether GitHub uses CODEOWNERS or another file"
 
-MIXED = [  # 2 by owners, 1 by others, 7 open, 4 that do not belong to them
+
+def by_others(*numbers, who="it"):
+    return f"For some of these files in {' and '.join(f'#{n}' for n in numbers)}, {who} counted no approval by a named owner"
+
+
+MIXED = [  # 2 by owners, 1 by others, 4 open, 3 whose owners are not known, 4 that do not belong to them
     owned(1, BOB), owned(2, BOB, OWN), owned(3, BOB, CAROL, TEAM), owned(4, TEAM), owned(5, TEAM, MAIL),
     owned(6, BOB, complete=False), owned(7, files_shown=False), owned(8, BOB, attributes=UNKNOWN_AUTHOR),
     owned(9, CAROL, attributes=NO_AUTHOR), owned(10, OWN, complete=False), owned(11, OWN), owned(12),
@@ -364,33 +366,55 @@ MIXED = [  # 2 by owners, 1 by others, 7 open, 4 that do not belong to them
 ]
 
 CODE_OWNERS = [
-    (owners_graph(owned(1, BOB)), MET, None, approved(1, 1)),
-    (owners_graph(owned(1, owned_files("Bob", teams=True)), owned(2, BOB, OWN)), MET, None, approved(2, 2)),
+    (owners_graph(owned(1, BOB)), MET, None, f"{names_owners(1)}. Evgraph counted {COUNTED}"),
+    (owners_graph(owned(1, owned_files("Bob", teams=True)), owned(2, BOB, OWN)), MET, None,
+     f"{names_owners(2)}. In all of them, evgraph counted {COUNTED}"),
     # Two people who own different files both have to approve.
-    (owners_graph(owned(1, BOB, owned_files("carol"), reviews=[review(), review("carol")])), MET, None, approved(1, 1)),
+    (owners_graph(owned(1, BOB, owned_files("carol"), reviews=[review(), review("carol")])), MET, None,
+     f"{names_owners(1)}. Evgraph counted {COUNTED}"),
     (owners_graph(owned(1, BOB, owned_files("carol"), reviews=[review(), review("carol", "COMMENTED")])), NOT_MET, None,
-     approved(0, 1) + BY_OTHERS + "#1"),
+     f"{names_owners(1)}. {by_others(1, who='evgraph')}"),
+    (owners_graph(owned(1, CAROL), owned(2, CAROL)), NOT_MET, None,
+     f"{names_owners(2)}. In none of them has evgraph counted {COUNTED}. {by_others(1, 2)}"),
     (owners_graph(*(owned(n, BOB) for n in range(1, 38)), *(owned(n, TEAM) for n in range(38, 167))), MET, None,
-     approved(37, 166) + f". Could not tell for 129 (#38, #39, #40 and 126 more): {TEAMS}"),
-    (owners_graph(owned(1, BOB), owned(12, CAROL)), NOT_MET, None, approved(1, 2) + BY_OTHERS + "#12"),
-    (owners_graph(owned(12, CAROL, complete=False)), NOT_MET, None, approved(0, 1) + BY_OTHERS + "#12"),
+     f"{names_owners(166)}. In 37 of them, evgraph counted {COUNTED}. "
+     f"Could not tell for 129 (#38, #39, #40 and 126 more): {TEAMS}"),
+    (owners_graph(owned(1, BOB), owned(12, CAROL)), NOT_MET, None,
+     f"{names_owners(2)}. In 1 of them, evgraph counted {COUNTED}. {by_others(12)}"),
+    (owners_graph(owned(12, CAROL, complete=False)), NOT_MET, None, f"{names_owners(1)}. {by_others(12, who='evgraph')}"),
+    (owners_graph(owned(12, CAROL), owned(13, TEAM)), NOT_MET, None,
+     f"{names_owners(2)}. In none of them has evgraph counted {COUNTED}. {by_others(12)}. Could not tell for 1 (#13): {TEAMS}"),
     (owners_graph(*MIXED), NOT_MET, None,
-     approved(2, 10, **MAY, **MAY_COUNT) + BY_OTHERS + "#3. Could not tell for 7 (#4, #5, #6 and 4 more): "
-     f"for 2, {TEAMS}; for 1, {MAILS}; for 2, {PART}; for 1, {HIDDEN_FILES}; for 2, {SECOND}"),
-    (owners_graph(*(owned(n, TEAM) for n in range(15))), UNKNOWN, DID_NOT, cannot_tell(15) + TEAMS),
-    (owners_graph(owned(1, MAIL)), UNKNOWN, DID_NOT, cannot_tell(1) + MAILS),
-    (owners_graph(owned(1, TEAM, MAIL)), UNKNOWN, DID_NOT, cannot_tell(1) + f"{TEAMS}; {MAILS}"),
-    (owners_graph(owned(1, TEAM), owned(2, MAIL)), UNKNOWN, DID_NOT, cannot_tell(2) + f"for 1, {TEAMS}; for 1, {MAILS}"),
-    (owners_graph(owned(1, BOB, complete=False)), UNKNOWN, DID_NOT, cannot_tell(1) + PART),
-    (owners_graph(owned(1, complete=False)), UNKNOWN, DID_NOT, cannot_tell(1, **MAY) + PART),
-    (owners_graph(owned(1, files_shown=False)), UNKNOWN, NOT_SHOWN, cannot_tell(1, **MAY) + HIDDEN_FILES),
+     f"{names_owners(7, MAY_COUNT)}. In 2 of them, evgraph counted {COUNTED}. {by_others(3)}. "
+     f"Could not tell for 4 (#4, #5, #6 and 1 more): for 2, {TEAMS}; for 1, {MAILS}; for 1, {PART}; for 1, {SECOND}. "
+     f"C{WHETHER_NAMED}3 more pull requests (#7, #9 and #10): for 1, {PART}; for 1, {HIDDEN_FILES}; for 1, {GHOST}"),
+    (owners_graph(owned(1, BOB), owned(2, files_shown=False)), MET, None,
+     f"{names_owners(1)}. Evgraph counted {COUNTED}. C{WHETHER_NAMED}1 more pull request (#2): {HIDDEN_FILES}"),
+    (owners_graph(*(owned(n, TEAM) for n in range(1, 16))), UNKNOWN, DID_NOT,
+     cannot_tell("any of 15 pull requests (#1, #2, #3 and 12 more)") + TEAMS),
+    (owners_graph(owned(1, MAIL)), UNKNOWN, DID_NOT, cannot_tell("pull request #1") + MAILS),
+    (owners_graph(owned(1, TEAM, MAIL)), UNKNOWN, DID_NOT, cannot_tell("pull request #1") + f"{TEAMS}; {MAILS}"),
+    (owners_graph(owned(1, TEAM), owned(2, MAIL)), UNKNOWN, DID_NOT,
+     cannot_tell("any of 2 pull requests (#1 and #2)") + f"for 1, {TEAMS}; for 1, {MAILS}"),
+    (owners_graph(owned(1, BOB, complete=False)), UNKNOWN, DID_NOT, cannot_tell("pull request #1") + PART),
+    (owners_graph(owned(1, complete=False)), UNKNOWN, DID_NOT, f"C{WHETHER_NAMED}1 pull request (#1): {PART}"),
+    (owners_graph(owned(1, files_shown=False)), UNKNOWN, NOT_SHOWN, f"C{WHETHER_NAMED}1 pull request (#1): {HIDDEN_FILES}"),
     (owners_graph(owned(1, files_shown=False), owned(2, TEAM)), UNKNOWN, DID_NOT,
-     cannot_tell(2, **MAY) + f"for 1, {TEAMS}; for 1, {HIDDEN_FILES}"),
-    (owners_graph(owned(1, BOB, attributes=UNKNOWN_AUTHOR)), UNKNOWN, None, cannot_tell(1, **MAY_COUNT) + SECOND),
-    (owners_graph(owned(1, CAROL, attributes=NO_AUTHOR)), UNKNOWN, None, cannot_tell(1, **MAY, **MAY_COUNT) + SECOND),
-    (owners_graph(owned(1, BOB, attributes={"merge_authors": ["bob"]})), UNKNOWN, None,
-     cannot_tell(1, **MAY_COUNT) + SECOND),
-    (owners_graph(owned(1, CAROL, reviews=[review(None)])), UNKNOWN, None, cannot_tell(1, **MAY_COUNT) + SECOND),
+     f"{cannot_tell('pull request #2')}{TEAMS}. C{WHETHER_NAMED}1 more pull request (#1): {HIDDEN_FILES}"),
+    (owners_graph(owned(1, BOB, attributes=UNKNOWN_AUTHOR)), UNKNOWN, None, cannot_tell("pull request #1") + SECOND),
+    (owners_graph(owned(1, CAROL, attributes=NO_AUTHOR)), UNKNOWN, None, f"C{WHETHER_NAMED}1 pull request (#1): {GHOST}"),
+    (owners_graph(owned(1, BOB, attributes=MERGED_BY_BOB)), UNKNOWN, None, cannot_tell("pull request #1") + SECOND),
+    (owners_graph(owned(1, CAROL, reviews=[review(None)])), UNKNOWN, None, cannot_tell("pull request #1") + SECOND),
+    # Dave's approval counts. That of the owner may count, so evgraph cannot say that no owner approved.
+    (owners_graph(owned(1, BOB, reviews=[review(), review("dave")], attributes=MERGED_BY_BOB)), UNKNOWN, None,
+     cannot_tell("pull request #1") + SECOND),
+    (owners_graph(owned(1, CAROL, reviews=[review(None), review("dave")])), UNKNOWN, None,
+     cannot_tell("pull request #1") + SECOND),
+    # But it does not cover the files of carol.
+    (owners_graph(owned(1, BOB, CAROL, reviews=[review(), review("dave")], attributes=MERGED_BY_BOB)), NOT_MET, None,
+     f"{names_owners(1)}. {by_others(1, who='evgraph')}"),
+    (owners_graph(owned(1, BOB, TEAM, reviews=[review(), review("dave")], attributes=MERGED_BY_BOB)), UNKNOWN, DID_NOT,
+     cannot_tell("pull request #1") + f"{TEAMS}; {SECOND}"),
     (owners_graph(owned(1, OWN), owned(2)), NOT_MET, NOT_THERE, "Nothing to compare: " + NO_OWNED),
     (owners_graph(), NOT_MET, NOT_THERE, "Nothing to compare: " + NO_OWNED),
     (owners_graph(path=None), NOT_MET, NOT_THERE, "Evgraph found no CODEOWNERS file to compare with approvals"),
@@ -404,9 +428,9 @@ CODE_OWNERS = [
     (owners_graph(owned(1, CAROL), listing=CUT), UNKNOWN, DID_NOT, f"Could not compare: {WHY_CUT}{OTHER_FILE}"),
     (owners_graph(owned(1, BOB), listing={"unread_places": [".github"]}), UNKNOWN, DID_NOT,
      f"Could not compare: {WHY_PLACE.replace('docs', '.github')}{OTHER_FILE}"),
-    (owners_graph(owned(1, BOB), listing=LINKED_PLACE), MET, None, approved(1, 1)),
+    (owners_graph(owned(1, BOB), listing=LINKED_PLACE), MET, None, f"{names_owners(1)}. Evgraph counted {COUNTED}"),
     (owners_graph(owned(1, BOB), listing=CUT, path=".github/CODEOWNERS"), MET, None,
-     approved(1, 1).replace("CODEOWNERS", ".github/CODEOWNERS")),
+     f"{names_owners(1).replace('CODEOWNERS', '.github/CODEOWNERS')}. Evgraph counted {COUNTED}"),
     (owners_graph(path=".github/CODEOWNERS", result="did-not-look", files=[IN_GITHUB]), UNKNOWN, DID_NOT,
      "Could not compare: evgraph did not read .github/CODEOWNERS"),
     (owners_graph(result="did-not-look", files=[LONG]), UNKNOWN, DID_NOT,
@@ -422,7 +446,7 @@ def test_code_owners(graph, outcome, reason, statement):
 def test_a_team_is_never_called_the_wrong_one():
     for group in (TEAM, MAIL, owned_files(teams=True, email_addresses=True)):
         found = only(CodeOwnerApprovedChangeRule, owners_graph(owned(1, BOB), owned(2, group), owned(3, BOB, group)))
-        assert found.outcome is MET and BY_OTHERS not in found.statement
+        assert found.outcome is MET and "no approval by a named owner" not in found.statement
 
 
 def test_an_owner_approving_with_an_unknown_author():
@@ -439,13 +463,12 @@ def test_an_approval_that_does_not_count_elsewhere_does_not_count_here(bobs):
     assert (alone.outcome, alone.reason) == (NOT_MET, NOT_THERE)
     # Bob did approve, so the sentence must not say that no owner did.
     beside = only(CodeOwnerApprovedChangeRule, owners_graph(owned(1, BOB, reviews=[*bobs, review("dave")])))
-    assert (beside.outcome, beside.statement) == (NOT_MET, approved(0, 1) + BY_OTHERS + "#1")
+    assert (beside.outcome, beside.statement) == (NOT_MET, f"{names_owners(1)}. {by_others(1, who='evgraph')}")
 
 
 def test_an_approving_author_who_owns_the_file_does_not_count():
     graph = owners_graph(owned(1, BOB, reviews=[review(), review("dave")], attributes={"commit_authors": ["alice", "bob"]}))
     assert only(CodeOwnerApprovedChangeRule, graph).outcome is NOT_MET
-
 
 
 # --- the coding standard and its tools ---
@@ -618,7 +641,7 @@ def test_a_disagreement_has_no_reason_and_the_rest_has_one():
     disagreements = [statement for _, outcome, reason, statement in ALL if outcome is NOT_MET and reason is None]
     assert disagreements and all(
         "but it is switched off" in each or "another SHA-256" in each or "not merged before the release" in each
-        or "not so: " in each or "no such approval is by a named owner" in each
+        or "not so: " in each or "counted no approval by a named owner" in each
         for each in disagreements
     )
     assert all(reason is None for _, outcome, reason, _ in ALL if outcome is MET)
@@ -626,7 +649,7 @@ def test_a_disagreement_has_no_reason_and_the_rest_has_one():
     left_open = [statement for _, outcome, reason, statement in ALL if outcome is UNKNOWN and reason is None]
     assert all("evgraph could not tell" in each or "cannot tell" in each or "may explain" in each
                or "found no entry" in each or "could not be compared" in each
-               or "may not be from a second person" in each for each in left_open)
+               or "may not be from a second person" in each or "does not say who the author is" in each for each in left_open)
 
 
 def test_a_named_tool_that_did_not_run_is_no_disagreement():

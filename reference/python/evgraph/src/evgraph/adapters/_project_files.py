@@ -1,4 +1,4 @@
-"""Reads version, build, lock and owner files, and names of release files. Pure functions.
+"""Reads version and build files, and knows lock, owner and release files by name. Pure functions.
 
 Every reader takes linear time, because the text comes from elsewhere.
 """
@@ -112,17 +112,6 @@ def compiler_options(name: str, text: str) -> tuple[str, ...]:
     if {"-fPIE", "-pie"} <= words:
         found.add("-fPIE -pie")
     return tuple(option for option in _OPTIONS if option in found)
-
-
-def count_owners(text: str) -> int:
-    """How many different owners a CODEOWNERS file names. Who they are is not kept."""
-    owners: set[str] = set()
-    for line in text.removeprefix("\ufeff").splitlines():
-        words = re.split(r"(?:^|\s)#", line, maxsplit=1)[0].split()
-        owners.update(
-            word.lower() for word in words[1:] if re.fullmatch(r"@[\w-]+(/[\w.-]+)?|[^\s@]+@[^\s@]+", word)
-        )
-    return len(owners)
 
 
 def release_file_kind(name: str) -> str | None:

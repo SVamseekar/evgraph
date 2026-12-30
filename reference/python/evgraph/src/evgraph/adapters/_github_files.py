@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from evgraph.adapters._code_owners import count_owners
 from evgraph.adapters._documents import (
     Match,
     is_searched,
@@ -41,7 +42,6 @@ from evgraph.adapters._project_files import (
     OWNER_FILES,
     VERSION_FILES,
     compiler_options,
-    count_owners,
     exact_versions,
     release_file_kind,
 )

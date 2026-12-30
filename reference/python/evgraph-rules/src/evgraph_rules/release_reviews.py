@@ -92,6 +92,13 @@ def judge_approval(
     return Outcome.EXPECTATION_NOT_MET, statement, release.with_lookup([pull, *cited], "reviews"), Reason.NOT_THERE
 
 
+def open_approvals(release: ReleaseGraph, pull: EvidenceNode) -> list[EvidenceNode]:
+    """The approvals for which it is open whether they count. judge_approval names them only if no other one counts."""
+    approvals = release.counting_approvals(pull)
+    certain = without_merge_authors(pull, approvals)
+    return [*(each for each in approvals if each not in certain), *release.approvals_by_deleted_accounts(pull)]
+
+
 def _why_not(release: ReleaseGraph, pull: EvidenceNode) -> tuple[list[str], list[EvidenceNode]]:
     """What GitHub did record, so a reader sees why it does not count."""
     notes, cited = [], []

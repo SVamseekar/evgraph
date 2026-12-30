@@ -117,7 +117,7 @@ class CodeOwnersFileFoundRule(_RepositoryFileRule):
         return f"{release.file_name(files[0])} names {count} code owner{'' if count == '1' else 's'}"
 
     def _empty(self, release: ReleaseGraph, files: list[EvidenceNode]) -> str:
-        return f"{release.file_name(files[0])} exists, but names no owner"
+        return f"{release.file_name(files[0])} exists, but evgraph recognized no owner in it"
 
     def _hidden(self, listing: EvidenceNode) -> str | None:
         return unseen_owner_place(listing)

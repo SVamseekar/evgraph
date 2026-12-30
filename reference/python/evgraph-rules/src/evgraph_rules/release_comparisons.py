@@ -37,7 +37,7 @@ from evgraph_rules.release_documents import (
     hidden_documents,
 )
 from evgraph_rules.release_files import unseen_owner_place
-from evgraph_rules.release_reviews import judge_approval
+from evgraph_rules.release_reviews import judge_approval, open_approvals
 from evgraph_rules.release_tools import Cited, answer_on_release
 
 _NOTHING = "Nothing to compare: "
@@ -220,52 +220,80 @@ class SbomAgreesWithLockfileRule(_ComparisonRule):
         return text
 
 
-# Why evgraph cannot tell whether owners approved. Each is worded for one pull request and for several.
+# Why evgraph cannot tell. Each is worded for one pull request and for several.
 _TEAMS = "{path} names teams, whose members evgraph did not look up"
 _EMAIL_ADDRESSES = "{path} names owners by email address, which evgraph does not link to accounts"
-_NOT_ALL_COMPARED = "evgraph compared only some of the files"
+_NOT_ALL_COMPARED = "evgraph did not compare all of the files"
 _FILES_NOT_SHOWN = "GitHub did not show evgraph the files"
 _MAY_BE_AN_AUTHOR = "an approval may not be from a second person"
-_CAUSES = (_TEAMS, _EMAIL_ADDRESSES, _NOT_ALL_COMPARED, _FILES_NOT_SHOWN, _MAY_BE_AN_AUTHOR)
+_AUTHOR_NOT_KNOWN = "GitHub does not say who the author is"
+_CAUSES = (_TEAMS, _EMAIL_ADDRESSES, _NOT_ALL_COMPARED, _FILES_NOT_SHOWN, _MAY_BE_AN_AUTHOR, _AUTHOR_NOT_KNOWN)
 
 
 @dataclass(frozen=True)
 class _OwnedChange:
-    """An approved pull request with files that are, or may be, owned but not by its author."""
+    """A pull request with an approval, and files that are, or may be, owned but not by its author."""
 
     pull: EvidenceNode
-    is_owned: bool  # False if it only may have such files
-    by_others: bool  # for some of these files no owner's approval counts, and all owners are people
-    causes: tuple[str, ...]  # why evgraph cannot tell; empty if it can
-
-    @property
-    def number(self) -> int:
-        return self.pull.attributes["number"]
+    is_owned: bool  # False if it only may have such files; the causes then say why
+    by_others: bool = False  # for some of these files, all owners are people and no approval by one counts or may count
+    causes: tuple[str, ...] = ()  # why evgraph cannot tell; empty if it can
 
 
 def _owned_change(release: ReleaseGraph, pull: EvidenceNode, found: dict) -> _OwnedChange | None:
-    """None if no approval counts, or if the author is an owner of all files that have owners."""
+    """None if no approval counts or may count, or if the author is an owner of all files that have owners."""
     outcome, _, (_, *approvals), _ = judge_approval(release, pull)
     if outcome is Outcome.EXPECTATION_NOT_MET:
         return None
     groups = [group for group in found["groups"] if not group["author_is_owner"]]
-    if not groups and found["complete"]:
-        return None
-    is_owned = bool(groups) and pull.attributes["author"] is not None
-    if outcome is Outcome.INCONCLUSIVE:
-        return _OwnedChange(pull, is_owned, by_others=False, causes=(_MAY_BE_AN_AUTHOR,))
     if not found["files_shown"]:
-        return _OwnedChange(pull, is_owned, by_others=False, causes=(_FILES_NOT_SHOWN,))
-    approvers = {review.attributes["reviewer"].lower() for review in approvals}
-    left = [group for group in groups if approvers.isdisjoint(login.lower() for login in group["reviewers"])]
-    if any(not group["teams"] and not group["email_addresses"] for group in left):
-        return _OwnedChange(pull, is_owned, by_others=True, causes=())
+        return _OwnedChange(pull, is_owned=False, causes=(_FILES_NOT_SHOWN,))
+    if not groups:
+        return None if found["complete"] else _OwnedChange(pull, is_owned=False, causes=(_NOT_ALL_COMPARED,))
+    if pull.attributes["author"] is None:
+        return _OwnedChange(pull, is_owned=False, causes=(_AUTHOR_NOT_KNOWN,))
+    if outcome is Outcome.INCONCLUSIVE:
+        return _OwnedChange(pull, is_owned=True, causes=(_MAY_BE_AN_AUTHOR,))
+
+    def approved(group: dict, reviews: list[EvidenceNode]) -> bool:
+        owners = {login.lower() for login in group["reviewers"]}
+        return any((review.attributes["reviewer"] or "").lower() in owners for review in reviews)
+
+    left = [group for group in groups if not approved(group, approvals)]
+    of_people = [group for group in left if not group["teams"] and not group["email_addresses"]]
+    may_count = open_approvals(release, pull)
+    # An account that no longer exists can have been any owner.
+    is_anyone = any(review.attributes["reviewer"] is None for review in may_count)
+    if not is_anyone and any(not approved(group, may_count) for group in of_people):
+        return _OwnedChange(pull, is_owned=True, by_others=True)
     causes = {
         _TEAMS: any(group["teams"] for group in left),
         _EMAIL_ADDRESSES: any(group["email_addresses"] for group in left),
         _NOT_ALL_COMPARED: not found["complete"],
+        _MAY_BE_AN_AUTHOR: bool(of_people),
     }
-    return _OwnedChange(pull, is_owned, by_others=False, causes=tuple(why for why, seen in causes.items() if seen))
+    return _OwnedChange(pull, is_owned=True, causes=tuple(why for why, seen in causes.items() if seen))
+
+
+def _why(changes: list[_OwnedChange], path: str) -> str:
+    """Each cause that was seen, with the number of pull requests if it is not that of all."""
+    parts = []
+    for cause in _CAUSES:
+        if number := sum(cause in change.causes for change in changes):
+            text = cause.format(path=path)
+            parts.append(text if number == len(changes) else f"for {number}, {text}")
+    return "; ".join(parts)
+
+
+def _judge_open(changes: list[_OwnedChange]) -> Callable[[str], Answer]:
+    causes = {cause for change in changes for cause in change.causes}
+    if causes <= {_MAY_BE_AN_AUTHOR, _AUTHOR_NOT_KNOWN}:  # evgraph saw all there is
+        return left_open
+    return not_shown if causes <= {_MAY_BE_AN_AUTHOR, _AUTHOR_NOT_KNOWN, _FILES_NOT_SHOWN} else did_not_look
+
+
+def _numbers_of(changes: list[_OwnedChange]) -> str:
+    return _numbers([change.pull.attributes["number"] for change in changes])
 
 
 class CodeOwnerApprovedChangeRule(_ComparisonRule):
@@ -313,50 +341,58 @@ class CodeOwnerApprovedChangeRule(_ComparisonRule):
 
     def _compare(self, changes: list[_OwnedChange], path: str) -> tuple[Answer, list[_OwnedChange]]:
         """The answer, and the pull requests that it rests on."""
+        owned = [change for change in changes if change.is_owned]
+        not_known = [change for change in changes if not change.is_owned]
+        is_settled = [change for change in owned if not change.causes]
+        sentences = []
+        if is_settled:
+            sentences += self._settled(owned, path)
+        elif owned:
+            where = f"pull request {_numbers_of(owned)}"
+            if len(owned) > 1:
+                where = f"any of {len(owned)} pull requests ({_numbers_of(owned)})"
+            sentences.append(
+                f"Could not tell whether named owners approved all files for which {path} names owners but not the "
+                f"author's account, in {where}: {_why(owned, path)}"
+            )
+        if not_known:
+            more = "more pull request" if owned else "pull request"
+            sentences.append(
+                f"Could not tell whether {path} names owners but not the author's account for files in "
+                f"{_count(len(not_known), more)} ({_numbers_of(not_known)}): {_why(not_known, path)}"
+            )
+        statement = ". ".join(sentences)
+        if by_others := [change for change in owned if change.by_others]:
+            return speaks_against(statement), by_others
+        if is_settled:
+            return met(statement), is_settled
+        return _judge_open(changes)(statement), [*owned, *not_known]
+
+    @staticmethod
+    def _settled(changes: list[_OwnedChange], path: str) -> list[str]:
+        """The sentences about pull requests with owned files, if evgraph can tell for one of them."""
         by_others = [change for change in changes if change.by_others]
         is_open = [change for change in changes if change.causes]
-        by_owners = len(changes) - len(by_others) - len(is_open)
+        total, by_owners = len(changes), len(changes) - len(by_others) - len(is_open)
         counts = "counts or may count" if any(_MAY_BE_AN_AUTHOR in change.causes for change in changes) else "counts"
-        names = "names" if all(change.is_owned for change in changes) else "names, or may name,"
-        those = (
-            f"{_count(len(changes), 'pull request')} with an approval that {counts} and files for which {path} "
-            f"{names} owners but not the author's account"
-        )
-        if len(is_open) == len(changes):
-            any_of = "any of " if len(changes) > 1 else ""
-            statement = (
-                f"Could not tell for {any_of}{those}, whether named owners of all these files approved: "
-                f"{self._why(is_open, path)}"
+        sentences = [
+            f"For files in {_count(total, 'pull request')} with an approval that {counts}, {path} names owners but not "
+            "the author's account"
+        ]
+        approvals = "approvals by named owners of all these files"
+        if total > 1:
+            which = f"In {'all' if by_owners == total else by_owners} of them, evgraph counted"
+            sentences.append(f"{which if by_owners else 'In none of them has evgraph counted'} {approvals}")
+        elif by_owners:
+            sentences.append(f"Evgraph counted {approvals}")
+        if by_others:
+            who = "it" if total > 1 else "evgraph"
+            sentences.append(
+                f"For some of these files in {_numbers_of(by_others)}, {who} counted no approval by a named owner"
             )
-            return self._judge_open(is_open)(statement), is_open
-        has = "has" if by_owners == 1 else "have"
-        statement = f"Of {those}, {by_owners} {has} such approvals by named owners of all these files"
-        if by_others:
-            numbers = _numbers([change.number for change in by_others])
-            statement += f". For some of these files, no such approval is by a named owner: {numbers}"
         if is_open:
-            numbers = _numbers([change.number for change in is_open])
-            statement += f". Could not tell for {len(is_open)} ({numbers}): {self._why(is_open, path)}"
-        if by_others:
-            return speaks_against(statement), by_others
-        return met(statement), [change for change in changes if not change.causes]
-
-    @staticmethod
-    def _judge_open(changes: list[_OwnedChange]) -> Callable[[str], Answer]:
-        causes = {cause for change in changes for cause in change.causes}
-        if causes == {_MAY_BE_AN_AUTHOR}:  # evgraph saw all there is
-            return left_open
-        return not_shown if causes <= {_MAY_BE_AN_AUTHOR, _FILES_NOT_SHOWN} else did_not_look
-
-    @staticmethod
-    def _why(changes: list[_OwnedChange], path: str) -> str:
-        """Each cause that was seen, with the number of pull requests if it is not that of all."""
-        parts = []
-        for cause in _CAUSES:
-            if number := sum(cause in change.causes for change in changes):
-                text = cause.format(path=path)
-                parts.append(text if number == len(changes) else f"for {number}, {text}")
-        return "; ".join(parts)
+            sentences.append(f"Could not tell for {len(is_open)} ({_numbers_of(is_open)}): {_why(is_open, path)}")
+        return sentences
 
 
 class _DocumentComparisonRule(_ComparisonRule):

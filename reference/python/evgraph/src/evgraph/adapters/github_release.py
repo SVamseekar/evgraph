@@ -136,10 +136,12 @@ evgraph read are counted and compared; hidden comments do not count.
   "did-not-look" means that evgraph did not read the file, or that it has more than 5,000 lines. "pulls" holds one
   entry for each pull request with an approval, whether or not the approval counts, and none if the file names no
   owner: its "number", "files_shown" for whether GitHub showed its files, "complete" for whether evgraph compared all of
-  them (it reads the first 100), and "groups", one for each list of owners that some of its files have. A group has the
+  them, and "groups", one for each list of owners that some of its files have. A group has the
   number of these "files", whether "teams" and "email_addresses" are among the owners, whether the one who opened the
   pull request is ("author_is_owner"), and as "reviewers" those owners who reviewed the pull request in any way. Other
-  owners are not named. Files without an owner are in no group. "incomplete" means that one entry is not "complete".
+  owners are not named. Files without an owner are in no group. "incomplete" means that one entry is not "complete": evgraph
+  reads the first 100 files, it stops if the patterns take too much time, and it leaves out a file if GitHub's
+  documentation does not settle whether the line that decides holds it, as for one that begins with "!".
 - "coding-standard-comparison": "tools" holds a code analysis tool of evgraph's list and the path of the secure
   coding standard that names it, for each pair. "standards" is how many were read. "did-not-look" means that one was
   not read, and those that were read name no tool. The runs of the tools are in "security-tools".

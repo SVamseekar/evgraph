@@ -1,5 +1,7 @@
 """Which owners a CODEOWNERS file gives to a path."""
 
+import time
+
 import pytest
 
 from evgraph.adapters import _code_owners
@@ -11,19 +13,29 @@ from growth import SIZE, read_fast
     ("* @a", "x/y.py", True), ("*.js @a", "x/y.js", True), ("/docs/ @a", "docs/a/b", True), ("docs/* @a", "docs/a", True),
     ("docs/* @a", "docs/a/b", False), ("apps/ @a", "x/apps/y", True), ("/apps @a", "x/apps/y", False),
     ("**/logs @a", "a/logs/b", True), ("/a/**/b @a", "a/b", True), ("/scripts/** @a", "scripts/a/b", True),
-    ("!x @a", "x", False), ("[ab] @a", "a", False), ("a\\ b @a", "a b", True),
+    ("[ab] @a", "a", False), ("a\\ b @a", "a b", True),
     # A slash at the end means a folder, a slash before it the top folder.
     ("apps/ @a", "apps", False), ("apps/ @a", "x/apps", False), ("/apps @a", "apps", True), ("docs/a @a", "x/docs/a", False),
     ("docs/a @a", "docs/a/b/c", True), ("docs/*/ @a", "docs/a", False), ("docs/*/ @a", "docs/a/b/c", True),
     ("docs/*.md @a", "docs/x.md", True), ("docs/*.md @a", "docs/a/x.md", False), ("/* @a", "a", True), ("/* @a", "a/b", False),
-    ("/*/x @a", "a/x/y", True), ("/*/x @a", "x", False), ("** @a", "a/b", True), ("**/ @a", "a", False), ("**/ @a", "a/b", True),
-    ("/** @a", "a", True), ("/a/** @a", "a", False), ("a/**/ @a", "a/b", False), ("a/**/ @a", "a/b/c", True),
+    ("/*/x @a", "a/x/y", True), ("/*/x @a", "x", False), ("** @a", "a/b", True), ("**/ @a", "a", True), ("**/ @a", "a/b", True), ("/**/ @a", "a", True),
+    ("/** @a", "a", True), ("/a/** @a", "a", False), ("a/**/ @a", "a/b", True), ("a/**/ @a", "a/b/c", True), ("a/**/ @a", "a", False),
     ("/a/**/b @a", "a/x/y/b/c", True), ("/a/**/b @a", "a/x/y", False), ("a?c @a", "x/abc", True), ("a?c @a", "ac", False),
     ("a*b*c @a", "a1b2b3c", True), ("a*b*c @a", "a1b2b3", False), ("Docs/ @a", "docs/a", False), ("*.js @a", ".js", True),
     ("a** @a", "x/abc", True), ("**/a/** @a", "x/a/b", True), ("**/a/** @a", "x/b", False), ("**/** @a", "a", True),
+    # Whether "/*" at the end holds folders depends on the part before it.
+    ("**/docs/* @a", "a/docs/x", True), ("**/docs/* @a", "a/docs/x/y", False), ("a/**/* @a", "a/b/c/d", True), ("**/* @a", "a/b", True),
+    # A backslash before a bracket, a space, "#" or another backslash.
+    ("/app/\\[id\\]/ @a", "app/[id]/page.tsx", True), ("/app/\\[id\\]/ @a", "app/i/page.tsx", False),
+    ("a\\\\b @a", "a\\b", True), ("/src/C\\#/ @a", "src/C#/x", True), ("/a\\ b/ @a", "a b/c", True),
     # What GitHub does not take for a line of the file.
-    ("/ @a", "a", False), ("a***b @a", "ab", False), ("\\#a @a", "#a", False), ("a\\b @a", "ab", False), ("# * @a", "a", False),
-    ("* a", "a", False), ("* @a b", "a", False), ("* @a @", "a", False), ("a\\#b @a", "a#b", True),
+    ("/ @a", "a", False), ("a***b @a", "ab", False), ("# * @a", "a", False), ("x[ab] @a", "xa", False), ("![a] @a", "b", False),
+    ("* a", "a", False), ("* @a b", "a", False), ("* @a @", "a", False), ("* jo@example", "a", False), ("* jo@example.c", "a", False),
+    ("* jo@example.org", "a", True), ("* @a\u00a0", "a", False), ("* @a\x0b", "a", False), ("* @a\u200b", "a", False),
+    ("* @o/a.b", "a", False), ("* @o/a_b-c", "a", True), ("*\u00a0@a", "a", False), ("\f @a", "a", False),
+    # A comment begins anywhere.
+    ("*.js @a#web team", "x.js", True), ("/src/C#/ @a", "src/C/x", False), ("*#@a", "x", False), (" \t* \t @a\t", "x", True),
+    ("* @a\r", "x", True),
 ])
 def test_owner_patterns(line, path, owned):
     assert bool(owners_of(owner_lines(line), path)) is owned
@@ -35,12 +47,47 @@ def test_the_last_line_wins_and_can_take_owners_away():
 
 
 def test_a_wrong_line_does_not_take_owners_away():
-    assert owners_of(owner_lines("* @a\n/x b\n!x"), "x") == ("@a",)
+    assert owners_of(owner_lines("* @a\n/x b\n/[x]"), "x") == ("@a",)
+
+
+def test_a_comment_can_take_the_owners_of_a_line_away():
+    assert owners_of(owner_lines("* @a\n/src/C#/ @b"), "src/C/x") == ()
+
+
+@pytest.mark.parametrize("pattern", [
+    "!x", "!/x", "!x/", "\\#a", "x\\[a", "x\\]\\]\\[", "\\[id\\]", "\\@a", "a\\*", "a" * 501,
+])
+def test_a_line_that_evgraph_cannot_read_leaves_the_files_open(pattern):
+    """GitHub may give any file to it. A later line still decides, and an earlier one does not."""
+    lines = owner_lines(f"* @a\n{pattern} @b\n/docs/ @c")
+    assert owners_by_path(lines, ["x", "a/b", "docs/x"]) == {"docs/x": ("@c",)}
+
+
+def test_a_backslash_at_the_end_of_a_pattern():
+    assert owners_by_path(owner_lines("* @a\n/a\\"), ["x"]) == {}
+
+
+def test_a_sign_for_one_character_and_a_character_outside_ascii():
+    lines = owner_lines("* @a\n?.txt @b\n/x/?? @c")
+    paths = ["a.txt", "é.txt", "ab.txt", "éa.txt", "é/a.txt", "x/日", "x/ab", "é/b", "aé.txt"]
+    found = owners_by_path(lines, paths)
+    # Not "é.txt": one character, but two bytes.
+    assert found == {
+        "a.txt": ("@b",), "ab.txt": ("@a",), "éa.txt": ("@a",), "é/a.txt": ("@b",), "x/日": ("@a",), "x/ab": ("@c",),
+        "é/b": ("@a",), "aé.txt": ("@a",),
+    }
+    assert owners_by_path(owner_lines("?? @a"), ["é", "éa", "日"]) == {"日": ()}
+
+
+def test_escaped_brackets_and_a_path_with_backslashes():
+    lines = owner_lines("* @a\n/x\\[id\\]/ @b")
+    found = owners_by_path(lines, ["x[id]/a", "x\\[id\\]/a", "y\\a"])
+    assert found == {"x[id]/a": ("@b",), "y\\a": ("@a",)}
 
 
 def test_the_kinds_of_owners():
-    lines = owner_lines("\ufeff*\t@Ann  @Org/Team.x jo@Example.org #@no\r\n")
-    assert owners_of(lines, "x") == ("@ann", "@org/team.x", "jo@example.org")
+    lines = owner_lines("\ufeff*\t@Ann  @Org/Team-x jo@Example.org #@no\r\n")
+    assert owners_of(lines, "x") == ("@ann", "@org/team-x", "jo@example.org")
 
 
 def test_too_many_lines():
@@ -80,7 +127,7 @@ def test_matching_time_grows_with_the_pattern(pattern, path):
     read_fast(lambda size: owners_of(lines, path(size)), 4_096)  # the longest path of Linux
 
 
-@pytest.mark.parametrize("piece", ["/a*b*c*d* @x\n", "\\ ", "a", "@", " @a", " #", "\\", "* a@b ", "/", "**/"])
+@pytest.mark.parametrize("piece", ["/a*b*c*d* @x\n", "\\ ", "a", "@", " @a", " #", "\\", "* a@b ", "/", "**/", "\\[", "a@b.c", "@a#", "\r", "\x0b", "a@.", "!"])
 def test_reading_the_lines_takes_time_that_grows_with_them(piece):
     read_fast(lambda size: owner_lines((piece * (size // len(piece) + 1))[:size]), SIZE)
 
@@ -93,6 +140,17 @@ def test_thousands_of_lines_and_a_hundred_thousand_files():
         assert len(owners_by_path(lines, paths)) == files
 
     read_fast(judge, 100_000)
+
+
+@pytest.mark.parametrize("pattern", ["z" + "*a" * 47, "*" + "a*" * 40 + "b", "?" * 100, "/s*/" + "*/" * 40 + "x*"])
+def test_hostile_lines_and_files_end_in_time(pattern, monkeypatch):
+    """The time for a step is about the same for all patterns, so MAX_STEPS bounds the time. Here with a tenth of it."""
+    monkeypatch.setattr(_code_owners, "MAX_STEPS", _code_owners.MAX_STEPS // 10)
+    lines = owner_lines(f"{pattern} @x\n" * 5_000)
+    paths = [f"src/{'a' * 60}/{n}{'a' * 30}.py" for n in range(10_000)]
+    started = time.process_time()
+    owners_by_path(lines, paths)
+    assert time.process_time() - started < 6  # 1 on a common machine
 
 
 def test_beyond_the_limit_of_work_the_rest_is_left_out(monkeypatch):

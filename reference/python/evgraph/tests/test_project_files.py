@@ -1,11 +1,11 @@
 import pytest
 from growth import SIZE, read_fast
 
+from evgraph.adapters._code_owners import count_owners
 from evgraph.adapters._project_files import (
     BUILD_FILES,
     VERSION_FILES,
     compiler_options,
-    count_owners,
     exact_versions,
     release_file_kind,
 )
@@ -59,6 +59,14 @@ def test_compiler_options(name, text, expected):
 
 def test_owners_are_counted_once():
     assert count_owners("* @a @o/t # @no\n#x @z\n/p\n/q dev@example.com @A") == 3
+
+
+@pytest.mark.parametrize("text, count", [
+    ("*.js @bob#web @team", 1), ("/src/C#/ @bob", 0), ("* @bob carol", 0), ("* @bob jo@example", 0), ("[ab] @bob", 0),
+    ("* @bob\u00a0@carol", 0), ("!x @bob", 1), ("* @bob\r\n/x @carol\r\n", 2),
+])
+def test_owners_are_counted_only_where_github_reads_the_line(text, count):
+    assert count_owners(text) == count
 
 
 @pytest.mark.parametrize("name, kind", [

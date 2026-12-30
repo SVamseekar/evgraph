@@ -526,7 +526,7 @@ def test_no_request_without_owners_or_approvals():
     approved = {7: (changed("src/a"), [review(1)])}
     nothing = {"result": "looked", "path": "CODEOWNERS", "pulls": []}
     assert owned({7: (changed("src/a"), [review(1, state="COMMENTED")])}) == (nothing, [])
-    for text in ("# nobody", "/src/", "/src/ bob @carol", "!src @bob"):
+    for text in ("# nobody", "/src/", "/src/ bob @carol", "[src] @bob", "/src#/ @bob"):
         assert owned(approved, text) == (nothing, [])
     assert owned(approved, None) == ({**nothing, "path": None}, [])
 
@@ -568,6 +568,12 @@ def test_files_beyond_the_limit_of_work_were_not_compared(monkeypatch):
     found, _ = owned({7: (changed("src/a", "docs/a", "docs/b", "docs/c", "docs/d"), [review(1)])})
     assert not found["pulls"][0]["complete"] and found["pulls"][0]["files_shown"]
     assert 0 < sum(each["files"] for each in found["pulls"][0]["groups"]) < 5
+
+
+def test_a_file_under_a_line_that_evgraph_cannot_read_was_not_compared():
+    found, _ = owned({7: (changed("src/a", "docs/a"), [review(1)])}, "* @bob\n!x @bob\n/docs/ @bob")
+    assert found["result"] == "incomplete"
+    assert found["pulls"] == [{"number": 7, "files_shown": True, "complete": False, "groups": [group("bob")]}]
 
 
 class RefusesFiles(FakeClient):

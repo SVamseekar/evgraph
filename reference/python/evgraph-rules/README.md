@@ -49,7 +49,7 @@ by convention.
   name, entirely independent of any one adapter's implementation — so it
   applies unmodified to any future adapter (a different model registry, for
   example) that produces the same shape.
-- **57 rules about a GitHub release** — *not yet released.* They read the graph
+- **60 rules about a GitHub release** — *not yet released.* They read the graph
   of `evgraph release` and stay silent about everything else. Six are about its
   history, changes and checks:
 
@@ -149,8 +149,8 @@ by convention.
   The rules about alerts never say whether there are open ones. If evgraph recognizes
   no update, the two rules about updates are inconclusive, never "not met".
 
-  The last four compare a document or file with a record that its own text did not
-  create, and also answer only when a framework is used. The
+  The last seven compare a document, a file or a package with another record, and also
+  answer only when a framework is used. The
   [main README](https://github.com/SVamseekar/evgraph#documents-compared-with-records)
   says what they recognize and what a match does not show.
 
@@ -160,9 +160,14 @@ by convention.
   | `checksum-file-agrees-with-github` | The checksum files on the release state the SHA-256 that GitHub recorded for at least one other file, and no other value for any |
   | `coding-standard-tool-ran` | A code analysis tool that a secure coding standard names ran and finished on the released commit |
   | `security-decision-change-merged` | A security decision record links to a pull request of this repository that was merged before the release and changed more than such records |
+  | `sbom-agrees-with-lockfile` | The components in the SBOM files on the release have a version that the lockfile in the top folder has |
+  | `code-owner-approved-change` | People whom `CODEOWNERS` names approved the pull requests that changed their files. Files that the author owns are left out |
+  | `package-site-names-repository` | PyPI or npm lists provenance for the package of the release that names this repository and no other origin, and on npm no other commit |
 
   These rules are "not met" when the record disagrees, and also when there is nothing to
-  compare. When evgraph did not see all it needed, the finding is inconclusive.
+  compare. When evgraph did not see all it needed, the finding is inconclusive. That is so
+  for `package-site-names-repository` unless the scan was asked to read PyPI and npm, with
+  `--package-sites` or `package_sites=True`. It checks no signature.
 
   The first six rules always answer for a release. When evidence is missing, the
   finding has a `reason`, such as `NOT_THERE` for a release without changes or
@@ -173,7 +178,7 @@ by convention.
   `evidence_strength`. The six rules in the first table, nine of those about security
   tools, the ten about settings and signatures, `design-document-change-reviewed`, `fixed-version-released` and the
   four about alerts and updates have `EvidenceStrength.RECORDED_BY_PLATFORM`: they
-  read what GitHub itself recorded. The four rules that compare documents with records
+  read what GitHub itself recorded. The seven rules in the last table
   have `EvidenceStrength.CROSS_CHECKED`. The other 22, among them
   `security-tool-named-in-workflow` and `test-folder-found`, have
   `EvidenceStrength.FOUND_ONLY`: nothing else confirms what they found.

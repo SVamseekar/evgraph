@@ -39,9 +39,10 @@ form `vX.Y.Z`.
   - If the repository has no security policy and no `SECURITY` file, evgraph looks
     in the owner's public `.github` repository, as it is today.
   - Lockfiles and files on the release are known by their names. For checksum files these
-    are names such as `checksums.txt`, `SHA256SUMS`, `sha256.sum` and `*.sha256sum`. From
-    the release, evgraph downloads only checksum files, to compare them as described
-    below. Code owners are counted, not named.
+    are names such as `checksums.txt`, `SHA256SUMS`, `sha256.sum` and `*.sha256sum`, and for
+    SBOM files names such as `*.spdx.json`, `*.cdx.json`, `*.bom.json`, `*.sbom`,
+    `*-sbom.json` and `sbom-*.json`. From the release, evgraph downloads only checksum and
+    SBOM files, to compare them as described below. Code owners are counted, not named.
   - For a threat model, evgraph looks for the commit that last changed its text and
     for an approval of the pull request behind it.
   - If GitHub sends only part of the list of files, or a link or submodule could
@@ -92,8 +93,8 @@ form `vX.Y.Z`.
     only for scheduled runs of the workflow files that are there at the release.
   - A report needs a few more requests. In seven releases tried, it was 1 to 14
     requests out of 40 to 406 in all.
-- **Documents compared with records.** With a framework, `evgraph release` also compares
-  four kinds of documents and files with a record that their own text did not create. The
+- **Documents compared with records.** With a framework, `evgraph release` also makes seven
+  comparisons of a document, a file or a package with another record. The
   [README](README.md#documents-compared-with-records) says what each comparison shows and
   what its limits are.
   - A security policy that asks for reports through GitHub's private reporting, with
@@ -106,13 +107,30 @@ form `vX.Y.Z`.
     of the released commit.
   - The pull requests that a security decision record links to, with whether they were
     merged before the release.
+  - The components in the SBOM files on the release, with the versions in the lockfile in
+    the top folder. Evgraph reads CycloneDX, SPDX 2 and Syft in JSON, and `go.mod`,
+    `package-lock.json`, `npm-shrinkwrap.json`, `Cargo.lock`, `uv.lock` and `poetry.lock`.
+    Another version is a disagreement only if the repository has one lockfile of that
+    language. A match does not show that the SBOM is complete.
+  - The owners in the `CODEOWNERS` file of the release, with the approvals of the pull
+    requests that changed their files. If the owner is a team or an email address, the
+    answer is mostly "could not tell".
+  - The provenance that PyPI or npm lists for the package of the release, with this
+    repository and, for npm, the released commit. Only with the option `--package-sites`.
+    Evgraph checks no signature.
 
   The report tells a disagreement, "nothing to compare" and "could not compare" apart.
-- **Another host.** For the content of checksum files, evgraph contacts
+- **`--package-sites`** for `evgraph release`, and `package_sites=True` for
+  `scan_release()`, ask PyPI and npm about the package that `pyproject.toml` or
+  `package.json` in the top folder names. This sends the name and version of the package
+  there, also for a private repository. The option needs a framework. If a site cannot be
+  reached, there is no report.
+- **Other hosts.** For the content of checksum and SBOM files, evgraph contacts
   `release-assets.githubusercontent.com`, where GitHub keeps release files. It does so
-  only with a framework, and never sends the token there.
+  only with a framework. With `--package-sites` it also contacts `pypi.org` and
+  `registry.npmjs.org`. The token goes only to `api.github.com`.
 - **`evgraph` now depends on `pyyaml>=6.0`**, to read workflow files.
-- 57 rules about a release. Six are about its history, changes and checks:
+- 60 rules about a release. Six are about its history, changes and checks:
   `release-history-continuous`, `change-has-pull-request`,
   `change-reviewed-by-second-person`, `approval-covers-merged-code`,
   `checks-passed-before-merge` and `release-checks-passed`. They say nothing about
@@ -151,14 +169,15 @@ form `vX.Y.Z`.
   a report by framework: `advisory-published`, `advisory-agrees-with-database`,
   `fixed-version-released`, `dependabot-alerts-handled`, `dependabot-alerts-fixed`,
   `dependency-update-merged` and `build-tool-update-merged`.
-- The last 4 compare documents and files with records, and also speak only in a report
-  by framework: `security-policy-agrees-with-setting`,
-  `checksum-file-agrees-with-github`, `coding-standard-tool-ran` and
-  `security-decision-change-merged`.
+- The last 7 compare a document, a file or a package with another record, and also speak
+  only in a report by framework: `security-policy-agrees-with-setting`,
+  `checksum-file-agrees-with-github`, `coding-standard-tool-ran`,
+  `security-decision-change-merged`, `sbom-agrees-with-lockfile`,
+  `code-owner-approved-change` and `package-site-names-repository`.
 - **With a framework, plain `--gate` now also fails when a document or file was not
   found, when a rule about security tools, settings, signatures, advisories or
-  alerts is not met, or when one that compares documents with GitHub's records is not
-  met**, which is so for nearly every release. Leave rules out with
+  alerts is not met, or when one that compares documents, files, code owners or packages
+  with other records is not met**, which is so for nearly every release. Leave rules out with
   `--ignore RULE`, or use `--framework none`. Each of the 11 rules about security tools
   and tests is not met when its answer is "not there", for example when evgraph
   recognized no tool of its list. A scan step that failed is "could not tell", which
@@ -174,8 +193,9 @@ form `vX.Y.Z`.
   The two rules about updates never fail plain `--gate`. If evgraph recognizes no
   update, they answer "could not tell".
 
-  Each of the four rules that compare is not met when the record disagrees, and also when
-  there is nothing to compare. "Could not compare" fails only `--gate --strict`.
+  Each of the seven rules that compare is not met when the record disagrees, and also when
+  there is nothing to compare. "Could not compare" fails only `--gate --strict`. Without
+  `--package-sites`, `package-site-names-repository` is such a case.
 - **The first six rules always answer for a release**, so silence never hides
   missing evidence. Two effects on the gate:
   - A release without any changes fails `--gate`. The four rules about changes
@@ -186,12 +206,14 @@ form `vX.Y.Z`.
     `release-history-continuous` has no earlier release to compare with. With a
     framework, plain `--gate` also fails when a document or file was not found, or
     a rule about security tools, settings, signatures, advisories or alerts, or one that
-    compares documents with GitHub's records, is not met, as described above.
+    compares documents, files, code owners or packages with other records, is not met, as
+    described above.
 - **`evgraph-ssdf`**, a fifth package: NIST SSDF 1.1 as a framework pack. It
   holds data only. With it installed, `evgraph release` reports by the 42 tasks
   of the SSDF. Rules are linked to 30 tasks. For 21 of these the report can show
   something that GitHub itself recorded, and for PW.1.2, PW.5.1 and RV.1.3 that a
-  document agrees with a record. The other 6 can only say "Found only". One of them is
+  document agrees with a record. PO.2.1, PS.2.1 and PS.3.2 are three of the 21, and also
+  have such comparisons. The other 6 can only say "Found only". One of them is
   RV.2.1: GitHub's reviewed database is often filled from the project's own advisory, so
   that the two agree is no independent confirmation. For the
   last 12 tasks the report says that they cannot be seen in a repository.

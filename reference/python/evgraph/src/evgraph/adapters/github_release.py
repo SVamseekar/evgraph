@@ -129,7 +129,8 @@ evgraph read are counted and compared; hidden comments do not count.
   an exact version, it is the version of a Go module before a replacement, or the lockfile has another version under
   the name of the project or of a member of its workspace. "examples" names at most 3 of "other_version" and
   "not_locked", in this order. The project itself, the members of its workspace and Go's standard library are left
-  out, unless the lockfile has the name from elsewhere too. A replaced Go module has the new version under both names.
+  out, unless the lockfile has the name from elsewhere too. What the SBOM says that it is about is also left out if
+  the lockfile does not have that name. A replaced Go module has the new version under both names.
   Cargo.lock does not tell members from other crates in a folder: they are left out in the version that it names, and
   else "not_compared".
 - "code-owner-comparison": who owns the files of the pull requests that somebody approved, by the CODEOWNERS file at the

@@ -12,6 +12,7 @@ from evgraph.adapters._documents import (
     plain,
     sections,
     wants_text,
+    whole_text,
 )
 
 TEMPLATE = "# Security Policy\n\n## Reporting a Vulnerability\n\nUse this section to tell people how to report a vulnerability.\n"
@@ -297,3 +298,9 @@ def test_a_sign_that_an_at_follows_gives_no_host(sign):
 ])
 def test_a_sign_without_an_at_after_it_keeps_the_host(text):
     assert match_document("SECURITY.md", text, "o/r")[0].hosts == ("a.org",)
+
+
+def test_the_whole_text_is_without_comments_and_front_matter():
+    text = "---\nowner: a\n---\n# Threat model\n<!-- hidden -->\nSeen.\n## Deep\nmore\n"
+    assert whole_text("docs/threat-model.md", text) == "\0Threat model\n\nSeen.\n\0Deep\nmore"
+    assert whole_text("threat.rst", ".. hidden\n\nSeen.") == "Seen."

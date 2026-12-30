@@ -392,6 +392,11 @@ def _read(path: str, text: str) -> tuple[Section, dict[str, list[Section]]]:
     return whole, by_heading
 
 
+def whole_text(path: str, text: str) -> str:
+    """The text of the file without hidden comments and front matter. A line that starts with "\0" is a heading."""
+    return _read(path, text)[0].text
+
+
 def section_texts(path: str, text: str, kind: str) -> list[str]:
     """The text below each heading that names this kind of document."""
     return [section.text for section in _read(path, text)[1].get(kind, [])]

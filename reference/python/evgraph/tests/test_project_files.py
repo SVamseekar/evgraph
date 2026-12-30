@@ -64,7 +64,7 @@ def test_owners_are_counted_once():
 @pytest.mark.parametrize("name, kind", [
     ("gh_2.108.0_checksums.txt", "checksum-file"), ("SHA256SUMS", "checksum-file"), ("ruff.tar.gz.sha256", "checksum-file"),
     ("sha256.sum", "checksum-file"), ("uv.tar.gz.sha256sum", "checksum-file"), ("uv.sha256sum.asc", "signature-file"),
-    ("notes-sha256.summary", None),
+    ("notes-sha256.summary", None), ("tool-sha256.sum", None),
     ("checksums.txt.asc", "signature-file"), ("grype_checksums.txt.sigstore.json", "signature-file"),
     ("cosign-linux-amd64.sbom.json", "sbom-file"), ("pillow-13.0.0.cdx.json", "sbom-file"), ("bom.json", "sbom-file"),
     ("dist-manifest.json", None), ("tool.tar.gz", None),

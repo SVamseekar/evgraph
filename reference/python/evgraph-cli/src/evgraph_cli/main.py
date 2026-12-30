@@ -76,8 +76,8 @@ def _add_release_parser(subparsers) -> None:
         description="Report what GitHub recorded about one release: changes, reviews and checks. Reads "
         "GitHub only, unless --package-sites is given. Needs a GitHub token: GH_TOKEN, GITHUB_TOKEN or "
         "`gh auth login`. Any GitHub token works for a public repository. For a private one, run "
-        "evgraph in GitHub Actions with read permissions, or use `gh auth login`, which can also write. Fine-grained tokens do not work there, because GitHub does not "
-        "let them read checks.",
+        "evgraph in GitHub Actions with read permissions, or use `gh auth login`, which can also write. "
+        "Fine-grained tokens do not work there, because GitHub does not let them read checks.",
     )
     release_parser.add_argument("tag", nargs="?", help="Release tag (default: the latest release)")
     release_parser.add_argument(

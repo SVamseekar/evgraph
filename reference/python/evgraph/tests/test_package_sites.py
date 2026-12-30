@@ -21,6 +21,7 @@ from site_fakes import (
     COMMIT,
     OTHER_COMMIT,
     SiteOpener,
+    encoded_subject,
     github,
     npm_provenance,
     npm_routes,
@@ -200,13 +201,46 @@ def test_provenance_of_another_file_is_unreadable():
 
 
 @pytest.mark.parametrize("answer", [
-    b"<html>", b"\xff", b"[" * 100_000, [], {}, {"attestation_bundles": None}, {"attestation_bundles": [{}]},
+    b"<html>", b"\xff", b"[" * 100_000, b"null", [], {}, "", 0.5, {"attestation_bundles": None},
+    {"attestation_bundles": {}}, {"attestation_bundles": ""}, {"attestation_bundles": [{}]},
+    {"attestation_bundles": [{"publisher": github("o/r"), "attestations": {}}]},
     {"attestation_bundles": [{"publisher": github("o/r"), "attestations": []}]},
     {"attestation_bundles": [{"publisher": github("o/r"), "attestations": [{"envelope": {"statement": "%"}}]}]},
 ])
 def test_an_unknown_form_of_pypi(answer):
     assert ask(pypi, pypi_routes("x", {SDIST: answer})).result == "unreadable"
     assert ask(pypi, {f"{PYPI}/pypi/x/1.0.0/json": answer}).result == "unreadable"
+
+
+@pytest.mark.parametrize("urls", [{}, "", None, "x", {"a": 1}, 0, [""], [{}], [{"filename": ""}], [{"filename": None}]])
+def test_a_list_of_files_with_an_unknown_form(urls):
+    routes = pypi_routes("x", {})
+    routes[f"{PYPI}/pypi/x/1.0.0/json"]["urls"] = urls
+    assert ask(pypi, routes).result == "unreadable"
+
+
+@pytest.mark.parametrize("version, result", [
+    ("1.0.0", "published"), ("1.0", "published"), ("v1.0.0", "published"), ("1.0.1", "unreadable"),
+    ("1.0.0rc1", "unreadable"), ("", "unreadable"), (None, "unreadable"), (1, "unreadable"),
+])
+def test_pypi_must_answer_about_the_version(version, result):
+    routes = pypi_routes("x", {SDIST: github("o/r")})
+    routes[f"{PYPI}/pypi/x/1.0.0/json"]["info"]["version"] = version
+    assert ask(pypi, routes).result == result
+
+
+@pytest.mark.parametrize("subject", [{}, "", None, [], [{}], [None], [{"name": SDIST, "digest": ""}],
+                                     [{"name": SDIST, "digest": None}], [{"name": SDIST, "digest": {"sha256": None}}]])
+def test_a_subject_with_an_unknown_form(subject):
+    listed = encoded_subject(subject)
+    assert ask(pypi, pypi_routes("x", {SDIST: listed})).result == "unreadable"
+    of_npm = statement("https://slsa.dev/provenance/v1", subject, {})
+    assert ask(npm, npm_routes("x", of_npm)).result == "unreadable"
+
+
+@pytest.mark.parametrize("parts", ["", {}, 0, [""]])
+def test_a_list_of_sources_with_an_unknown_form(parts):
+    assert ask(npm, npm_routes("x", npm_provenance(parts=parts))).result == "unreadable"
 
 
 def test_a_file_that_is_not_readable_hides_no_other_origin():
@@ -247,6 +281,7 @@ def test_npm_has_no_such_package_or_no_provenance():
     ("https://github.com/o/r", (("o/r",), ())),
     ("git+https://github.com/o/r.git", (("o/r",), ())),
     ("git+https://github.com/o/r@refs/tags/v1/x", (("o/r",), ())),
+    ("https://www.github.com/o/r", (("o/r",), ())),
     ("https://gitlab.com/o/r", ((), ("a repository on gitlab.com",))),
     ("git+https://gitlab.com/group/sub/r", ((), ("a repository on gitlab.com",))),
     ("https://github.com.example.com/o/r", ((), ("a repository on github.com.example.com",))),
@@ -272,7 +307,7 @@ def test_only_the_commit_of_the_named_repository_counts():
     assert ask(npm, npm_routes("x", npm_provenance(parts=parts))).commits == (COMMIT,)
 
 
-@pytest.mark.parametrize("commit", ["abc", 7, "g" * 40])
+@pytest.mark.parametrize("commit", ["", "abc", 0, 7, "g" * 40, False])
 def test_a_commit_with_an_unknown_form(commit):
     assert ask(npm, npm_routes("x", npm_provenance(commit=commit))).result == "unreadable"
 
@@ -287,7 +322,10 @@ def test_provenance_of_another_package_is_unreadable():
 
 
 @pytest.mark.parametrize("answer", [
-    b"<html>", [], {}, {"attestations": None}, {"attestations": [{}]},
+    b"<html>", b"null", [], {}, "", {"attestations": None}, {"attestations": {}}, {"attestations": ""},
+    {"attestations": [{}]}, {"attestations": [{"predicateType": ""}]}, {"attestations": [{"predicateType": None}]},
+    {"attestations": [{"predicateType": "https://slsa.dev/provenance"}]},
+    {"attestations": [{"predicateType": "https://SLSA.dev/Provenance/v1"}]},
     {"attestations": [{"predicateType": "https://slsa.dev/provenance/v1", "bundle": {}}]},
     {"attestations": [statement("https://slsa.dev/provenance/v9", [], {})]},
 ])
@@ -330,6 +368,21 @@ def test_names_and_versions():
     ('{"name":"x","version":"1.2.3","private":false}', "x@1.2.3", ("x", "1.2.3")),
     ('\ufeff{"name":"x","version":"1.2.3-rc.1"}', "v1.2.3-rc.1", ("x", "1.2.3-rc.1")),
     ('{"name":"x","version":"1.2.3-0"}', "v1.2.3-0", ("x", "1.2.3-0")),
+    ('{"name":"x","version":"1.2.3","private":"true"}', "v1.2.3", None),
+    ('{"name":"x","version":"1.2.3","private":1}', "v1.2.3", None),
+    ('{"name":"x","version":"1.2.3+b"}', "v1.2.3+b", ("x", "1.2.3")),  # npm leaves "+b" out
+    ('{"name":"x","version":"1.2.3+b"}', "v1.2.3", ("x", "1.2.3")),
+    ('{"name":"x","version":"1.2.3-rc.1"}', "v1.2.3-rc.1+b", ("x", "1.2.3-rc.1")),
+    ('{"name":"x","version":"1.2.3+b"}', "v1.2.3+c", None),
+    ('{"name":"x","version":"v1.2.3"}', "v1.2.3", ("x", "1.2.3")),  # npm leaves the "v" out too
+    ('{"name":"x","version":"1.2.3"}', "v9.9.9-1.2.3", None),
+    ('{"name":"x","version":"1.2.3"}', "v9.9.9-rc.1.2.3", None),
+    ('{"name":"x","version":"1.2.3"}', "x9.9.9_1.2.3", None),
+    ('{"name":"x","version":"1.2.3"}', "9.9-1.2.3", None),
+    ('{"name":"x","version":"1.2.3"}', "beta-1.2.3", None),
+    ('{"name":"@s/x","version":"1.2.3"}', "@s/x@1.2.3", ("@s/x", "1.2.3")),
+    ('{"name":"@s/x-2","version":"1.2.3"}', "x-2-1.2.3", ("@s/x-2", "1.2.3")),
+    ('{"name":"x","version":"1.2.3"}', "server-v1.2.3", ("x", "1.2.3")),
     ('{"name":"x","version":"2.3.4"}', "v1.2.3.4", None),
     ('{"name":"x","version":"2.3.4"}', "v12.3.4", None),
     ('{"name":"x"}', "v1.2.3", None),
@@ -354,6 +407,12 @@ def test_the_version_of_a_python_package_can_come_from_the_tag(tag, expected):
     ("1.2.3", "v1.2.3", True), ("1.2.3", "server-v1.2.3", True), ("1.2.4", "v1.2.3", False), ("0.0.0", "v1.2.3", False),
     ("1.2.3rc1", "v1.2.3-rc.1", True), ("1.2.3a1", "v1.2.3-alpha.1", True), ("1.2", "v1.2.0", True),
     ("1.2.3", "v1.2.3rc1", False), ("1.2.3.post1", "v1.2.3", False), ("1.2.3.dev1", "v1.2.3", False),
+    ("1", "v2.0b1", False), ("0", "v1.2.3rc0", False), ("0", "v1.2.3-rc0", False), ("2", "v1.0.0-beta-2", False),
+    ("0.0", "v1.2-rc0.0", False), ("1.0", "v2.0.0-py1.0", False), ("1.0", "x2.0-1.0", False), ("2", "x1.0-2", False),
+    ("1", "v1.0.0.dev1", False), ("2", "1.0.post2", False), ("1.0", "2.0_1.0", False), ("1.0", "release2.0-1.0", False),
+    ("1.0", "rc-1.0", False), ("1.0", "py3.10rc1.0", False), ("02", "2024-01-02", False),
+    ("3", "v3", True), ("1.2.3", "py3.10-v1.2.3", True), ("1.2.3", "py3.10-1.2.3", True), ("2.1", "log4j-2.1", True),
+    ("1.2.3", "r1.2.3", True), ("1.2.3", "refs/x@1.2.3", True), ("2.0b1", "v2.0b1", True), ("1.0.post2", "v1.0-2", True),
     ("1.2.3+local", "v1.2.3", False), ("2026.1.2", "2026.01.02", True), ("1.2.3", "nightly", False), ("?", "v1.2.3", False),
 ])
 def test_a_fixed_version_must_be_that_of_the_tag(version, tag, same):
@@ -387,7 +446,7 @@ def test_what_evgraph_cannot_read_for_certain_is_refused(text):
 
 @pytest.mark.parametrize("text", [
     "", "{", "[]", "[" * 100_000, '{"name":"../x","version":"1.2.3"}', '{"name":"jo@example.com","version":"1.2.3"}',
-    '{"name":["x"],"version":"1.2.3"}',
+    '{"name":["x"],"version":"1.2.3"}', '{"name":null,"version":"1.2.3"}', '{"name":"x","version":null}',
 ])
 def test_a_package_json_that_evgraph_cannot_read_is_refused(text):
     with pytest.raises(ValueError):

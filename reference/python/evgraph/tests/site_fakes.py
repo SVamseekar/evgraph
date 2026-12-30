@@ -77,14 +77,20 @@ def pypi_provenance(file: str, *publishers, name: str | None = None, digest: str
     return {"attestation_bundles": [{"publisher": each, "attestations": attestations} for each in publishers]}
 
 
+def encoded_subject(subject) -> dict:
+    """What PyPI lists for a file published from o/r, with this value as the subject of the statement."""
+    attestations = [{"envelope": {"statement": _encoded({"subject": subject})}}]
+    return {"attestation_bundles": [{"publisher": github("o/r"), "attestations": attestations}]}
+
+
 def pypi_routes(name: str, files: dict, version: str = "1.0.0") -> dict:
     """A package on PyPI. Each file has a publisher, no provenance (None), or an answer as SiteOpener takes it."""
     urls = [{"filename": file, "digests": {"sha256": _sha256(file)}} for file in files]
-    routes = {f"https://pypi.org/pypi/{name}/{version}/json": {"info": {"name": name}, "urls": urls}}
+    routes = {f"https://pypi.org/pypi/{name}/{version}/json": {"info": {"name": name, "version": version}, "urls": urls}}
     for file, listed in files.items():
         if listed is None:
             continue
-        is_answer = isinstance(listed, (bytes, int, list)) or isinstance(listed, dict) and (
+        is_answer = isinstance(listed, (bytes, int, float, str, list)) or isinstance(listed, dict) and (
             "attestation_bundles" in listed or not listed)
         routes[f"https://pypi.org/integrity/{name}/{version}/{file}/provenance"] = (
             listed if is_answer else pypi_provenance(file, listed))

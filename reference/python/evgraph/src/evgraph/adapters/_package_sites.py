@@ -12,6 +12,7 @@ import json
 import re
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from http.client import HTTPException
@@ -91,7 +92,10 @@ class SiteClient:
             raise ValueError("the answer is too large")
         if re.fullmatch(r"[0-9]{1,18}", stated) and len(content) < int(stated):
             raise PackageSiteError(f"{site} sent only part of its answer. {_ADVICE}")
-        return json.loads(content.decode("utf-8"))
+        answer = json.loads(content.decode("utf-8"))
+        if answer is None:  # it must not read as status 404
+            raise ValueError("an empty answer")
+        return answer
 
 
 @dataclass(frozen=True)
@@ -105,6 +109,25 @@ class _Origin:
 
 def _quoted(text: str) -> str:
     return quote(text, safe="@")
+
+
+def _list(value: object) -> list:
+    """The value, which must be a list: an empty one means that nothing is there, and any other value does not."""
+    if not isinstance(value, list):
+        raise TypeError("no list")
+    return value
+
+
+def _stated_digest(subject: dict, kind: str) -> str | None:
+    """The digest of this kind in a statement, or None if it states none."""
+    digests = subject.get("digest", {})
+    if not isinstance(digests, dict):
+        raise TypeError("digests with an unknown form")
+    if kind not in digests:
+        return None
+    if not isinstance(digests[kind], str):
+        raise TypeError("a digest with an unknown form")
+    return digests[kind]
 
 
 def _summary(site: str, name: str, version: str, origins: list[_Origin], **counts: Any) -> SiteAnswer:
@@ -140,7 +163,7 @@ def _same_python_name(name: str, other: str) -> bool:
 
 def _is_about_file(subject: dict, file: dict) -> bool:
     """Whether a statement is about this file. The digest decides if the statement has one."""
-    stated = (subject.get("digest") or {}).get("sha256")
+    stated = _stated_digest(subject, "sha256")
     if stated is not None:
         return stated == file["digests"]["sha256"]
     return _same_python_name(subject["name"], file["filename"])
@@ -148,12 +171,13 @@ def _is_about_file(subject: dict, file: dict) -> bool:
 
 def _origins_of_file(answer: dict, file: dict) -> list[_Origin]:
     origins = []
-    for bundle in answer["attestation_bundles"]:
-        if not bundle["attestations"]:
+    for bundle in _list(answer["attestation_bundles"]):
+        attestations = _list(bundle["attestations"])
+        if not attestations:
             raise ValueError("a publisher without an attestation")
-        for attestation in bundle["attestations"]:
+        for attestation in attestations:
             statement = json.loads(base64.b64decode(attestation["envelope"]["statement"]))
-            if not any(_is_about_file(subject, file) for subject in statement["subject"]):
+            if not any(_is_about_file(subject, file) for subject in _list(statement["subject"])):
                 raise ValueError("the statement is about another file")
         origins.append(_publisher(bundle["publisher"]))
     return origins
@@ -175,9 +199,11 @@ def pypi(client: SiteClient, name: str, version: str) -> SiteAnswer:
         found = client.get(PYPI_HOST, f"/pypi/{page}/json")
         if found is None:
             return SiteAnswer("PyPI", name, version, "absent")
-        files = found["urls"]
-        if not _same_python_name(found["info"]["name"], name) or not all(file["filename"] for file in files):
-            raise ValueError("the answer is about another package")
+        files, about = _list(found["urls"]), found["info"]
+        if not _same_python_name(about["name"], name) or not _same_python_version(about["version"], version):
+            raise ValueError("the answer is about another package or version")
+        if not all(isinstance(file["filename"], str) and file["filename"] for file in files):
+            raise ValueError("a file without a name")
     except _UNKNOWN_FORM:
         return SiteAnswer("PyPI", name, version, "unreadable", all_read=False)
     wanted = files[:MAX_PACKAGE_FILES]
@@ -204,7 +230,7 @@ def _repository(address: str) -> _Origin:
     host = re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z0-9-]+", parts.netloc.lower())
     if parts.scheme != "https" or host is None:
         raise ValueError("no address of a repository")
-    if host[0] != "github.com":
+    if host[0] not in ("github.com", "www.github.com"):
         return _Origin(other=f"a repository on {host[0]}")
     path = parts.path.split("@")[0]
     return _Origin(repository=re.fullmatch(r"/([\w.-]+/[\w.-]+?)(?:\.git)?/?", path, re.ASCII)[1])
@@ -222,7 +248,7 @@ def _built_from(kind: str, predicate: dict) -> _Origin:
     if kind == "https://slsa.dev/provenance/v1":
         build = predicate["buildDefinition"]
         address = build["externalParameters"]["workflow"]["repository"]
-        sources = build.get("resolvedDependencies") or []
+        sources = _list(build.get("resolvedDependencies", []))
     elif kind == "https://slsa.dev/provenance/v0.2":
         source = predicate["invocation"]["configSource"]
         address, sources = source["uri"], [source]
@@ -231,8 +257,9 @@ def _built_from(kind: str, predicate: dict) -> _Origin:
     origin = _repository(address)
     if origin.repository is None:
         return origin
-    digests = [source.get("digest") or {} for source in sources if _is_of(source.get("uri"), origin.repository)]
-    commits = {digest.get("gitCommit") or digest.get("sha1") for digest in digests} - {None}
+    of_repository = [source for source in sources if _is_of(source.get("uri"), origin.repository)]
+    stated = [_stated_digest(source, kind) for source in of_repository for kind in ("gitCommit", "sha1")]
+    commits = {commit for commit in stated if commit is not None}
     if not commits:
         return origin
     [commit] = commits  # with two, evgraph could not tell which one was built
@@ -247,13 +274,13 @@ def _npm_origin(attestation: dict, name: str, version: str, integrity: str) -> _
         raise ValueError("the statement has another type than npm lists")
 
     def is_about_package(subject: dict) -> bool:
-        stated = (subject.get("digest") or {}).get("sha512")
+        stated = _stated_digest(subject, "sha512")
         is_file = True
         if stated is not None and integrity.startswith("sha512-"):
             is_file = base64.b64decode(integrity.removeprefix("sha512-")) == bytes.fromhex(stated)
         return is_file and unquote(subject["name"]) == f"pkg:npm/{name}@{version}"
 
-    if not any(is_about_package(subject) for subject in statement["subject"]):
+    if not any(is_about_package(subject) for subject in _list(statement["subject"])):
         raise ValueError("the statement is about another package or file")
     return _built_from(kind, statement["predicate"])
 
@@ -269,9 +296,11 @@ def npm(client: SiteClient, name: str, version: str) -> SiteAnswer:
             raise ValueError("the answer is about another package")
         integrity = found["dist"].get("integrity") or ""
         answer = client.get(NPM_HOST, f"/-/npm/v1/attestations/{package}@{_quoted(version)}")
-        listed = [] if answer is None else [
-            each for each in answer["attestations"] if each["predicateType"].startswith("https://slsa.dev/provenance/")
-        ]
+        attestations = [] if answer is None else _list(answer["attestations"])
+        if not all(each["predicateType"] for each in attestations):
+            raise ValueError("an attestation without a type")
+        # Also a type that evgraph does not know: it is then unreadable, and not "none listed".
+        listed = [each for each in attestations if "provenance" in each["predicateType"].lower()]
     except _UNKNOWN_FORM:
         return SiteAnswer("npm", name, version, "unreadable", all_read=False)
     origins, all_read = [], True
@@ -289,8 +318,8 @@ def npm(client: SiteClient, name: str, version: str) -> SiteAnswer:
 
 _PYTHON_NAME = re.compile(r"[A-Z0-9](?:[A-Z0-9._-]{0,212}[A-Z0-9])?", re.IGNORECASE | re.ASCII)
 _NPM_NAME = re.compile(r"(?:@[\w~-][\w.~-]{0,100}/)?[A-Za-z0-9~-][\w.~-]{0,213}", re.ASCII)
-_NPM_VERSION = re.compile(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]{1,100})?", re.ASCII)
-_TAG_VERSION = re.compile(r"(?:\A|[^\d.])(\d+(?:\.\d+)+(?:[-.+]?[A-Za-z][\w.+-]*)?)\Z", re.ASCII)
+# What stands behind "+" is no part of the version on npm.
+_NPM_VERSION = re.compile(r"(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]{1,100})?)(?:\+([0-9A-Za-z.-]{1,100}))?", re.ASCII)
 _RELEASE_WORDS = frozenset({"", "v", "version", "release", "releases", "rel"})
 _MAX_VERSION = 200
 
@@ -324,8 +353,44 @@ def _version_key(version: str) -> tuple | None:
     return number(match["epoch"]) or 0, release, of_pre, number(match["post"]), number(match["dev"]), local
 
 
-def _ends_with_version(tag: str, version: str) -> bool:
-    return tag.endswith(version) and re.search(r"[\d.]\Z", tag[: -len(version)]) is None
+def _same_python_version(version: str, other: str) -> bool:
+    key = _version_key(version)
+    return version == other if key is None else key == _version_key(other)
+
+
+# A number at the start of a word is a version of its own, as in "v2.0.0-py". The one in "py3.10-" names something else.
+_OWN_VERSION = re.compile(
+    r"(?:\A|[^A-Za-z0-9.]|(?<=[A-Za-z])\.)(?:v|version|ver|release|rel|r)?[-_.]?\d", re.IGNORECASE | re.ASCII
+)
+_ENDS_IN_PRE_RELEASE = re.compile(
+    r"(?:\A|[^A-Za-z])(?:alpha|beta|preview|pre|rc|a|b|c|post|rev|r|dev)[-_.]?\Z", re.IGNORECASE | re.ASCII
+)
+
+
+def _without_name(before: str, name: str) -> str:
+    """What stands before the version in a tag, without the name of the package."""
+    for each in dict.fromkeys((name, name.rpartition("/")[2])):
+        spelled = r"[-_.]+".join(map(re.escape, re.split(r"[-_.]+", each)))
+        found = re.search(rf"(?<![A-Za-z0-9]){spelled}(?=[^A-Za-z0-9]|v?\d|\Z)", before, re.IGNORECASE | re.ASCII)
+        if found:
+            return before[: found.start()] + before[found.end() :]
+    return before
+
+
+def _tag_version(tag: str, name: str, is_version: Callable[[str], object]) -> tuple[str, str] | None:
+    """What stands before the version of the tag, and the whole version. None if evgraph cannot tell.
+
+    It is never the tail of a longer one: "1" is not the version of v2.0b1, and 1.0 not that of v2.0.0-py1.0.
+    """
+    for start in re.finditer(r"(?<![0-9.])[0-9]", tag) if len(tag) <= _MAX_VERSION else ():
+        before, version = tag[: start.start()], tag[start.start() :]
+        if not is_version(version):
+            continue
+        rest = _without_name(before, name)
+        if _OWN_VERSION.search(rest) or (_ENDS_IN_PRE_RELEASE.search(rest) and rest.lower() != "r"):
+            return None
+        return before, version
+    return None
 
 
 # One key, or several with dots between them. Escapes are left out, so a key with one is refused.
@@ -409,19 +474,16 @@ def _python_package(text: str, tag: str) -> tuple[str, str] | None:
     name, stated = project["name"], project.get("version")
     if not _PYTHON_NAME.fullmatch(name):
         raise ValueError("no name of a Python package")
-    match = _TAG_VERSION.search(tag)
-    if stated is not None:
-        key = _version_key(stated)
-        is_same = key is not None and (
-            _ends_with_version(tag, stated) or (match is not None and key == _version_key(match[1]))
-        )
-        return (name, stated) if is_same else None
-    if match is None or _version_key(match[1]) is None:
+    of_tag = _tag_version(tag, name, _version_key)
+    if of_tag is None:
         return None
+    before, version = of_tag
+    if stated is not None:
+        return (name, stated) if _same_python_version(stated, version) else None
     # Without a version in the file, a tag such as "server-v1.2.3" may be that of another part of the repository.
-    before = re.sub(r"[-_./@]+", "-", tag[: match.start(1)]).lower().strip("-").removesuffix("-v")
+    before = re.sub(r"[-_./@]+", "-", before).lower().strip("-").removesuffix("-v")
     is_own = before in _RELEASE_WORDS or _same_python_name(before, name)
-    return (name, match[1]) if is_own else None
+    return (name, version) if is_own and "." in version else None
 
 
 def _npm_package(text: str, tag: str) -> tuple[str, str] | None:
@@ -431,12 +493,18 @@ def _npm_package(text: str, tag: str) -> tuple[str, str] | None:
         raise ValueError("too many levels") from exc
     if not isinstance(found, dict):
         raise ValueError("no package.json")
-    name, version = found.get("name"), found.get("version")
-    if name is None or version is None or found.get("private") is True:
+    if found.get("private") or "name" not in found or "version" not in found:  # npm publishes none of these
         return None
+    name, version = found["name"], found["version"]
     if not isinstance(name, str) or not isinstance(version, str) or not _NPM_NAME.fullmatch(name):
         raise ValueError("a name or version with an unknown form")
-    return (name, version) if _NPM_VERSION.fullmatch(version) and _ends_with_version(tag, version) else None
+    stated = _NPM_VERSION.fullmatch(version.strip().removeprefix("v"))
+    of_tag = _tag_version(tag, name, _NPM_VERSION.fullmatch)
+    if stated is None or of_tag is None:
+        return None
+    whole = _NPM_VERSION.fullmatch(of_tag[1])
+    is_same = stated[1] == whole[1] and (None in (stated[2], whole[2]) or stated[2] == whole[2])
+    return (name, stated[1]) if is_same else None
 
 
 def package_of(path: str, text: str, tag: str) -> tuple[str, str] | None:

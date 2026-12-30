@@ -833,8 +833,8 @@ not checked.
 - `pyproject.toml` must have a `name` in its `[project]` table. Its version must be that of the
   release tag. If the file has no version, evgraph takes the one in the tag, but only from a tag
   such as `v1.2.3` or `NAME-1.2.3`.
-- `package.json` must have a name and the version of the release tag. One with `"private": true` is
-  left out.
+- `package.json` must have a name and the version of the release tag. npm leaves out what stands
+  behind a `+` in a version, and so does evgraph. One that is marked as `private` is left out.
 
 What to know about the answers:
 

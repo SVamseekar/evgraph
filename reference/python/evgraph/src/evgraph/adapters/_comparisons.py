@@ -11,19 +11,12 @@ from dataclasses import dataclass
 
 # --- security policies ---
 
-_PHRASES = (
-    r"(?P<phrase>private vulnerability reporting|private vulnerability report\b"
-    r"|privately[ -]reporting[ -]a[ -](?:security[ -])?vulnerability)"
-    r"|(?P<advisory>\b(?:open|submit|fil|creat)(?:e|ing)? (?:an? )?\[?(?:(?:new|draft|private|github) )*"
-    r"security advisory\b)"
+_PHRASE = (
+    r"private vulnerability reporting|private vulnerability report\b"
+    r"|privately[ -]reporting[ -]a[ -](?:security[ -])?vulnerability"
 )
-# In the order of a sentence: who is spoken of, and the mentions. "We will open a security advisory" says how a fix
-# is published, "please open one" asks the reader.
-_MENTION = re.compile(
-    r"(?P<ours>\b(?:we(?:[’'](?:ll|re))?|maintainers|developers|team)\b"
-    r"(?!\s+(?:ask|request|prefer|encourage|invite|would like|kindly)))"
-    r"|(?P<reader>\b(?:please|you (?:can|may|should|must))\b)|" + _PHRASES,
-    re.IGNORECASE,
+_ADVISORY = (
+    r"(?:open|submit|fil|creat)(?:e|ing)? (?:an? )?\[?(?:(?:new|draft|private|github) )*security advisory\b"
 )
 _GITHUB = r"(?<![\w./-])(?:https?://)?(?:www\.)?github\.com/([\w.-]+/[\w.-]+)"
 # The security page of a repository, not another page below it. It counts only next to "Report a vulnerability".
@@ -40,52 +33,59 @@ _NEGATION = re.compile(
 )
 # It may not be there: not yet, not any more, or only perhaps.
 _DOUBT = re.compile(
-    r"\b(?:(?:if|when|where) (?:it is |this is )?(?:enabled|available)|plan(?:s|ned|ning)? to|in the future"
-    r"|(?:currently|is|are) off|removed|coming soon|may be|later|once|avoid|stopped|we used to|used to (?:be|accept)"
-    r"|deprecated|ignored|rejected|yet)\b",
+    r"\b(?:(?:if|when|where) (?:it is |this is )?(?:enabled|available)|plan(?:s|ned|ning)? to|hop(?:e|es|ing) to"
+    r"|will be (?:enabled|available|supported|added|set up|turned on|switched on)|in the future"
+    r"|(?:currently|is|are) off"
+    r"|removed|coming soon|soon|may be|later|once|avoid|stopped|we used to|used to (?:be|accept)|deprecated|ignored"
+    r"|rejected|yet)\b",
     re.IGNORECASE,
 )
-# Words that hold a negation or a doubt and deny nothing: what is said of the public way, and two set phrases.
-_NO_DENIAL = re.compile(
+# Words that hold a negation or a doubt and deny nothing: what is said of the public way, and set phrases.
+_HARMLESS = re.compile(
     r"\b(?:(?:instead of|rather than)(?: (?:a|an|the|in|via|through|by|as|opening|filing|creating|using))*"
     r" (?=public\b|(?:github )?issues?\b|e-?mail\b)|not (?=(?:in|as|via|through) (?:a |the )?public\b)"
-    r"|(?:not|don[’']t) hesitate|no later than)",
+    r"|(?:not|don[’']t) hesitate|no later than|as soon as)",
     re.IGNORECASE,
 )
-# "Not in public issues" says nothing against private reporting, unless it also speaks of being switched on.
-_OTHER_CHANNEL = re.compile(
-    r"\b(?:public\w*|issues?|discussions?|e?-?mail|forum|pull requests?|tracker)\b", re.IGNORECASE
-)
-_ON_OR_OFF = re.compile(r"\b(?:enabled|available|supported|accept\w*|offer\w*|active|turned|switched)\b", re.IGNORECASE)
+_PUBLIC_WAY = re.compile(r"\b(?:public\w*|issues?|discussions?|e?-?mail|forum|pull requests?|tracker)\b", re.IGNORECASE)
 _LINK_TARGET = re.compile(r"\]\([^()\s]*\)|https?://\S+")  # "no" in an address is no negation
-# A clause that starts like this no longer goes on with the list of what not to use.
-_STARTS_ANEW = re.compile(
-    r"\W*(?:(?:and|so|then)\s+)?(?:instead|but|rather|please(?!\s+(?:do not|don[’']t))|kindly|use|report|submit|send"
-    r"|e-?mail|go|click|navigate|visit|open|file|we|you)\b",
+# A part of a sentence that asks for something itself, so a "do not" before it speaks of something else. A noun
+# ("email,", "open discussions") may only go on with the list of what not to use.
+_NEW_REQUEST = re.compile(
+    r"\W*(?:(?:please|instead|but|so|then|also|always|just|kindly|\w+ly),?\s+)*"
+    r"(?:use|report (?:it|this|them)|go to|submit it|send it|contact us (?:through|via)|open an?)\b",
     re.IGNORECASE,
 )
-# The next sentence speaks of what was just named.
-_REFERS_BACK = re.compile(r"\W*(?:it|this|that|not|disabled|unavailable|however|but|currently)\b", re.IGNORECASE)
+# The next sentence says that what was just named is off.
+_OFF = re.compile(r"\b(?:disabled|unavailable|discontinued|(?:turned|switched) off)\b|^\W*not\b", re.IGNORECASE)
+_ON_OR_OFF = re.compile(r"\b(?:enabled|available|supported|accept\w*|offer\w*|active|turned|switched)\b", re.IGNORECASE)
 
-# A request to the reader. Without one, or a statement that reports are taken this way, nothing is "named".
+# "private vulnerability reporting" is named with a request to the reader, or a statement that it is used.
 _ASKS = re.compile(
     r"\b(?:please|kindly|you (?:can|may|should|must|could)|(?:invited|encouraged|asked|requested|welcome) to"
-    r"|asks? (?:you|that|reporters)|should be reported|to report|preferred|preferably)\b",
+    r"|asks? (?:you|that|reporters)|should be reported|to report|preferred|preferably"
+    r"|uses|we use|leverages?|accepts?|enabled|reports? (?:\w+ ){0,4}(?:via|through|using))\b",
     re.IGNORECASE,
-)
-_STATES = re.compile(
-    r"\b(?:uses?|leverages?|accepts?|enabled|reports? (?:\w+ ){0,4}(?:via|through|using))\b", re.IGNORECASE
 )
 _ORDERS = re.compile(
     r"(?:^|:|^(?:for|if|to|instead)\b[^,:]*[,:])[^\w:]*(?:\d+[.)][^\w:]*)?"  # no ":" here: linear time
     r"(?:use|report|submit|open|file|create|send|go to|click|navigate|visit|disclose)\b",
     re.IGNORECASE,
 )
+# An advisory without a link counts only where a part of a sentence starts with it: anyone can "open" one.
+_ADVISORY_START = re.compile(
+    rf"(?P<lead>[^:]*:)?[\W\d]*(?:(?P<asked>please|you (?:can|may|should))\s+(?:also\s+)?)?(?P<advisory>{_ADVISORY})",
+    re.IGNORECASE,
+)
+_CONDITION = re.compile(r"\W*(?:to report|if you)\b", re.IGNORECASE)
+_MAINTAINERS = re.compile(r"\b(?:we|maintainers?|developers|team)\b", re.IGNORECASE)
 _LIST_ITEM = re.compile(r"(?:[-*+]|\d+[.)])\s")
 
-_PARAGRAPH_END = re.compile(r"\n[^\S\n]*\n|(?<!:)\n(?=[^\S\n]*(?:[-*+]|\d+[.)])\s)")  # a list stays with its lead-in
+_PARAGRAPH_END = re.compile(  # a list stays with its lead-in, and each row of a table is its own
+    r"\n[^\S\n]*\n|(?<!:)\n(?=[^\S\n]*(?:[-*+]|\d+[.)])\s)|\n(?=[^\S\n]*\|)"
+)
 _SENTENCE_END = re.compile(r"(?<=[.!?])(?<!^\d\.)(?<!^\d\d\.)\s+(?=[A-Z*\[_])")  # "1." ends no sentence
-_CLAUSE_END = re.compile(r"[,;]\s|:\s| [-\u2013\u2014] | (?=but )")
+_CLAUSE_END = re.compile(r"[,;]\s|(?<=:)\s| [-\u2013\u2014] | (?=(?:but|instead) )")
 
 
 def _sentences(text: str) -> list[str]:
@@ -97,14 +97,9 @@ def _sentences(text: str) -> list[str]:
     return [s for p in _PARAGRAPH_END.split(lines) for s in _SENTENCE_END.split(" ".join(p.split()))]
 
 
-def _denies(clause: str) -> tuple[bool, bool]:
-    """Whether a clause holds a negation or a doubt, and whether all it can deny is another channel."""
-    words = _NO_DENIAL.sub("", _LINK_TARGET.sub(" ", clause))
-    if _DOUBT.search(words):
-        return True, False
-    if not _NEGATION.search(words):
-        return False, False
-    return True, bool(_OTHER_CHANNEL.search(words)) and not _ON_OR_OFF.search(words)
+def _words(text: str) -> str:
+    """The text without what only looks like a denial."""
+    return _HARMLESS.sub(" ", _LINK_TARGET.sub(" ", text))
 
 
 def _linked(clause: str, repo: str, of_owner: bool, says_report: bool) -> list[str]:
@@ -121,13 +116,17 @@ def _linked(clause: str, repo: str, of_owner: bool, says_report: bool) -> list[s
     return found
 
 
-def _requested(sentence: str, phrase: bool) -> bool:
-    """Whether a sentence asks the reader, or, for "private vulnerability reporting", says that it is used."""
-    words = _LINK_TARGET.sub("]", sentence)
-    if _ASKS.search(words) or (phrase and _STATES.search(words)):
+def _asks_for_advisory(clauses: list[str], at: int) -> bool:
+    """Whether the part of a sentence asks the reader to open a security advisory."""
+    match = _ADVISORY_START.match(clauses[at])
+    if match is None or _MAINTAINERS.search(clauses[at], 0, match.start("advisory")):
+        return False
+    if match["asked"] or match["lead"]:
         return True
-    # "- Create a draft security advisory" is as likely a step of the maintainers.
-    return (phrase or not _LIST_ITEM.match(words)) and bool(_ORDERS.search(words))
+    if at == 0:  # "- Create a draft security advisory" is as likely a step of the maintainers
+        return not _LIST_ITEM.match(clauses[at])
+    before = clauses[at - 1]
+    return (before.endswith(":") or bool(_CONDITION.match(before))) and not _MAINTAINERS.search(before)
 
 
 def _read_sentence(sentence: str, repo: str, of_owner: bool) -> set[str]:
@@ -135,44 +134,44 @@ def _read_sentence(sentence: str, repo: str, of_owner: bool) -> set[str]:
     says_report = "report a vulnerability" in sentence.lower()  # once, not for each clause
     clauses = _CLAUSE_END.split(sentence)
     links = [_linked(clause, repo, of_owner, says_report) for clause in clauses]
-    kinds = {kind for each in links for kind in each}
-    elsewhere = kinds == {"other"}  # then words in this sentence speak of the other repository
-    denials = [_denies(clause) for clause in clauses]
-    denied = any(holds and not other_channel for holds, other_channel in denials)
-    requested: dict[bool, bool] = {}  # asked once for each kind of mention
+    elsewhere = {kind for each in links for kind in each} == {"other"}  # then its words speak of that repository
+    words = [_words(clause) for clause in clauses]
+    doubted = bool(_DOUBT.search(_words(sentence)))
+    negated = [bool(_NEGATION.search(each)) for each in words]
+    last_negated = max((n for n, holds in enumerate(negated) if holds), default=-1)
+    requested = None  # asked once
     found: set[str] = set()
-    ours = False  # the maintainers are spoken of, and the reader not since
-    listed = False  # "not through public issues, ...": what follows may belong to that list
-    for clause, linked, (holds, other_channel) in zip(clauses, links, denials):
-        if _STARTS_ANEW.match(clause):
-            listed = False
-        phrase = advisory = False
-        for match in _MENTION.finditer(clause):
-            if match["ours"]:
-                ours = True
-            elif match["reader"]:
-                ours = False
-            elif match["phrase"]:
-                phrase = True
-            elif not ours:
-                advisory = True
+    before = False  # a negation in an earlier part
+    before_all_public = True  # and every such part speaks of a public way
+    for at, (clause, linked) in enumerate(zip(clauses, links)):
+        phrase = bool(re.search(_PHRASE, clause, re.IGNORECASE))
+        advisory = not phrase and _asks_for_advisory(clauses, at)
         here = "own" in linked or "relative-to-owner" in linked
         if not here and (linked or (elsewhere and (phrase or advisory))):
             found.add("elsewhere")
         elif here or phrase or advisory:
-            if denied or listed or (holds and not other_channel) or (not here and holds):
+            excused = before_all_public and _NEW_REQUEST.match(clause)
+            if doubted or last_negated >= at or (before and not excused):
                 found.add("unclear")
             elif here:
                 found.add("named" if "own" in linked else "unclear")
             else:
-                if phrase not in requested:
-                    requested[phrase] = _requested(sentence, phrase)
-                if requested[phrase]:
-                    found.add("named")
-                elif phrase:
-                    found.add("unclear")
-        listed = listed or (holds and other_channel)
+                if requested is None:
+                    text = _LINK_TARGET.sub("]", sentence)
+                    requested = bool(_ASKS.search(text) or _ORDERS.search(text))
+                found.add("named" if advisory or requested else "unclear")
+        if negated[at]:
+            before = True
+            before_all_public = before_all_public and bool(_PUBLIC_WAY.search(words[at]))
     return found
+
+
+def _takes_back(sentence: str) -> bool:
+    """Whether a sentence says that what the one before it named is not there."""
+    if sentence.startswith("|"):  # a row of a table speaks of its own subject
+        return False
+    words = _words(sentence)
+    return bool(_OFF.search(words) or _DOUBT.search(words) or (_NEGATION.search(words) and _ON_OR_OFF.search(words)))
 
 
 def private_reporting(text: str, repo: str, *, of_owner: bool = False) -> str | None:
@@ -186,8 +185,7 @@ def private_reporting(text: str, repo: str, *, of_owner: bool = False) -> str | 
     previous: set[str] = set()
     for sentence in _sentences(text):
         said = _read_sentence(sentence, repo, of_owner)
-        holds, other_channel = _denies(sentence)
-        if "named" in previous and holds and not other_channel and _REFERS_BACK.match(sentence):
+        if "named" in previous and _takes_back(sentence):
             previous = previous - {"named"} | {"unclear"}
         found |= previous
         previous = said

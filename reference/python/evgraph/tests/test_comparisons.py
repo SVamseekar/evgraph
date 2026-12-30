@@ -101,6 +101,26 @@ ELSEWHERE_LINK = "https://github.com/o/r/security"
     f"Use {PVR} rather than a public issue. It is disabled.",
     f"Use {OWN}. This is not enabled yet.",
     "Private vulnerability reporting.\nNot enabled.",
+    # A denial that reaches over a comma or an "or".
+    f"Do not use public issues or {OWN}.",
+    f"Please do not report vulnerabilities via public issues or {OWN}. Email us.",
+    f"Please do not use GitHub issues or [private reporting]({OWN}); email security@o.org.",
+    f"Do not report through public issues, email, or {PVR}.",
+    f"Please do not use issues, email or {PVR}.",
+    f"Do not report vulnerabilities via issues, e-mail, or {OWN}.",
+    f"Do not use issues, open discussions, or {PVR}.",
+    f"Do not, under any circumstances, use {PVR}.",
+    # Someone else opens the advisory.
+    "To report a vulnerability, mail us; a maintainer will then open a draft security advisory.",
+    "Please allow us time: a maintainer will create a security advisory.",
+    "To report a vulnerability, email us and the project will open a security advisory.",
+    "Please email us, and the security lead will create a security advisory.",
+    f"To report a vulnerability, email us. {PVR.capitalize()} will be enabled soon.",
+    f"We hope to have {PVR} enabled soon.",
+    f"{PVR.capitalize()} is kept for internal use.",
+    f"| Feature | State |\n| {PVR} | Not enabled |",
+    f"Use {OWN}. We have disabled it.",
+    f"Use {PVR}. Unfortunately it is not enabled.",
 ])
 def test_no_request_without_doubt_is_not_named(text):
     assert private_reporting(text, "o/r") != "named"
@@ -117,6 +137,15 @@ def test_no_request_without_doubt_is_not_named(text):
     f"OpenSSF Scorecard leverages GitHub's {PVR}.",
     f"For other concerns, use this repository's [advisory flow][{PVR}].",
     f"Please do not open a public issue, instead report it with {PVR}.",
+    f"Use {OWN}. This way the details are not disclosed before a fix.",
+    f"Please use {OWN}. This ensures no one else sees it.",
+    f"Do not file issues, always use {OWN}.",
+    f"Do not open a public issue, privately report it at {OWN}.",
+    f"Use {OWN}. We reply as soon as we can.",
+    "Preferred contact: open a security advisory.",
+    "To report a vulnerability, open a security advisory.",
+    "- You can open a private security advisory.",
+    f"| Feature | State |\n|---|---|\n| {PVR} | **Enabled** |\n| Forks | Not enabled |",
 ])
 def test_a_plain_request_is_named(text):
     assert private_reporting(text, "o/r") == "named"
@@ -191,9 +220,10 @@ def filled(piece):
 
 
 @pytest.mark.parametrize("piece", [
-    "not a, private ", "[", "](", "](../", "../", "\n", "\n ", " \n", "a. A", "- a:\n", "github.com/",
-    "rather than a ", "Use it. It is ", "please ", "# blake3\n", ": ", ":1.", "to report: ", "for a, ","instead of", "we will ", "we will open a security advisory ", "report a vulnerability, ",
-    f"not public, {PVR}, ", "http://", "if ", "plan ", " - ",
+    "not a, private ", "[", "](", "](../", "../", "\n", "\n ", " \n", "a. A", "- a:\n", "github.com/", "http://",
+    "we will ", "we will open a security advisory ", "open a security advisory, ", "report a vulnerability, ",
+    f"not public, {PVR}, ", "if ", "plan ", " - ", "rather than a ", "instead of ", "please ", "kindly ",
+    "Use it. It is ", "# blake3\n", ": ", ":1.", "to report: ", "for a, ",
 ])
 def test_reading_a_policy_takes_time_that_grows_with_it(piece):
     read_fast(lambda size: private_reporting(filled(piece)(size), "o/r"))

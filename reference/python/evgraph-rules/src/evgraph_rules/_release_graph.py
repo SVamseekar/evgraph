@@ -3,9 +3,9 @@
 The graph shape is the one the GitHub release adapter documents. A graph
 without a target Release node gives every rule nothing to say. With one, every
 rule answers, except those that rest on what is read only for some reports:
-the rules about security tools, documents, files, settings, signatures,
-attestations, immutable releases, advisories, handled alerts and updates by a
-bot. A finding that rests on missing evidence gives its reason.
+the rules about security tools, documents, files, comparisons, settings,
+signatures, attestations, immutable releases, advisories, handled alerts and
+updates by a bot. A finding that rests on missing evidence gives its reason.
 """
 
 from __future__ import annotations
@@ -104,6 +104,15 @@ def listed(names: list[str], separator: str = ", ", limit: int = MAX_LISTED) -> 
     if separator == ", " and len(names) > 1:
         return f"{separator.join(names[:-1])} and {names[-1]}"
     return separator.join(names)
+
+
+def each_file(parts: list[str]) -> str:
+    """One part for each file. The word "file" keeps the rest from reading as versions or options."""
+    text = "; ".join(parts[:MAX_LISTED])
+    rest = len(parts) - MAX_LISTED
+    if rest > 0:
+        text += f"; and {rest} more file{'' if rest == 1 else 's'}"
+    return text
 
 
 class ReleaseGraph:

@@ -1,0 +1,418 @@
+"""The records that documents are compared with, and one lookup for each comparison."""
+
+import json
+
+import pytest
+
+from evgraph.adapters._github_client import GitHubError, GitHubNotFound
+from evgraph.adapters.github_release import GitHubReleaseAdapter, GitHubReleaseSource
+from evgraph_core import AdapterError, graph_to_dict
+from github_fakes import (
+    BY_INTEGRATION,
+    OWNER,
+    POLICY,
+    FakeClient,
+    add_files,
+    add_release_files,
+    add_release_texts,
+    commit,
+    not_found,
+    owner_repo,
+    policy,
+    range_routes,
+    refused,
+    sha,
+)
+
+A, B = "a" * 64, "b" * 64
+LATE = "2026-01-11T00:00:00Z"
+EARLY = "2026-01-05T00:00:00Z"
+NAMED = "Use private vulnerability reporting."
+PLACES = ("policy-comparison", "checksum-comparison", "coding-standard-comparison", "decision-comparison")
+
+
+def scanned(files=None, *, change=None, extended=True, **options):
+    routes = range_routes([commit("a")])
+    add_files(routes, files or {}, **options)
+    if change:
+        change(routes)
+    client = FakeClient(routes)
+    return GitHubReleaseAdapter().scan(client, GitHubReleaseSource("o/r", extended=extended)), client
+
+
+def lookup(graph, place):
+    return graph.node(f"lookup_{place}").attributes
+
+
+def compared(place, files=None, **options):
+    """The lookup without its place."""
+    return {k: v for k, v in lookup(scanned(files, **options)[0], place).items() if k != "place"}
+
+
+# --- security policy ---
+
+
+def policy_of(files=None, **options):
+    return compared("policy-comparison", files, **options)
+
+
+def test_a_policy_of_the_repository():
+    graph, _ = scanned({"SECURITY.md": NAMED})
+    assert lookup(graph, "policy-comparison") == {
+        "place": "policy-comparison", "result": "looked", "policies": 1, "says": "named", "path": "SECURITY.md",
+        "repo": "o/r",
+    }
+    url = graph.node("lookup_policy-comparison").source["url"]
+    assert url == f"https://github.com/o/r/blob/{sha('new')}/SECURITY.md"
+
+
+def owner_policy(text, listing=POLICY):
+    def change(routes):
+        owner_repo(listing)(routes)
+        routes[f"object:{sha('p')}"]["text"] = text
+
+    return change
+
+
+def test_the_policy_of_the_owner_is_compared():
+    graph, _ = scanned(change=owner_policy(NAMED))
+    assert lookup(graph, "policy-comparison") == {
+        "place": "policy-comparison", "result": "looked", "policies": 1, "says": "named", "path": "SECURITY.md",
+        "repo": "o/.github", "as_of": "scan",
+    }
+    source = graph.node("lookup_policy-comparison").source
+    assert source == {"repo": "o/.github", "url": "https://github.com/o/.github/blob/HEAD/SECURITY.md"}
+
+
+def test_a_relative_link_of_the_owner_may_lead_elsewhere():
+    text = "Report it [here](../../security/advisories/new)."
+    assert policy_of(change=owner_policy(text))["says"] == "unclear"
+    assert policy_of({"SECURITY.md": text})["says"] == "named"
+
+
+NO_POLICY = {"policies": 0, "says": None, "path": None, "repo": None}
+
+
+def test_no_policy():
+    assert policy_of() == {"result": "looked", **NO_POLICY, "as_of": "scan"}  # the owner's was looked for
+
+
+@pytest.mark.parametrize("files", [{"SECURITY.md": ""}, {"src/SECURITY-POLICY.md": NAMED}], ids=["empty", "elsewhere"])
+def test_what_is_no_policy_to_compare(files):
+    found = policy_of(files)
+    assert (found["result"], found["policies"]) == ("looked", 0)
+
+
+def test_a_policy_that_was_not_read():
+    link = {"links": {"SECURITY.md": "../x"}}
+    assert policy_of(**link) == {"result": "did-not-look", **NO_POLICY}
+    # The owner's repository was asked, but the policy there was not read: nothing was compared.
+    listing = policy("SECURITY.md", mode="120000")
+    assert policy_of(change=owner_policy(NAMED, listing)) == {"result": "did-not-look", **NO_POLICY}
+    assert policy_of({"docs/a.md": f"# Security policy\n{NAMED}"}, **link)["result"] == "looked"
+    other = policy_of({"docs/a.md": "# Security policy\nMail us."}, **link)
+    assert (other["result"], other["policies"], other["says"]) == ("did-not-look", 1, None)
+
+
+def test_the_clearest_policy_counts():
+    unclear = "Private vulnerability reporting is not enabled."
+    found = policy_of({".github/SECURITY.md": unclear, "SECURITY.md": NAMED})
+    assert (found["policies"], found["says"], found["path"]) == (2, "named", "SECURITY.md")
+
+
+def test_only_the_shown_text_below_the_heading_counts():
+    assert policy_of({"docs/a.md": f"# Security policy\nMail us.\n# Other\n{NAMED}"})["says"] is None
+    assert policy_of({"SECURITY.md": f"Mail us.\n<!-- {NAMED} -->\n"})["says"] is None
+
+
+def test_what_a_policy_does_not_say():
+    link = "https://github.com/o/r/security/advisories/new"
+    for text in (f"Mail us.\n\n[//]: # ({NAMED})", f"Do not do this:\n\n```\n{link}\n```\n", f"~~{link}~~ Mail us."):
+        assert policy_of({"SECURITY.md": text})["says"] is None, text
+    assert policy_of({"SECURITY.adoc": f"////\n{NAMED}\n////\nMail us."})["says"] is None
+    assert policy_of({"docs/a.md": f"# Security policy\n```\n{link}\n```\n"})["says"] is None
+
+
+def test_an_unclear_policy_beside_one_that_was_not_read():
+    found = policy_of({"docs/a.md": "# Security policy\nWe do not use private vulnerability reporting."},
+                      links={"SECURITY.md": "../x"})
+    assert (found["result"], found["says"]) == ("did-not-look", "unclear")
+
+
+def test_a_refused_read_of_the_owner_is_as_of_today():
+    found = policy_of(change=lambda routes: routes.update({OWNER: refused(BY_INTEGRATION)}))
+    assert found == {"result": "looked", **NO_POLICY, "as_of": "scan"}
+
+
+# --- checksum files ---
+
+
+def checksums_of(texts=None, change=None):
+    def with_files(routes):
+        add_release_files(routes, "x.zip", "y.zip")  # whose digests are no SHA-256 of real length
+        listed = routes["/repos/o/r/releases/1/assets"]
+        listed[0]["digest"], listed[1]["digest"] = f"sha256:{A}", f"sha256:{B}"
+        for value in (A, B):
+            routes[f"/repos/o/r/attestations/sha256:{value}"] = not_found()
+        add_release_texts(routes, texts or {})
+        if change:
+            change(routes)
+
+    return compared("checksum-comparison", change=with_files)
+
+
+def test_a_checksum_file_is_compared():
+    assert checksums_of({"checksums.txt": f"{A}  x.zip\n{A}  y.zip\n{A}  gone.zip\n"}) == {
+        "result": "looked", "files": 1, "read": 1, "agree": 1, "differ": ["y.zip"], "unknown": 1, "release_files": 3,
+        "as_of": "scan",
+    }
+
+
+def test_a_file_that_differs_somewhere_does_not_agree():
+    found = checksums_of({"x.zip.sha256": A, "sha256.sum": f"{B}  x.zip\n{B}  y.zip"})
+    assert (found["files"], found["read"], found["agree"], found["differ"]) == (2, 2, 1, ["x.zip"])
+
+
+def test_checksums_of_an_immutable_release_are_of_the_release():
+    def change(routes):
+        routes["/repos/o/r/releases/latest"]["immutable"] = True
+
+    assert checksums_of(change=change)["as_of"] == "release"
+
+
+def test_nothing_is_downloaded_without_a_checksum_file():
+    graph, client = scanned(change=lambda routes: add_release_files(routes, "x.zip", "x.zip.sig"))
+    assert not [route for route in client.requests if route.startswith("asset:")]
+    assert lookup(graph, "checksum-comparison")["files"] == 0
+
+
+@pytest.mark.parametrize("error", [refused(BY_INTEGRATION), not_found()], ids=["403", "404"])
+def test_a_checksum_file_that_is_refused_is_not_read(error):
+    found = checksums_of({"checksums.txt": f"{A}  x.zip"}, lambda routes: routes.update({"asset:3": error}))
+    assert (found["result"], found["files"], found["read"], found["agree"]) == ("incomplete", 1, 0, 0)
+
+
+@pytest.mark.parametrize("error", [
+    GitHubError("slow down", status=403), GitHubError("slow down", status=429), GitHubError("answered 502", status=502),
+    GitHubError("could not reach GitHub"),
+], ids=["403", "429", "502", "network"])
+def test_a_rate_limit_on_a_release_file_stops_the_report(error):
+    with pytest.raises(AdapterError, match=str(error)):
+        checksums_of({"checksums.txt": f"{A}  x.zip"}, lambda routes: routes.update({"asset:3": error}))
+
+
+def test_a_release_file_that_was_cut_stops_the_report():
+    with pytest.raises(AdapterError, match="Run the command again"):
+        checksums_of({"checksums.txt": f"{A}  x.zip\n{A}  y.zip"}, lambda routes: routes.update({"asset:3": b"a"}))
+
+
+@pytest.mark.parametrize("content", [
+    b"\xff\xfea", f"{'c' * 128}  x.zip".encode(), b"", b"a" * 1_000_001,
+], ids=["not-text", "sha-512", "empty", "too-large"])
+def test_a_checksum_file_that_states_nothing_is_not_read(content):
+    found = checksums_of({"checksums.txt": content})
+    assert (found["result"], found["files"], found["read"]) == ("incomplete", 1, 0)
+
+
+def test_a_checksum_file_of_the_largest_size_is_read():
+    text = f"{A}  x.zip\n"
+    assert checksums_of({"checksums.txt": text + "#" * (1_000_000 - len(text))})["read"] == 1
+
+
+def test_a_release_file_that_lacks_one_byte_stops_the_report():
+    text = f"{A}  x.zip\n"
+    with pytest.raises(AdapterError, match="Run the command again"):
+        checksums_of({"checksums.txt": text}, lambda routes: routes.update({"asset:3": text[:-1].encode()}))
+
+
+@pytest.mark.parametrize("size", [0, 1_000_001])
+def test_an_empty_or_large_checksum_file_is_not_downloaded(size):
+    def change(routes):
+        routes["asset:3"] = AssertionError("must not be asked")
+
+    assert checksums_of({"checksums.txt": b"a" * size}, change)["read"] == 0
+
+
+def test_a_file_larger_than_stated_is_not_read():
+    found = checksums_of({"checksums.txt": f"{A}  x.zip"}, lambda r: r.update({"asset:3": b"a" * 900}))
+    assert (found["result"], found["read"]) == ("incomplete", 0)
+
+
+def test_more_than_thirty_checksum_files():
+    def change(routes):
+        add_release_texts(routes, {f"f{n}.sha256": f"{n:064x}" for n in range(31)})
+
+    graph, client = scanned(change=change)
+    assert len([route for route in client.requests if route.startswith("asset:")]) == 30
+    found = lookup(graph, "checksum-comparison")
+    assert (found["result"], found["files"], found["read"], found["unknown"]) == ("incomplete", 31, 30, 30)
+
+
+# --- coding standards ---
+
+
+def test_each_standard_has_its_own_tools():
+    found = compared("coding-standard-comparison", {
+        "docs/a.md": "# Secure coding\nWe run CodeQL and Semgrep.\n# Other\nBandit",
+        "docs/b.md": "# Secure coding\nCodeQL",
+    })
+    assert found == {
+        "result": "looked", "standards": 2,
+        "tools": [["CodeQL", "docs/a.md"], ["Semgrep", "docs/a.md"], ["CodeQL", "docs/b.md"]],
+    }
+
+
+def test_no_standard_and_one_that_was_not_read():
+    def standard(files=None, **options):
+        return compared("coding-standard-comparison", files, **options)
+
+    link = {"links": {"docs/secure-coding.md": "../../x"}}
+    assert standard() == {"result": "looked", "standards": 0, "tools": []}
+    assert standard(**link) == {"result": "did-not-look", "standards": 0, "tools": []}
+    assert standard({"docs/a.md": "# Secure coding\nCodeQL"}, **link)["result"] == "looked"
+    assert standard({"docs/a.md": "# Secure coding\nBe careful."}, **link)["result"] == "did-not-look"
+
+
+# --- decision records ---
+
+RECORD = "docs/adr/1.md"
+
+
+def record(*numbers, text=""):
+    links = "\n".join(f"- https://github.com/o/r/pull/{number}" for number in numbers)
+    return f"# Security of tokens\nWhy.\n# Links\n{links}\n{text}"
+
+
+def change_of(*paths, merged=EARLY, total=None):
+    nodes = [{"path": path} for path in paths]
+    return {"mergedAt": merged, "files": {"totalCount": len(nodes) if total is None else total, "nodes": nodes}}
+
+
+def decisions(files, pulls):
+    def change(routes):
+        routes.update({f"pullRequest:{number}": answer for number, answer in pulls.items()})
+
+    return compared("decision-comparison", files, change=change)
+
+
+EMPTY = {
+    "result": "looked", "records": 1, "linked": 1, "merged": [], "not_merged": [], "only_record": [], "not_shown": 0,
+}
+
+
+def test_a_merged_change():
+    # The link stands under another heading than the one that names the record.
+    assert decisions({RECORD: record(7)}, {7: change_of("src/a.py", RECORD)}) == {**EMPTY, "merged": [[7, RECORD]]}
+
+
+def test_a_number_counts_for_each_record():
+    found = decisions(
+        {RECORD: record(7, 8), "docs/adr/2.md": record(7)}, {7: change_of("a"), 8: change_of("a", merged=None)}
+    )
+    assert found == {**EMPTY, "records": 2, "linked": 2, "merged": [[7, RECORD], [7, "docs/adr/2.md"]],
+                     "not_merged": [[8, RECORD]]}
+
+
+def test_a_pull_request_that_only_added_the_record():
+    assert decisions({RECORD: record(7)}, {7: change_of(RECORD)}) == {**EMPTY, "only_record": [[7, RECORD]]}
+
+
+def test_a_merge_after_the_release_does_not_count():
+    assert decisions({RECORD: record(7)}, {7: change_of("a", merged=LATE)}) == {**EMPTY, "not_merged": [[7, RECORD]]}
+
+
+def test_a_merge_at_the_time_of_the_release_counts():
+    def change(routes):
+        routes["pullRequest:7"] = change_of("a", merged=routes["/repos/o/r/releases/latest"]["published_at"])
+
+    assert compared("decision-comparison", {RECORD: record(7)}, change=change)["merged"] == [[7, RECORD]]
+
+
+def test_an_unknown_number_and_an_issue_are_left_out():
+    missing = GitHubNotFound("Could not resolve to a PullRequest")
+    assert decisions({RECORD: record(7, 8)}, {7: missing, 8: None}) == {**EMPTY, "linked": 2}
+
+
+@pytest.mark.parametrize("answer", [
+    refused(BY_INTEGRATION), not_found(), {"mergedAt": EARLY, "files": None}, change_of(), change_of(RECORD, total=2),
+], ids=["403", "404", "no-list", "empty-list", "cut-list"])
+def test_a_change_that_github_did_not_show(answer):
+    assert decisions({RECORD: record(7)}, {7: answer}) == {**EMPTY, "not_shown": 1}
+
+
+def test_a_cut_list_with_another_file_is_enough():
+    assert decisions({RECORD: record(7)}, {7: change_of("a", total=200)})["merged"] == [[7, RECORD]]
+
+
+@pytest.mark.parametrize("error", [GitHubError("slow down", status=429), GitHubError("could not reach GitHub")])
+def test_another_error_of_a_linked_number_stops_the_report(error):
+    with pytest.raises(AdapterError, match=str(error)):
+        decisions({RECORD: record(7)}, {7: error})
+
+
+def test_more_than_twenty_links():
+    def change(routes):
+        routes.update({f"pullRequest:{number}": change_of("a", merged=None) for number in range(1, 21)})
+
+    graph, client = scanned({RECORD: record(*range(1, 26))}, change=change)
+    asked = [query for query in client.queries if "mergedAt files" in query]
+    assert len(asked) == 20 and all(query.count("pullRequest(") == 1 for query in asked)
+    found = lookup(graph, "decision-comparison")
+    assert (found["result"], found["linked"], len(found["not_merged"])) == ("incomplete", 25, 20)
+
+
+def test_twenty_links_are_all_looked_up():
+    pulls = {number: change_of("a", merged=None) for number in range(1, 21)}
+    found = decisions({RECORD: record(*pulls)}, pulls)
+    assert (found["result"], found["linked"]) == ("looked", 20)
+
+
+def test_more_than_twenty_links_and_a_merged_change():
+    pulls = {number: change_of("a", merged=EARLY if number == 1 else None) for number in range(1, 21)}
+    found = decisions({RECORD: record(*range(1, 26))}, pulls)
+    assert (found["result"], found["merged"]) == ("incomplete", [[1, RECORD]])
+
+
+def test_no_record():
+    assert decisions({"docs/a.md": record(7)}, {}) == {**EMPTY, "records": 0, "linked": 0}
+
+
+# --- all of them ---
+
+
+def test_no_email_address_from_these_documents():
+    address = "jo@example.org"
+    files = {
+        f"docs/adr/{address}.md": record(7, text=address),
+        f"docs/{address}/a.md": f"# Security policy\n{NAMED} Or {address}.\n# Secure coding\nCodeQL {address}",
+    }
+
+    def change(routes):
+        add_release_texts(routes, {f"{address}.zip": "x", "checksums.txt": f"{A}  {address}.zip"})
+        routes["pullRequest:7"] = change_of("a")
+
+    graph, _ = scanned(files, change=change)
+    assert "example.org" not in json.dumps([graph.node(f"lookup_{place}").attributes for place in PLACES])
+    assert lookup(graph, "checksum-comparison")["differ"] == ["[email removed]"]
+    assert lookup(graph, "policy-comparison")["path"] == "[email removed]"
+    assert "example.org" not in json.dumps(graph_to_dict(graph))
+
+
+def test_the_text_of_a_document_stays_out_of_the_graph():
+    word = "zanzibar"
+    files = {
+        "SECURITY.md": f"{NAMED} {word}",
+        RECORD: record(text=word),
+        "docs/a.md": f"# Secure coding\n{word}\n# Threat model\n{word}",
+    }
+    assert word not in json.dumps(graph_to_dict(scanned(files)[0]))
+
+
+def test_without_a_framework_nothing_is_compared():
+    def change(routes):
+        add_release_texts(routes, {"checksums.txt": f"{A}  x.zip"})
+
+    graph, client = scanned({RECORD: record(7), "SECURITY.md": NAMED}, change=change, extended=False)
+    assert not {f"lookup_{place}" for place in PLACES} & {node.id for node in graph.nodes}
+    extra = {"asset:1", "pullRequest:7", OWNER, "/repos/o/r/releases/1/assets"}
+    assert not extra & set(client.requests)

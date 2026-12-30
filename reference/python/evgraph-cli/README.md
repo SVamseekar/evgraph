@@ -28,8 +28,12 @@ and the library can never drift in behavior. A missing approval timestamp stays 
   tools](https://github.com/SVamseekar/evgraph#known-security-tools), for [settings and
   signatures](https://github.com/SVamseekar/evgraph#settings-and-signatures), and for
   [advisories, handled alerts and dependency
-  updates](https://github.com/SVamseekar/evgraph#vulnerabilities-and-updates). It
-  reads GitHub only and needs a GitHub token: `GH_TOKEN`, `GITHUB_TOKEN` or
+  updates](https://github.com/SVamseekar/evgraph#vulnerabilities-and-updates), and
+  [compares documents and checksum files with GitHub's
+  records](https://github.com/SVamseekar/evgraph#documents-compared-with-records). It
+  reads GitHub only: `api.github.com` and, only with a framework and only for the content
+  of checksum files, `release-assets.githubusercontent.com`, which never gets the token.
+  It needs a GitHub token: `GH_TOKEN`, `GITHUB_TOKEN` or
   `gh auth login`. Any GitHub token works for a public repository. For a private one,
   run evgraph in GitHub Actions with read permissions, or use `gh auth login`,
   which can also write. Fine-grained tokens do not work there, because GitHub does
@@ -47,8 +51,9 @@ and the library can never drift in behavior. A missing approval timestamp stays 
   findings at all (nothing was checked, so nothing can pass).
 - **`--gate --strict`** — also return exit code `1` when gate evaluation finds
   inconclusive evidence. For `evgraph release` with a framework, plain `--gate` now
-  also fails when a document or file was not found, or when a rule about security
-  tools, settings, signatures, advisories or alerts is not met; see below.
+  also fails when a document or file was not found, when a rule about security
+  tools, settings, signatures, advisories or alerts is not met, or when one that compares
+  documents with GitHub's records is not met; see below.
 - **`--ignore RULE_ID`** (`release` only, with `--gate`) — leaves a rule out of
   the gate decision. Repeat it for more rules.
 
@@ -57,9 +62,11 @@ framework does not show. When the gate fails with a framework, up to five reason
 are printed to stderr, each on a line that starts with `evgraph: gate: `.
 
 With a framework, plain `--gate` now also fails when a document or file was not found,
-or when a rule about security tools, settings, signatures, advisories or alerts is not
-met, which is so for nearly every release. A scan step that failed is "could not tell",
-which only `--gate --strict` counts. Leave rules out with `--ignore RULE`, or use
+when a rule about security tools, settings, signatures, advisories or alerts is not
+met, or when one that compares documents with GitHub's records is not met, which is so
+for nearly every release. The rules that compare are not met when the record disagrees,
+and also when there is nothing to compare. A scan step that failed and "could not
+compare" count only with `--gate --strict`. Leave rules out with `--ignore RULE`, or use
 `--framework none`. The ids are in the [list of
 rules](https://github.com/SVamseekar/evgraph/blob/main/reference/python/evgraph-rules/README.md).
 
@@ -77,9 +84,10 @@ returns `0`, even when the report contains unmet evidence expectations. Use
 `--gate` when a shell script or CI pipeline should trip on those findings, and
 `--gate --strict` when inconclusive findings should also trip the gate. For
 `evgraph release` with a framework, plain `--gate` now also fails when a document
-or file was not found, or when a rule about security tools, settings, signatures,
-advisories or alerts is not met, which is so for nearly every release. Leave rules out with `--ignore RULE`, or use
-`--framework none`.
+or file was not found, when a rule about security tools, settings, signatures,
+advisories or alerts is not met, or when one that compares documents with GitHub's
+records is not met, which is so for nearly every release. Leave rules out with
+`--ignore RULE`, or use `--framework none`.
 
 - `0` — the command completed and no requested gate tripped.
 - `1` — `--gate` was requested and gate evaluation tripped.

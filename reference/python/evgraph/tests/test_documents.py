@@ -10,8 +10,10 @@ from evgraph.adapters._documents import (
     match_elsewhere,
     match_unread,
     plain,
+    section_texts,
     sections,
     wants_text,
+    whole_text,
 )
 
 TEMPLATE = "# Security Policy\n\n## Reporting a Vulnerability\n\nUse this section to tell people how to report a vulnerability.\n"
@@ -297,3 +299,38 @@ def test_a_sign_that_an_at_follows_gives_no_host(sign):
 ])
 def test_a_sign_without_an_at_after_it_keeps_the_host(text):
     assert match_document("SECURITY.md", text, "o/r")[0].hosts == ("a.org",)
+
+
+@pytest.mark.parametrize("line", [
+    "[//]: # (hidden)", '[//]: # "hidden"', "[comment]: <> (hidden)", "  [note]: # 'hidden'", "[//]: #",
+])
+def test_a_comment_written_as_a_link_is_hidden(line):
+    assert whole_text("a.md", f"Seen.\n{line}\nMore.") == "Seen.\nMore."
+    assert whole_text("a.md", f"```\n{line}\n```") == line  # an example of one is shown
+
+
+@pytest.mark.parametrize("line", ["[a]: https://a.org (title)", "[a]: #part", "[//]: # not hidden", "[a](#)"])
+def test_other_links_are_shown(line):
+    assert whole_text("a.md", line) == line
+
+
+def test_a_policy_that_is_only_a_comment_is_empty():
+    assert states("SECURITY.md", "[//]: # (Mail us.)") == {"security-policy": "empty"}
+
+
+def test_comment_blocks_of_asciidoc():
+    text = "= Title\nSeen.\n////\nhidden\n/////\nhidden\n////\n// hidden\nMore.\n////\nnever closed"
+    assert whole_text("a.adoc", text) == "Seen.\nMore."
+
+
+def test_code_blocks_can_be_left_out():
+    text = "# Security policy\nA\n```\ncode\n```\nB\n<pre>\ncode\n</pre>\nC\n~~~\ncode"
+    assert "code" in whole_text("a.md", text)
+    assert whole_text("a.md", text, with_code=False) == "\0Security policy\nA\n\nB\n\nC\n"
+    assert section_texts("a.md", text, "security-policy", with_code=False) == ["A\n\nB\n\nC\n"]
+
+
+def test_the_whole_text_is_without_comments_and_front_matter():
+    text = "---\nowner: a\n---\n# Threat model\n<!-- hidden -->\nSeen.\n## Deep\nmore\n"
+    assert whole_text("docs/threat-model.md", text) == "\0Threat model\n\nSeen.\n\0Deep\nmore"
+    assert whole_text("threat.rst", ".. hidden\n\nSeen.") == "Seen."

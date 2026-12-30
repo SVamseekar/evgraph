@@ -5,9 +5,13 @@ classDiagram
   }
   class adapters {
   }
+  class _comparisons {
+  }
   class _documents {
   }
   class _github_client {
+  }
+  class _github_comparisons {
   }
   class _github_files {
   }
@@ -71,6 +75,11 @@ classDiagram
   evgraph --> packs
   evgraph --> report
   evgraph --> scan
+  _github_comparisons --> _comparisons
+  _github_comparisons --> _documents
+  _github_comparisons --> _github_client
+  _github_comparisons --> _github_files
+  _github_comparisons --> _github_release_data
   _github_files --> _documents
   _github_files --> _github_client
   _github_files --> _github_release_data
@@ -80,6 +89,7 @@ classDiagram
   _github_records --> _github_release_data
   _github_records --> _records
   _github_release_data --> _github_client
+  _github_release_data --> _github_comparisons
   _github_release_data --> _github_files
   _github_release_data --> _github_records
   _github_release_data --> _github_tools
@@ -91,6 +101,7 @@ classDiagram
   _github_tools --> _workflows
   _workflows --> _security_tools
   github_release --> _github_client
+  github_release --> _github_comparisons
   github_release --> _github_files
   github_release --> _github_records
   github_release --> _github_release_data

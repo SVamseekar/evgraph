@@ -22,12 +22,25 @@ from evgraph_rules._release_graph import (
 _POLICY = "security-policy"
 _TEMPLATE = "the unfilled text of GitHub's template"
 _MAX_HOSTS = 2
+OWNER_NOT_SHOWN = "GitHub did not show evgraph whether the owner has one for all repositories"
+NONE_OF_THE_OWNER = "None found in a public .github repository of the owner either"
 
 
 def _unread(count: int) -> str:
     if count == 1:
         return "evgraph did not read 1 document that is a link, too large or not text"
     return f"evgraph did not read {count} documents that are links, too large, too many or not text"
+
+
+def hidden_documents(listing: EvidenceNode) -> str | None:
+    """What kept evgraph from seeing a document of the repository. `listing` is the lookup "files"."""
+    if listing.attributes["result"] == "incomplete":
+        return PARTIAL_LISTING
+    if listing.attributes["unread_places"]:
+        return not_followed(listing.attributes["unread_places"])
+    if listing.attributes["unread_documents"]:
+        return _unread(listing.attributes["unread_documents"])
+    return None
 
 
 def _file_names(release: ReleaseGraph, files: list[EvidenceNode]) -> str:
@@ -62,7 +75,7 @@ def _found(release: ReleaseGraph, files: list[EvidenceNode]) -> str:
     return text
 
 
-def _bare(release: ReleaseGraph, files: list[EvidenceNode]) -> str:
+def bare_files(release: ReleaseGraph, files: list[EvidenceNode]) -> str:
     """What to say about templates and empty files, one part for each."""
     groups = {state: [f for f in files if f.attributes["state"] == state] for state in ("template", "empty")}
     return "; ".join(_without_content(release, group, state) for state, group in groups.items() if group)
@@ -111,23 +124,15 @@ class DocumentRule:
             return self._finding(Outcome.INCONCLUSIVE, statement, unopened, Reason.DID_NOT_LOOK)
 
         looked = [release.target, listing]
-        hidden = None
-        if listing.attributes["result"] == "incomplete":
-            hidden = PARTIAL_LISTING
-        elif listing.attributes["unread_places"]:
-            hidden = not_followed(listing.attributes["unread_places"])
-        elif listing.attributes["unread_documents"]:
-            hidden = _unread(listing.attributes["unread_documents"])
-        if hidden:
+        if hidden := hidden_documents(listing):
             statement = f"{self.label}: could not tell, because {hidden}"
             return self._finding(Outcome.INCONCLUSIVE, statement, looked, Reason.DID_NOT_LOOK)
 
         bare = [*by_state["template"], *by_state["empty"]]
         owner = release.lookup("owner-security-policy") if self.kind == _POLICY else None
         if owner is not None and owner.attributes["result"] == "not-allowed":
-            unknown = "GitHub did not show evgraph whether the owner has one for all repositories"
             if bare:
-                statement = f"{self.label}: {_bare(release, bare)}, and {unknown}"
+                statement = f"{self.label}: {bare_files(release, bare)}, and {OWNER_NOT_SHOWN}"
                 cited = [*bare, owner]
             else:
                 # What is about the owner is of today, so it stands last.
@@ -135,15 +140,15 @@ class DocumentRule:
                 if related:
                     statement = (
                         f"{self.label}: none found under the English names evgraph knows in the repository"
-                        f"{related_sentence(release, related)}. {unknown}"
+                        f"{related_sentence(release, related)}. {OWNER_NOT_SHOWN}"
                     )
                 else:
-                    statement = f"{self.label}: none found in the repository, and {unknown}"
+                    statement = f"{self.label}: none found in the repository, and {OWNER_NOT_SHOWN}"
                 cited = [*related, *looked, owner]
             return self._finding(Outcome.INCONCLUSIVE, statement, cited, Reason.NOT_ALLOWED_TO_LOOK)
 
         if bare:
-            statement, cited = f"{self.label}: {_bare(release, bare)}", bare
+            statement, cited = f"{self.label}: {bare_files(release, bare)}", bare
         else:
             related = by_state["elsewhere"]
             statement = (
@@ -157,7 +162,7 @@ class DocumentRule:
             and owner.attributes["result"] == "looked"
             and not any(release.is_held_elsewhere(f) for f in files)
         ):
-            statement += ". None found in a public .github repository of the owner either"
+            statement += f". {NONE_OF_THE_OWNER}"
             cited.append(owner)
         return self._finding(Outcome.EXPECTATION_NOT_MET, statement, cited, Reason.NOT_THERE)
 

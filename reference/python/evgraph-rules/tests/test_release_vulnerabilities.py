@@ -219,12 +219,12 @@ def test_alerts_that_are_not_shown(rule_class, more, end):
     assert found.cited_node_ids == ("release_v1.1.0", "lookup_alerts")
 
 
-R, X, F = EvidenceStrength.RECORDED_BY_PLATFORM, EvidenceStrength.CROSS_CHECKED, EvidenceStrength.FOUND_ONLY
+R, F = EvidenceStrength.RECORDED_BY_PLATFORM, EvidenceStrength.FOUND_ONLY
 
 
 @pytest.mark.parametrize("rule_id, rule_class, place, strength", [
     ("advisory-published", AdvisoryPublishedRule, "advisories", F),
-    ("advisory-agrees-with-database", AdvisoryAgreesWithDatabaseRule, "advisories", X),
+    ("advisory-agrees-with-database", AdvisoryAgreesWithDatabaseRule, "advisories", F),
     ("fixed-version-released", FixedVersionReleasedRule, "advisories", R),
     ("dependabot-alerts-handled", DependabotAlertsHandledRule, "alerts", R),
     ("dependabot-alerts-fixed", DependabotAlertsFixedRule, "alerts", R),

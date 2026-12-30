@@ -54,6 +54,39 @@ def pull(number=7, *, reviews=(), checks=(), commits=1, **attributes) -> dict:
     return {"number": number, "reviews": reviews, "checks": checks, "commits": commits, "attributes": attributes}
 
 
+def compared_policy(says=None, path="SECURITY.md", *, policies=1, repo="o/r", **more) -> dict:
+    """The lookup "policy-comparison"."""
+    found = {"path": path, "repo": repo} if says else {"path": None, "repo": None}
+    return {"result": "looked", "policies": policies, "says": says, **found, **more}
+
+
+def compared_checksums(*differ, agree=0, files=1, read=1, release_files=22) -> dict:
+    """The lookup "checksum-comparison"."""
+    return {
+        "result": "looked" if read == files else "incomplete",
+        "files": files,
+        "read": read,
+        "agree": agree,
+        "differ": list(differ),
+        "unknown": 0,
+        "release_files": release_files,
+        "as_of": "release",
+    }
+
+
+def compared_standard(*tools, standards=1, result="looked") -> dict:
+    """The lookup "coding-standard-comparison". `tools` are (tool, path) pairs."""
+    return {"result": result, "standards": standards, "tools": [list(pair) for pair in tools]}
+
+
+def compared_decisions(*, merged=(), not_merged=(), only_record=(), **more) -> dict:
+    """The lookup "decision-comparison". The changes are (number, path) pairs."""
+    pairs = {"merged": merged, "not_merged": not_merged, "only_record": only_record}
+    found = {state: [list(pair) for pair in changes] for state, changes in pairs.items()}
+    linked = len({number for changes in pairs.values() for number, _ in changes})
+    return {"result": "looked", "records": 1, "linked": linked, "not_shown": 0, **found, **more}
+
+
 def release_graph(
     pulls=(),
     commits=(),

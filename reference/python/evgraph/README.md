@@ -44,7 +44,12 @@ findings for whoever is reading the output.
   whether the release is immutable, deployment environments and private
   vulnerability reporting. It counts handled Dependabot alerts, compares published
   advisories with GitHub's reviewed database and with the releases, and recognizes
-  dependency updates by Dependabot and Renovate. It never asks for open alerts. The
+  dependency updates by Dependabot and Renovate. It never asks for open alerts. It
+  [compares](https://github.com/SVamseekar/evgraph#documents-compared-with-records) a
+  security policy, checksum files, a secure coding standard and security decision records
+  with GitHub's records. It contacts `api.github.com` and, only with a framework and only
+  for the content of checksum files, `release-assets.githubusercontent.com`, which never
+  gets the token. The
   [release
   rules](https://github.com/SVamseekar/evgraph/blob/main/reference/python/evgraph-rules/README.md)
   about history, changes and checks always answer; the others answer only with a
@@ -63,8 +68,9 @@ findings for whoever is reading the output.
   gates. It counts every finding, also of rules that a report by framework does
   not show. `ignore` (*not yet released*) takes the ids of rules to leave out of
   the decision. For a report by framework, the gate now also fails by
-  default when a document or file was not found, or when a rule about security tools,
-  settings, signatures, advisories or alerts is not met, which is so for nearly every
+  default when a document or file was not found, when a rule about security tools,
+  settings, signatures, advisories or alerts is not met, or when one that compares
+  documents with GitHub's records is not met, which is so for nearly every
   release. Leave rules out with `ignore`, or use
   `framework="none"`.
 - **Adapters** — `Model Card` (JSON: model card + approval + deployment,

@@ -104,13 +104,13 @@ class AdvisoryPublishedRule(_AdvisoryRule):
 class AdvisoryAgreesWithDatabaseRule(_AdvisoryRule):
     """GitHub's reviewed database has the same severity as a published advisory, and a fixed version in common.
 
-    It does not show that either is right. The two are not always independent: many records of the database
-    were made from the advisory of the project.
+    It does not show that either is right, and it is no cross-check: many records of the database were made from
+    the advisory of the project.
     """
 
     id = "advisory-agrees-with-database"
     name = "Advisories agree with GitHub's reviewed database"
-    evidence_strength = EvidenceStrength.CROSS_CHECKED
+    evidence_strength = EvidenceStrength.FOUND_ONLY
     none = "There is no published advisory to compare"
 
     def _answers(self, advisories: list[EvidenceNode], tag: str) -> list[tuple[Answer, list[EvidenceNode]]]:

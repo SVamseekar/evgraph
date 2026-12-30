@@ -5,6 +5,12 @@ from evgraph_rules.model_version_has_training_provenance import (
 )
 from evgraph_rules.release_changes import ChangeHasPullRequestRule
 from evgraph_rules.release_checks import ChecksPassedBeforeMergeRule, ReleaseChecksPassedRule
+from evgraph_rules.release_comparisons import (
+    ChecksumFileAgreesWithGitHubRule,
+    CodingStandardToolRanRule,
+    SecurityDecisionChangeMergedRule,
+    SecurityPolicyAgreesWithSettingRule,
+)
 from evgraph_rules.release_design import DesignDocumentChangeReviewedRule
 from evgraph_rules.release_documents import (
     CodeReviewRuleFoundRule,
@@ -78,6 +84,7 @@ __all__ = [
     "ChangeHasPullRequestRule",
     "ChangeReviewedBySecondPersonRule",
     "ChecksPassedBeforeMergeRule",
+    "ChecksumFileAgreesWithGitHubRule",
     "ChecksumFileOnReleaseRule",
     "CodeAnalysisRanOnReleaseRule",
     "CodeAnalysisRequiredByBranchRule",
@@ -85,6 +92,7 @@ __all__ = [
     "CodeOwnersFileFoundRule",
     "CodeReviewRuleFoundRule",
     "CodeSignedByPersonRule",
+    "CodingStandardToolRanRule",
     "CompilerSafetyOptionFoundRule",
     "DatasetManifestCompleteRule",
     "DependabotAlertsFixedRule",
@@ -109,7 +117,9 @@ __all__ = [
     "SecureSettingsFoundRule",
     "SecurityCheckRequiredByBranchRule",
     "SecurityCriteriaFoundRule",
+    "SecurityDecisionChangeMergedRule",
     "SecurityDecisionRecordFoundRule",
+    "SecurityPolicyAgreesWithSettingRule",
     "SecurityPolicyFoundRule",
     "SecurityRequirementsFoundRule",
     "SecurityTestPlanFoundRule",

@@ -53,6 +53,8 @@ _SETEXT = re.compile(r" {0,3}(=+|-+)[ \t]*$")
 _NO_PARAGRAPH = re.compile(r" {4}|\t| {0,3}(?:[-*+>|]|\d+[.)])")
 _RST_UNDERLINE = re.compile(r"([^\w\s])\1{2,}[ \t]*$")
 _MAX_LEVEL = 6
+# "[//]: # (hidden)" defines a link that nobody can use. It is a usual way to write a comment.
+_COMMENT_LINE = re.compile(r""" {0,3}\[[^\[\]]+\]:[ \t]*(?:#|<>)(?:[ \t]+(?:\(.*\)|".*"|'.*'))?[ \t]*$""")
 _PRE = re.compile(r" {0,3}<pre(?![\w-])", re.IGNORECASE)
 _LINK = re.compile(r"!?\[([^\[\]]*)\](?:\([^()]*\)|\[[^\[\]]*\])")
 _TAG = re.compile(r"<[^<>]*>")
@@ -138,19 +140,20 @@ def _uncomment(line: str, inside: bool, closes_later: bool) -> tuple[str, bool]:
 # A heading of None means that the line yielded before was the heading.
 
 
-def _markdown(lines: list[str]) -> Iterator[str | tuple[int, str | None]]:
+def _markdown(lines: list[str], with_code: bool) -> Iterator[str | tuple[int, str | None]]:
     fence, comment, previous, preformatted = None, False, "", False
     last_close = max((n for n, line in enumerate(lines) if "-->" in line), default=-1)
     for number, line in enumerate(lines):
         if preformatted:  # an HTML <pre> block holds no headings
             preformatted = "</pre>" not in line.lower()
-            yield line
+            if with_code:
+                yield line
             continue
         if fence is not None:
             match = _FENCE.match(line)
             if match and match[1][0] == fence[0] and len(match[1]) >= len(fence) and not match[2].strip():
                 fence = None
-            else:
+            elif with_code:
                 yield line
             previous = ""
             continue
@@ -159,11 +162,15 @@ def _markdown(lines: list[str]) -> Iterator[str | tuple[int, str | None]]:
             line, comment = _uncomment(line, comment, number < last_close)
         if _PRE.match(line):
             preformatted, previous = "</pre>" not in line.lower(), ""
-            yield line
+            yield line if with_code else ""
+            continue
+        if _COMMENT_LINE.match(line):
             continue
         match = _FENCE.match(line)
         if match and not (match[1][0] == "`" and "`" in match[2]):
             fence, previous = match[1], ""
+            if not with_code:
+                yield ""  # what stands before the code and after it is no one sentence
             continue
         match = _ATX.match(line)
         if match:
@@ -222,14 +229,14 @@ def _cut(heading: str) -> str:
     return head.rstrip()
 
 
-def _parse(text: str, restructured: bool) -> tuple[Section, list[Section]]:
+def _parse(text: str, restructured: bool, with_code: bool = True) -> tuple[Section, list[Section]]:
     """The whole file as one section without a heading, and its sections."""
     lines = text.removeprefix("\ufeff").splitlines()
     if not restructured and lines and lines[0].rstrip() == "---":  # front matter: its "#" lines are comments
         end = next((n for n, line in enumerate(lines[1:], 1) if line.rstrip() in ("---", "...")), None)
         lines = lines if end is None else lines[end + 1 :]
     parts: list[tuple[int, str, list[str]]] = [(0, "", [])]  # level, heading, own lines
-    for item in _restructured(lines) if restructured else _markdown(lines):
+    for item in _restructured(lines) if restructured else _markdown(lines, with_code):
         if isinstance(item, str):
             parts[-1][2].append(item)
             continue
@@ -370,15 +377,26 @@ def _state(kind: str, section: Section) -> str:
     return "found" if section.has_text else "empty"
 
 
-def _read(path: str, text: str) -> tuple[Section, dict[str, list[Section]]]:
+def _without_comments(lines: list[str]) -> Iterator[str]:
+    """The lines of AsciiDoc text without titles and comments. A block of comments goes from "////" to "////"."""
+    block = None
+    for line in lines:
+        if re.fullmatch(r"/{4,}[ \t]*", line):
+            fence = line.rstrip()
+            block = fence if block is None else None if block == fence else block
+        elif block is None and not re.match(r"=+ |//", line):
+            yield line
+
+
+def _read(path: str, text: str, with_code: bool = True) -> tuple[Section, dict[str, list[Section]]]:
     """The whole file, and kind -> the sections whose heading names it."""
     folders, _, ending = _split(path)
     if ending == ".rst" or ending in _MARKDOWN_ENDINGS:
-        whole, found = _parse(text, restructured=ending == ".rst")
+        whole, found = _parse(text, restructured=ending == ".rst", with_code=with_code)
     else:  # no headings to read; AsciiDoc titles and comments are no text of the file's own
         lines = text.removeprefix("\ufeff").splitlines()
         if ending == ".adoc":
-            lines = [line for line in lines if not re.match(r"=+ |//", line)]
+            lines = list(_without_comments(lines))
         whole, found = Section("", "\n".join(lines)), []
 
     record = is_searched(path) and not _DECISION_FOLDERS.isdisjoint(folders)
@@ -392,9 +410,17 @@ def _read(path: str, text: str) -> tuple[Section, dict[str, list[Section]]]:
     return whole, by_heading
 
 
-def section_texts(path: str, text: str, kind: str) -> list[str]:
+def whole_text(path: str, text: str, with_code: bool = True) -> str:
+    """The text of the file without hidden comments and front matter. A line that starts with "\0" is a heading.
+
+    `with_code` says whether the fenced and <pre> blocks of Markdown are kept.
+    """
+    return _read(path, text, with_code)[0].text
+
+
+def section_texts(path: str, text: str, kind: str, with_code: bool = True) -> list[str]:
     """The text below each heading that names this kind of document."""
-    return [section.text for section in _read(path, text)[1].get(kind, [])]
+    return [section.text for section in _read(path, text, with_code)[1].get(kind, [])]
 
 
 def match_document(path: str, text: str, repo: str) -> list[Match]:

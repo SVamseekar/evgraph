@@ -67,7 +67,7 @@ MAPPING = {
     "RV.1.1": (R, "vulnerability-found", 2),
     "RV.1.2": (R, "vulnerability-found", 3),
     "RV.1.3": (X, "vulnerability-found", 1),
-    "RV.2.1": (X, "vulnerability-found", 4),
+    "RV.2.1": (F, "vulnerability-found", 4),
     "RV.2.2": (R, "vulnerability-found", 5),
     "RV.3.1": (None, None, None),
     "RV.3.2": (None, None, None),
@@ -101,15 +101,20 @@ LINKS = {
         ("release-immutable", True),
         ("checksum-file-on-release", True),
         ("signature-file-on-release", True),
+        ("checksum-file-agrees-with-github", True),
     ],
     "PS.3.1": [("release-immutable", True)],
     "PS.3.2": [("provenance-or-sbom-attestation-listed", True), ("sbom-file-on-release", True)],
     "PW.1.1": [("threat-model-found", True)],
-    "PW.1.2": [("security-decision-record-found", True)],
+    "PW.1.2": [("security-decision-record-found", True), ("security-decision-change-merged", True)],
     "PW.2.1": [("design-document-change-reviewed", True)],
     "PW.4.1": [("dependency-update-merged", True), ("lockfile-found", True)],
     "PW.4.4": [("dependency-scan-ran-on-release", True), ("dependabot-alerts-handled", True)],
-    "PW.5.1": [("secure-coding-standard-found", True), ("style-guide-found", False)],
+    "PW.5.1": [
+        ("secure-coding-standard-found", True),
+        ("style-guide-found", False),
+        ("coding-standard-tool-ran", True),
+    ],
     "PW.6.1": [("exact-build-tool-version-found", True)],
     "PW.6.2": [("compiler-safety-option-found", True)],
     "PW.7.1": [
@@ -131,7 +136,7 @@ LINKS = {
     "PW.9.2": [("secure-settings-found", True)],
     "RV.1.1": [("dependabot-alerts-handled", True), ("private-reporting-enabled", True)],
     "RV.1.2": [("scheduled-security-scan-ran", True)],
-    "RV.1.3": [("security-policy-found", True)],
+    "RV.1.3": [("security-policy-found", True), ("security-policy-agrees-with-setting", True)],
     "RV.2.1": [("advisory-agrees-with-database", True), ("advisory-published", True)],
     "RV.2.2": [("fixed-version-released", True), ("dependabot-alerts-fixed", True)],
 }
@@ -151,10 +156,12 @@ EXAMPLES = {
     ("PO.4.2", "required-security-check-ran-on-release"): "PO.4.2.1",
     ("PS.1.1", "code-signed-by-person"): "PS.1.1.3",
     ("PS.2.1", "checksum-file-on-release"): "PS.2.1.1",
+    ("PS.2.1", "checksum-file-agrees-with-github"): "PS.2.1.1",
     ("PS.3.1", "release-immutable"): "PS.3.1.1",
     ("PS.3.2", "provenance-or-sbom-attestation-listed"): "PS.3.2.1",
     ("PS.3.2", "sbom-file-on-release"): "PS.3.2.1",
     ("PW.1.2", "security-decision-record-found"): "PW.1.2.2",
+    ("PW.1.2", "security-decision-change-merged"): "PW.1.2.2",
     ("PW.2.1", "design-document-change-reviewed"): "PW.2.1.2",
     ("PW.4.4", "dependency-scan-ran-on-release"): "PW.4.4.2",
     ("PW.4.4", "dependabot-alerts-handled"): "PW.4.4.1",
@@ -172,6 +179,7 @@ EXAMPLES = {
     ("RV.1.1", "dependabot-alerts-handled"): "RV.1.1.1",
     ("RV.1.2", "scheduled-security-scan-ran"): "RV.1.2.1",
     ("RV.1.3", "security-policy-found"): "RV.1.3.1",
+    ("RV.1.3", "security-policy-agrees-with-setting"): "RV.1.3.1",
     ("RV.2.2", "fixed-version-released"): "RV.2.2.4",
 }
 OWN_JUDGEMENTS = {
@@ -191,6 +199,8 @@ OWN_JUDGEMENTS = {
     ("PW.4.1", "lockfile-found"): "a lockfile records which versions of components are used",
     ("PW.5.1", "secure-coding-standard-found"):
         "a written standard shows which practices the project has chosen",
+    ("PW.5.1", "coding-standard-tool-ran"):
+        "a tool that the standard names and that ran shows that this part of it is used",
     ("PW.6.1", "exact-build-tool-version-found"): "an exact version shows which tool the project chose",
     ("PW.7.2", "approval-covers-merged-code"):
         "an approval of an earlier commit does not show that the merged code was reviewed",
@@ -214,6 +224,7 @@ LOOKS_FOR = {
     "build-tool-update-merged":
         "A merged pull request by Dependabot or Renovate that changes a workflow or an action",
     "change-reviewed-by-second-person": "A second person's approval before merge",
+    "checksum-file-agrees-with-github": "A checksum file that agrees with the digests GitHub recorded",
     "checksum-file-on-release": "A file on the release that is named like a checksum file",
     "code-analysis-ran-on-release": "A known code analysis tool ran on the released commit",
     "code-analysis-required-by-branch-rule": "A rule on the branch that requires a known code analysis tool",
@@ -221,6 +232,7 @@ LOOKS_FOR = {
     "code-owners-file-found": "A code owners file that names an owner",
     "code-review-rule-found": "A written rule for code review",
     "code-signed-by-person": "A signature by a person that GitHub verified, on a commit or the tag",
+    "coding-standard-tool-ran": "A code analysis tool that the standard names, run on the released commit",
     "compiler-safety-option-found": "A safety option of the compiler in a build file",
     "dependabot-alerts-fixed": "A Dependabot alert that GitHub records as fixed",
     "dependabot-alerts-handled": "A Dependabot alert that GitHub records as fixed or dismissed",
@@ -243,7 +255,9 @@ LOOKS_FOR = {
     "secure-settings-found": "A written description of secure settings",
     "security-check-required-by-branch-rule": "A rule on the branch that requires a known security tool",
     "security-criteria-found": "Written security criteria",
+    "security-decision-change-merged": "A merged change that a security decision record links to",
     "security-decision-record-found": "A written record of a security decision",
+    "security-policy-agrees-with-setting": "A security policy whose private reporting is switched on",
     "security-policy-found": "A written security policy",
     "security-requirements-found": "Written security requirements",
     "security-test-plan-found": "A written plan for security testing",
@@ -283,7 +297,7 @@ def test_statements_are_nists_own_words():
 
 def test_tasks_match_the_agreed_mapping():
     assert {t.id: (t.strongest, t.question_id, t.position) for t in PACK.tasks} == MAPPING
-    assert Counter(strongest for strongest, _, _ in MAPPING.values()) == {R: 21, X: 4, F: 5, None: 12}
+    assert Counter(strongest for strongest, _, _ in MAPPING.values()) == {R: 21, X: 3, F: 6, None: 12}
 
 
 def test_tasks_have_the_agreed_rules():

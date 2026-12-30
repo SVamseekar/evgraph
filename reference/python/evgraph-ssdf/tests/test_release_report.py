@@ -1,5 +1,6 @@
 """The finished report about known security tools: recorded answers of GitHub in, printed text out."""
 
+import hashlib
 import importlib
 import importlib.util
 import re
@@ -162,3 +163,110 @@ def test_no_visible_task_is_left_unchecked(report):
     assert "does not check this yet" not in text
     assert "this check gave no answer" not in text
     assert len(tasks(text)) == 30
+
+
+POLICY = "Report a vulnerability to security@example.org or use private vulnerability reporting on GitHub."
+NAMED = "SECURITY.md names private reporting on GitHub"
+
+
+def policy_and_setting(enabled):
+    def change(routes):
+        fakes.add_files(routes, {"SECURITY.md": POLICY})
+        routes["/repos/o/r/private-vulnerability-reporting"] = {"enabled": enabled}
+
+    return change
+
+
+def test_a_policy_that_agrees_with_the_setting_is_cross_checked(report):
+    said = tasks(report(policy_and_setting(True)))["RV.1.3"]
+    assert f"{NAMED}, and it is switched on {TODAY}." in said
+    assert said.endswith("Found and cross-checked. Does not show that anyone answers.")
+
+
+def test_a_policy_that_disagrees_with_the_setting_is_only_found(report):
+    said = tasks(report(policy_and_setting(False)))["RV.1.3"]
+    assert "SECURITY.md" in said.split(NAMED)[0]  # that the policy was found
+    assert f"{NAMED}, but it is switched off {TODAY}." in said
+    assert said.endswith("Found only. Does not show that anyone answers.")
+    assert "cross-checked" not in said
+
+
+def test_a_policy_that_asks_for_email_is_not_said_to_name_private_reporting(report):
+    def change(routes):
+        policy_and_setting(True)(routes)
+        fakes.add_files(routes, {"SECURITY.md": "Please submit a security advisory to security@example.org."})
+
+    said = tasks(report(change))["RV.1.3"]
+    assert "evgraph did not recognize private reporting on this repository in the security policy." in said
+    assert "cross-checked" not in said
+
+
+def test_the_mark_of_today_stands_only_behind_an_answer_that_rests_on_the_setting(report):
+    def change(routes):
+        fakes.add_files(routes, {"SECURITY.md": "We do not use private vulnerability reporting."})
+
+    answer = "but evgraph could not tell whether it asks for it on GitHub"
+    assert f"SECURITY.md mentions private reporting, {answer}. " in tasks(report(change))["RV.1.3"]
+    # The setting has an answer of its own, which is marked.
+    assert f"{answer} {TODAY}" not in tasks(report(change))["RV.1.3"]
+
+
+def test_no_address_of_the_policy_is_printed(report):
+    for enabled in (True, False):
+        assert "@" not in report(policy_and_setting(enabled))
+
+
+def test_an_advisory_that_agrees_with_the_database_is_only_found(report):
+    advisory = {
+        "ghsa_id": "GHSA-0000-0000-0001",
+        "severity": "high",
+        "vulnerabilities": [{"package": {"ecosystem": "pip", "name": "widget"}, "patched_versions": "1.1.0"}],
+    }
+    reviewed = {
+        "ghsa_id": advisory["ghsa_id"],
+        "severity": "high",
+        "withdrawn_at": None,
+        "vulnerabilities": [{"first_patched_version": "1.1.0"}],
+    }
+
+    def change(routes):
+        routes["/repos/o/r/security-advisories"] = [
+            {**advisory, "state": "published", "published_at": "2026-01-10T00:00:00Z"}
+        ]
+        routes["/advisories"] = [reviewed]
+
+    said = tasks(report(change))["RV.2.1"]
+    assert "agree" in said
+    assert "Found only. Does not show that all vulnerabilities were studied." in said
+    assert "cross-checked" not in said
+
+
+def test_each_other_comparison_is_under_its_task(report):
+    record = "docs/adr/1.md"
+
+    def change(routes):
+        codeql_ran(routes)
+        files = {
+            FILE: CODEQL,
+            "docs/secure-coding.md": "# Secure coding standard\nWe run CodeQL.\n",
+            record: "# Security of tokens\nWhy.\nhttps://github.com/o/r/pull/7\n",
+        }
+        fakes.add_files(routes, files)
+        routes["pullRequest:7"] = {
+            "mergedAt": "2026-01-05T00:00:00Z",
+            "files": {"totalCount": 1, "nodes": [{"path": "src/a.py"}]},
+        }
+        fakes.add_release_texts(routes, {"x.zip": b"x"})
+        digest = hashlib.sha256(b"x").hexdigest()
+        fakes.add_release_texts(routes, {"checksums.txt": f"{digest}  x.zip\n"})
+
+    said = tasks(report(change))
+    for task_id, statement in {
+        "PS.2.1": "The checksum file states the SHA-256 that GitHub recorded for 1 of 2 release files",
+        "PW.5.1": f"docs/secure-coding.md names CodeQL. {RAN}",
+        "PW.1.2": f"{record} links to pull request #7, merged before the release",
+    }.items():
+        assert statement in said[task_id], task_id
+    assert "Found and cross-checked." in said["PW.5.1"]
+    assert "Found and cross-checked." in said["PW.1.2"]
+    assert "Found and cross-checked." in said["PS.2.1"]

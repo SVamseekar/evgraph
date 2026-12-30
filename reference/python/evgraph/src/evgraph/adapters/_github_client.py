@@ -1,7 +1,8 @@
 """A small read-only GitHub client on the standard library.
 
-It contacts api.github.com and no other host. Every incomplete or unexpected
-answer raises GitHubError, so a caller never works with part of the data.
+It contacts api.github.com, and release-assets.githubusercontent.com for the content of
+release files, which is read without the token. It contacts no other host. Every incomplete
+or unexpected answer raises GitHubError, so a caller never works with part of the data.
 """
 
 from __future__ import annotations
@@ -20,9 +21,11 @@ from urllib.parse import urlencode, urljoin, urlsplit
 
 API_HOST = "api.github.com"
 API_URL = f"https://{API_HOST}"
+FILES_HOST = "release-assets.githubusercontent.com"  # where GitHub redirects a read of a release file
 TIMEOUT_SECONDS = 30
 MAX_REDIRECTS = 5
 PAGE_SIZE = 100
+_MAX_ERROR_BYTES = 65_536  # of the answer that explains an error
 
 _GITHUB_REMOTE = re.compile(
     r"(?:(?:https?|ssh|git)://(?:[^/@]*@)?(?:www\.|ssh\.)?github\.com(?::\d+)?/|(?:[^/@:]*@)?github\.com:)"
@@ -70,6 +73,10 @@ class GitHubRefused(GitHubError):
         `said` joins several reasons with "; ", so each part must be one.
         """
         return all(part.startswith(_LACKS_PERMISSION) for part in self.said.split("; "))
+
+
+class GitHubNotFound(GitHubError):
+    """A GraphQL query asked for something that the repository does not have."""
 
 
 def required_read_message(refused: GitHubRefused, *, private: bool) -> str:
@@ -130,12 +137,12 @@ def repo_from_git_remote(cwd: Path | None = None) -> str:
     return match.group(1)
 
 
-def _is_api_url(url: str) -> bool:
+def _is_on(url: str, host: str) -> bool:
     try:
         parts = urlsplit(url)
         return (
             parts.scheme == "https"
-            and parts.hostname == API_HOST
+            and parts.hostname == host
             and parts.port in (None, 443)
             and parts.username is None
             and parts.password is None
@@ -193,6 +200,9 @@ class GitHubClient:
                 f"GitHub could not answer the query: {'; '.join(messages[:3])}. "
                 "Check the token's access, or run the command again later."
             )
+            missing = all(isinstance(e, dict) and e.get("type") == "NOT_FOUND" for e in errors)
+            if missing and all(len(e.get("path") or ()) > 1 for e in errors):  # one part is the repository itself
+                raise GitHubNotFound(self._safe(message))
             forbidden = all(isinstance(e, dict) and e.get("type") == "FORBIDDEN" for e in errors)
             if forbidden and not any("rate limit" in m.lower() for m in messages):
                 raise self._refused(message, "; ".join(dict.fromkeys(messages)))
@@ -201,26 +211,49 @@ class GitHubClient:
             raise self._unexpected("/graphql")
         return body["data"]
 
+    def release_file(self, repo: str, asset_id: int, limit: int) -> bytes | None:
+        """The content of a file of a release, or None if it is larger than `limit` bytes.
+
+        GitHub redirects to an address with a signature. No error holds any part of it.
+        """
+        path = f"/repos/{repo}/releases/assets/{asset_id}"
+        try:
+            # One byte more shows that a file is too large.
+            content = self._read(self._url(path, None), "application/octet-stream", limit=limit + 1, is_file=True)[0]
+            return None if len(content) > limit else content
+        except GitHubError as exc:
+            failure = _without_address(exc, path)
+        except Exception:  # whatever it is, its text can hold the address
+            failure = self._unexpected(path)
+        raise failure  # here and not above, where Python would add the first error as its context
+
     def _url(self, path: str, params: dict | None) -> str:
         return f"{API_URL}{path}" + (f"?{urlencode(params)}" if params else "")
 
     def _request(self, url: str, payload: dict | None = None) -> tuple[Any, Any]:
+        raw, headers = self._read(url, "application/vnd.github+json", payload)
+        try:
+            return json.loads(raw.decode("utf-8")), headers
+        except ValueError as exc:
+            raise self._unexpected(url) from exc
+
+    def _read(
+        self, url: str, accept: str, payload: dict | None = None, limit: int | None = None, is_file: bool = False
+    ) -> tuple[bytes, Any]:
+        """At most `limit` bytes of an answer, and its headers. Only for a file is FILES_HOST followed."""
+        hosts = (API_HOST, FILES_HOST) if is_file else (API_HOST,)
         for _ in range(MAX_REDIRECTS + 1):
-            if not _is_api_url(url):
-                raise GitHubError(f"GitHub pointed to an address outside {API_HOST}, so it was not followed.")
-            request = urllib.request.Request(
-                url,
-                data=None if payload is None else json.dumps(payload).encode("utf-8"),
-                headers={
-                    "Accept": "application/vnd.github+json",
-                    "Authorization": f"Bearer {self._token}",
-                    "User-Agent": "evgraph",
-                    "X-GitHub-Api-Version": "2022-11-28",
-                },
-            )
+            if not any(_is_on(url, host) for host in hosts):
+                allowed = " and ".join(hosts)
+                raise GitHubError(f"GitHub pointed to an address outside {allowed}, so it was not followed.")
+            sent = {"Accept": accept, "User-Agent": "evgraph"}
+            if _is_on(url, API_HOST):  # the token goes nowhere else
+                sent |= {"Authorization": f"Bearer {self._token}", "X-GitHub-Api-Version": "2022-11-28"}
+            data = None if payload is None else json.dumps(payload).encode("utf-8")
+            request = urllib.request.Request(url, data=data, headers=sent)
             try:
                 with self._opener.open(request, timeout=TIMEOUT_SECONDS) as response:
-                    raw, headers = response.read(), response.headers
+                    return (response.read() if limit is None else response.read(limit)), response.headers
             except urllib.error.HTTPError as exc:
                 location = exc.headers.get("Location") if exc.headers else None
                 if exc.code in (301, 302, 303, 307, 308) and location and payload is None:
@@ -236,17 +269,13 @@ class GitHubClient:
                 raise GitHubError(
                     self._safe(f"could not reach GitHub ({reason}). Check the network and run the command again.")
                 ) from exc
-            try:
-                return json.loads(raw.decode("utf-8")), headers
-            except ValueError as exc:
-                raise self._unexpected(url) from exc
         raise GitHubError("GitHub sent too many redirects. Run the command again later.")
 
     def _http_error(self, exc: urllib.error.HTTPError, url: str) -> GitHubError:
         code, headers = exc.code, exc.headers
         path = urlsplit(url).path
         try:
-            detail = str(json.loads(exc.read().decode("utf-8")).get("message") or "")
+            detail = str(json.loads(exc.read(_MAX_ERROR_BYTES).decode("utf-8")).get("message") or "")
         except (OSError, HTTPException, ValueError, AttributeError):
             detail = ""
         said = f" GitHub said: {detail}" if detail else ""
@@ -284,6 +313,17 @@ class GitHubClient:
     def _safe(self, text: str) -> str:
         """Text from GitHub, on one line, without control characters or the token."""
         return "".join(c if c.isprintable() else " " for c in text.replace(self._token, "[token]"))
+
+
+def _without_address(exc: GitHubError, path: str) -> GitHubError:
+    """The same failure in fixed words that name only `path`, without cause and context."""
+    if isinstance(exc, GitHubRefused):
+        return GitHubRefused(f"GitHub did not let evgraph read {path}.", status=exc.status)
+    if exc.status in (403, 429) or exc.__cause__ is None:  # a rate limit, or a redirect that was not followed
+        return GitHubError(str(exc), status=exc.status)
+    if exc.status is None:
+        return GitHubError("could not reach GitHub. Check the network and run the command again.")
+    return GitHubError(f"GitHub answered {exc.status} for {path}. Run the command again later.", status=exc.status)
 
 
 def _rate_limit_message(headers: Any) -> str:

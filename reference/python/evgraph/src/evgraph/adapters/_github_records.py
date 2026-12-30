@@ -205,7 +205,7 @@ def _environments(client: Any, repo: str) -> tuple[tuple[str, tuple[str, ...] | 
 
 
 def _attestations(client: Any, snapshot: ReleaseSnapshot, pool: ThreadPoolExecutor) -> AttestationsRead:
-    digests = [digest for _, digest in snapshot.files.digests if digest is not None]
+    digests = [file.digest for file in snapshot.files.release_files if file.digest is not None]
 
     def read(digest: str) -> OptionalRead:
         path = f"/repos/{snapshot.repo}/attestations/{quote(digest, safe=':')}"
@@ -214,7 +214,7 @@ def _attestations(client: Any, snapshot: ReleaseSnapshot, pool: ThreadPoolExecut
     reads = list(pool.map(read, digests[:MAX_ATTESTED_FILES]))
     found = [each.answer for each in reads if each.answer is not None]
     return AttestationsRead(
-        files=len(snapshot.files.digests),
+        files=len(snapshot.files.release_files),
         # A 404 can also hide the attestations from this token. After an answer for another file it does not.
         asked=sum(each.allowed for each in reads) if found else 0,
         refused=sum(not each.allowed for each in reads),

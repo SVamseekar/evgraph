@@ -38,8 +38,10 @@ form `vX.Y.Z`.
     a document are not opened.
   - If the repository has no security policy and no `SECURITY` file, evgraph looks
     in the owner's public `.github` repository, as it is today.
-  - Lockfiles and files on the release are known by their names only. Nothing is
-    downloaded from the release. Code owners are counted, not named.
+  - Lockfiles and files on the release are known by their names. For checksum files these
+    are names such as `checksums.txt`, `SHA256SUMS`, `sha256.sum` and `*.sha256sum`. From
+    the release, evgraph downloads only checksum files, to compare them as described
+    below. Code owners are counted, not named.
   - For a threat model, evgraph looks for the commit that last changed its text and
     for an approval of the pull request behind it.
   - If GitHub sends only part of the list of files, or a link or submodule could
@@ -90,8 +92,27 @@ form `vX.Y.Z`.
     only for scheduled runs of the workflow files that are there at the release.
   - A report needs a few more requests. In seven releases tried, it was 1 to 14
     requests out of 40 to 406 in all.
+- **Documents compared with records.** With a framework, `evgraph release` also compares
+  four kinds of documents and files with a record that their own text did not create. The
+  [README](README.md#documents-compared-with-records) says what each comparison shows and
+  what its limits are.
+  - A security policy that asks for reports through GitHub's private reporting, with
+    GitHub's setting of today. A policy that asks for a report by another way only, such
+    as an advisory sent by email, does not count.
+  - The SHA-256 values in the checksum files on the release, with those that GitHub
+    recorded. A match shows that the files are those that GitHub recorded, not who built
+    them.
+  - The code analysis tools that a secure coding standard names, with the workflow runs
+    of the released commit.
+  - The pull requests that a security decision record links to, with whether they were
+    merged before the release.
+
+  The report tells a disagreement, "nothing to compare" and "could not compare" apart.
+- **Another host.** For the content of checksum files, evgraph contacts
+  `release-assets.githubusercontent.com`, where GitHub keeps release files. It does so
+  only with a framework, and never sends the token there.
 - **`evgraph` now depends on `pyyaml>=6.0`**, to read workflow files.
-- 53 rules about a release. Six are about its history, changes and checks:
+- 57 rules about a release. Six are about its history, changes and checks:
   `release-history-continuous`, `change-has-pull-request`,
   `change-reviewed-by-second-person`, `approval-covers-merged-code`,
   `checks-passed-before-merge` and `release-checks-passed`. They say nothing about
@@ -126,13 +147,18 @@ form `vX.Y.Z`.
   `private-reporting-enabled`, `code-signed-by-person`, `release-immutable`,
   `attestation-listed-for-release-files` and
   `provenance-or-sbom-attestation-listed`.
-- The last 7 are about advisories, handled alerts and updates, and also speak only in
+- 7 more are about advisories, handled alerts and updates, and also speak only in
   a report by framework: `advisory-published`, `advisory-agrees-with-database`,
   `fixed-version-released`, `dependabot-alerts-handled`, `dependabot-alerts-fixed`,
   `dependency-update-merged` and `build-tool-update-merged`.
+- The last 4 compare documents and files with records, and also speak only in a report
+  by framework: `security-policy-agrees-with-setting`,
+  `checksum-file-agrees-with-github`, `coding-standard-tool-ran` and
+  `security-decision-change-merged`.
 - **With a framework, plain `--gate` now also fails when a document or file was not
-  found, or when a rule about security tools, settings, signatures, advisories or
-  alerts is not met**, which is so for nearly every release. Leave rules out with
+  found, when a rule about security tools, settings, signatures, advisories or
+  alerts is not met, or when one that compares documents with GitHub's records is not
+  met**, which is so for nearly every release. Leave rules out with
   `--ignore RULE`, or use `--framework none`. Each of the 11 rules about security tools
   and tests is not met when its answer is "not there", for example when evgraph
   recognized no tool of its list. A scan step that failed is "could not tell", which
@@ -147,6 +173,9 @@ form `vX.Y.Z`.
 
   The two rules about updates never fail plain `--gate`. If evgraph recognizes no
   update, they answer "could not tell".
+
+  Each of the four rules that compare is not met when the record disagrees, and also when
+  there is nothing to compare. "Could not compare" fails only `--gate --strict`.
 - **The first six rules always answer for a release**, so silence never hides
   missing evidence. Two effects on the gate:
   - A release without any changes fails `--gate`. The four rules about changes
@@ -156,13 +185,15 @@ form `vX.Y.Z`.
   - A first release fails `--gate --strict`, because
     `release-history-continuous` has no earlier release to compare with. With a
     framework, plain `--gate` also fails when a document or file was not found, or
-    a rule about security tools, settings, signatures, advisories or alerts is not met,
-    as described above.
+    a rule about security tools, settings, signatures, advisories or alerts, or one that
+    compares documents with GitHub's records, is not met, as described above.
 - **`evgraph-ssdf`**, a fifth package: NIST SSDF 1.1 as a framework pack. It
   holds data only. With it installed, `evgraph release` reports by the 42 tasks
   of the SSDF. Rules are linked to 30 tasks. For 21 of these the report can show
-  something that GitHub itself recorded, and for RV.2.1 that GitHub's reviewed
-  database agrees with an advisory; the other 8 can only say "Found only". For the
+  something that GitHub itself recorded, and for PW.1.2, PW.5.1 and RV.1.3 that a
+  document agrees with a record. The other 6 can only say "Found only". One of them is
+  RV.2.1: GitHub's reviewed database is often filled from the project's own advisory, so
+  that the two agree is no independent confirmation. For the
   last 12 tasks the report says that they cannot be seen in a repository.
   For PW.7.2 the report also shows approvals that do not cover the last commit
   of a pull request, as a related line that does not change the status. NIST did

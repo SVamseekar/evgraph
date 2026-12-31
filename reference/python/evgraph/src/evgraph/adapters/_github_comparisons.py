@@ -82,12 +82,24 @@ class ChecksumComparison:
 
 
 @dataclass(frozen=True)
+class UnreadLanguage:
+    """A language of the SBOM files with a lockfile that evgraph can read by its kind, but did not read."""
+
+    kind: str  # package type
+    lockfiles: tuple[str, ...]  # those that were not read
+    components: int  # with an exact version, and without the project itself
+    no_version: int
+
+
+@dataclass(frozen=True)
 class SbomComparison:
     result: str
     files: int
     read: int
     locked: dict[str, str]  # package type to the path of the lockfile that was read for it
     unread_lockfiles: tuple[str, ...]
+    refused_lockfiles: tuple[str, ...]  # those of them that GitHub did not show
+    unread_languages: tuple[UnreadLanguage, ...]
     lockfiles: dict[str, int]  # how many the repository has for each package type
     compared: tuple[SbomCompared, ...]
 
@@ -271,26 +283,51 @@ def _wanted_sboms(listed: list[ReleaseFile]) -> list[ReleaseFile]:
     return wanted
 
 
-def _read_locked(client: Any, repo: str, file: Lockfile) -> Locked | None:
-    """What a lockfile in the top folder says. None if GitHub refused it or evgraph cannot read it."""
+def _read_locked(client: Any, repo: str, file: Lockfile) -> OptionalRead:
+    """What a lockfile in the top folder says, as Locked. The answer is None if evgraph cannot read the file."""
     if file.path not in LOCKFILE_KINDS or file.is_link or file.size is None or file.size > MAX_LOCKFILE_BYTES:
-        return None
+        return OptionalRead(True, None)
     # Not by GraphQL, which cuts a text above 512 kB.
-    blob = read_optional(lambda: client.get(f"/repos/{repo}/git/blobs/{file.blob}"), None).answer
-    if blob is None:
-        return None
+    found = read_optional(lambda: client.get(f"/repos/{repo}/git/blobs/{file.blob}"), None)
+    if not found.allowed:
+        return found
+    blob = found.answer
     content = base64.b64decode(blob["content"])
     if blob["encoding"] != "base64" or len(content) != blob["size"]:
         raise ValueError("the content of a file did not come whole")
     try:
-        return read_lockfile(file.path, content.decode("utf-8"))
+        return OptionalRead(True, read_lockfile(file.path, content.decode("utf-8")))
     except UnicodeDecodeError:
-        return None
+        return OptionalRead(True, None)
 
 
 def _lockfile_counts(files: FilesRead) -> dict[str, int]:
     kinds = [lockfile_kind(posixpath.basename(file.path)) for file in files.lockfiles]
     return dict(Counter(kind for kind in kinds if kind is not None))
+
+
+def _unread_languages(
+    sbom: Sbom, locked: dict[str, Locked], compared: list[SbomCompared], unread: list[str]
+) -> tuple[UnreadLanguage, ...]:
+    """The languages of the SBOM that have one of these lockfiles, also if another lockfile was compared."""
+    of_kind: dict[str, list[str]] = {}
+    for path in unread:
+        if path in LOCKFILE_KINDS:
+            of_kind.setdefault(LOCKFILE_KINDS[path], []).append(path)
+    # Against a lockfile without entries, every component is one that it does not have.
+    nothing = Locked({}, frozenset())
+    rest = compare_sbom(sbom, {kind: nothing for kind in of_kind if kind not in locked})
+    by_kind = {each.kind: each for each in (*compared, *rest)}
+    return tuple(
+        UnreadLanguage(
+            kind,
+            tuple(paths),
+            components=found.agree + len(found.other_version) + len(found.not_locked) + found.not_compared,
+            no_version=found.no_version,
+        )
+        for kind, paths in of_kind.items()
+        if (found := by_kind.get(kind)) is not None
+    )
 
 
 def _sbom_files(client: Any, repo: str, files: FilesRead) -> SbomComparison:
@@ -302,12 +339,14 @@ def _sbom_files(client: Any, repo: str, files: FilesRead) -> SbomComparison:
         top = [file for file in top if file.path != "go.sum"]
 
     # Nothing is asked for that has nothing to be compared with.
-    found = _in_parallel(lambda file: _read_locked(client, repo, file), top) if wanted else [None] * len(top)
+    found = _in_parallel(lambda file: _read_locked(client, repo, file), top if wanted else [])
     locked: dict[str, Locked] = {}
     paths: dict[str, str] = {}
     for file, lock in zip(top, found):
-        if lock is not None and LOCKFILE_KINDS[file.path] not in locked:
-            locked[LOCKFILE_KINDS[file.path]], paths[LOCKFILE_KINDS[file.path]] = lock, file.path
+        if lock.answer is not None and LOCKFILE_KINDS[file.path] not in locked:
+            locked[LOCKFILE_KINDS[file.path]], paths[LOCKFILE_KINDS[file.path]] = lock.answer, file.path
+    read_paths = {file.path for file, lock in zip(top, found) if lock.answer is not None}
+    unread = [file.path for file in top if file.path not in read_paths]
 
     def read(file: ReleaseFile) -> Sbom | None:
         text = _release_text(client, repo, file, "an SBOM file")
@@ -319,6 +358,7 @@ def _sbom_files(client: Any, repo: str, files: FilesRead) -> SbomComparison:
         for kind, of_kind in sbom.parts.items():
             parts.setdefault(kind, set()).update(of_kind)
     together = Sbom(parts, frozenset().union(*(sbom.own for sbom in sboms)))
+    compared = compare_sbom(together, locked)
     if listed and not wanted:
         result = "did-not-look"
     else:
@@ -328,9 +368,11 @@ def _sbom_files(client: Any, repo: str, files: FilesRead) -> SbomComparison:
         files=len(listed),
         read=len(sboms),
         locked=paths,
-        unread_lockfiles=tuple(file.path for file, lock in zip(top, found) if lock is None),
+        unread_lockfiles=tuple(unread),
+        refused_lockfiles=tuple(file.path for file, lock in zip(top, found) if not lock.allowed),
+        unread_languages=_unread_languages(together, locked, compared, unread),
         lockfiles=_lockfile_counts(files),
-        compared=tuple(compare_sbom(together, locked)),
+        compared=tuple(compared),
     )
 
 
@@ -386,8 +428,6 @@ def _code_owners(client: Any, snapshot: ReleaseSnapshot) -> CodeOwnerComparison:
         return CodeOwnerComparison("did-not-look", file.path, ())
     # Which approvals count is for the rule to say.
     approved = [pull for pull in snapshot.pulls if any(review.state == "APPROVED" for review in pull.reviews)]
-    if not any(line.owners for line in lines):
-        approved = []
     files = _files_of_pulls(client, snapshot.repo, approved)
     owners = owners_by_path(lines, (path for each in files if each is not None for path in each[0]))
     pulls = tuple(_owned_pull(pull, each, owners) for pull, each in zip(approved, files))

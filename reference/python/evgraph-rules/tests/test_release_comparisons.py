@@ -29,6 +29,7 @@ from release_graphs import (
     pull,
     release_graph,
     review,
+    unread_language,
 )
 
 MET, NOT_MET, UNKNOWN = Outcome.EXPECTATION_MET, Outcome.EXPECTATION_NOT_MET, Outcome.INCONCLUSIVE
@@ -208,6 +209,23 @@ MISSING_1 = (
 )
 NO_COMPONENT = "evgraph recognized no component with an exact version to compare with Cargo.lock"
 
+NPM_LOCK, SHRINKWRAP = "package-lock.json", "npm-shrinkwrap.json"
+
+
+def unread(*languages, refused=(), **more):
+    names = [name for each in languages for name in each["lockfiles"]]
+    return {"unread_lockfiles": names, "refused_lockfiles": refused, "unread_languages": languages, **more}
+
+
+UNREAD_NPM = unread_language("npm", NPM_LOCK, components=3)
+NPM_3 = "Evgraph did not compare 3 npm components in the SBOM, because it did not read package-lock.json"
+NPM_AGREES = compared_language("npm", NPM_LOCK, agree=2, lockfiles=2)
+TWO_NPM = unread_language("npm", SHRINKWRAP, components=2)
+NPM_2 = (
+    "2 of 2 npm components in the SBOM have the version in package-lock.json. "
+    "Evgraph did not read npm-shrinkwrap.json, another npm lockfile in the top folder, which may have other versions"
+)
+
 ITS_CAUSE = (
     "its name stands for a package from a folder, a replaced module, a package without an exact version, the project or "
     "a member of its workspace"
@@ -250,6 +268,28 @@ SBOMS = [
      f"{ALL_RUST}. 1 Python component in the SBOM could not be compared: in uv.lock, {ITS_CAUSE}"),
     # What evgraph did not see does not change what it read.
     (sbom_graph(RUST, unread_lockfiles=["yarn.lock"], listing=CUT), MET, None, ALL_RUST),
+    # But a lockfile that evgraph could have read is named if the SBOM has components of its language.
+    (sbom_graph(RUST, **unread(UNREAD_NPM)), UNKNOWN, DID_NOT, f"{ALL_RUST}. {NPM_3}"),
+    (sbom_graph(RUST, **unread(UNREAD_NPM, refused=[NPM_LOCK])), UNKNOWN, NOT_SHOWN, f"{ALL_RUST}. {NPM_3}"),
+    (sbom_graph(RUST, **unread(UNREAD_NPM), files=2), UNKNOWN, DID_NOT,
+     f"{ALL_RUST}. {NPM_3}. Evgraph did not read 1 of 2 SBOM files"),
+    (sbom_graph(RUST, **unread(unread_language("npm", SHRINKWRAP, NPM_LOCK, components=1, no_version=2),
+                               refused=[NPM_LOCK])), UNKNOWN, DID_NOT,
+     f"{ALL_RUST}. Evgraph did not compare 1 npm component in the SBOM, because it did not read npm-shrinkwrap.json and "
+     "package-lock.json. 2 more name no exact version"),
+    (sbom_graph(RUST, **unread(unread_language("npm", NPM_LOCK, no_version=1))), UNKNOWN, DID_NOT,
+     f"{ALL_RUST}. 1 npm component in the SBOM names no exact version, and evgraph did not read package-lock.json"),
+    (sbom_graph(RUST, **unread(UNREAD_NPM, unread_language("Python", "uv.lock", components=1), refused=["uv.lock"])),
+     UNKNOWN, DID_NOT,
+     f"{ALL_RUST}. {NPM_3}. Evgraph did not compare 1 Python component in the SBOM, because it did not read uv.lock"),
+    (sbom_graph(DIFFER, **unread(UNREAD_NPM)), NOT_MET, None, f"{DIFFER_31}. {NPM_3}"),
+    (sbom_graph(MISSING, **unread(UNREAD_NPM)), UNKNOWN, DID_NOT, f"{MISSING_1}. {NPM_3}"),
+    (sbom_graph(DIFFER, listing=CUT, **unread(UNREAD_NPM, refused=[NPM_LOCK])), UNKNOWN, DID_NOT,
+     DIFFER_31 + f", which a lockfile that evgraph did not see may explain, because {WHY_CUT}. {NPM_3}"),
+    (sbom_graph(NPM_AGREES, **unread(TWO_NPM)), UNKNOWN, DID_NOT, NPM_2),
+    (sbom_graph(NPM_AGREES, **unread(TWO_NPM, refused=[SHRINKWRAP])), UNKNOWN, NOT_SHOWN, NPM_2),
+    (sbom_graph(NPM_AGREES, DIFFER, **unread(TWO_NPM)), NOT_MET, None,
+     NPM_2.replace(". Evgraph", f". {DIFFER_31}. Evgraph")),
     (sbom_graph(DIFFER), NOT_MET, None, DIFFER_31),
     (sbom_graph(python("a 1", "b 2", other=2)), NOT_MET, None,
      "0 of 2 Python components in the SBOM have the version in uv.lock; not so: a 1 and b 2"),
@@ -296,6 +336,12 @@ SBOMS = [
      "Could not compare: evgraph did not read uv.lock"),
     (sbom_graph(read=0, locked=(), unread_lockfiles=["pdm.lock", "yarn.lock"]), UNKNOWN, DID_NOT,
      "Could not compare: evgraph did not read pdm.lock and yarn.lock"),
+    (sbom_graph(read=0, locked=(), unread_lockfiles=["uv.lock"], refused_lockfiles=["uv.lock"]), UNKNOWN, NOT_SHOWN,
+     "Could not compare: evgraph did not read uv.lock"),
+    (sbom_graph(read=0, locked=(), unread_lockfiles=["uv.lock", "yarn.lock"], refused_lockfiles=["uv.lock"]), UNKNOWN,
+     DID_NOT, "Could not compare: evgraph did not read uv.lock and yarn.lock"),
+    (sbom_graph(unread_lockfiles=["go.mod"], refused_lockfiles=["go.mod"]), UNKNOWN, NOT_SHOWN,
+     f"Could not compare: evgraph did not read go.mod, and in the SBOM, {NO_COMPONENT}"),
     (sbom_graph(read=0, locked=()), NOT_MET, NOT_THERE,
      "Evgraph found no lockfile in the top folder to compare with the SBOM"),
     (sbom_graph(read=0, locked=(), files=2), NOT_MET, NOT_THERE,

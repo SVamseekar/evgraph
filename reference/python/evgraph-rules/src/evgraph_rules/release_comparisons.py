@@ -107,7 +107,9 @@ class ChecksumFileAgreesWithGitHubRule(_ComparisonRule):
 class SbomAgreesWithLockfileRule(_ComparisonRule):
     """The components in the SBOM files of the release have the versions in the lockfile, for each language compared.
 
-    It does not show that the SBOM names every component, or that the release was built with the lockfile.
+    It is open if evgraph did not read a lockfile that it could have compared with components in the SBOM, also if
+    another one agrees. It does not show that the SBOM names every component, or that the release was built with the
+    lockfile.
     """
 
     id = "sbom-agrees-with-lockfile"
@@ -125,15 +127,15 @@ class SbomAgreesWithLockfileRule(_ComparisonRule):
                 why = f"Could not tell whether there is a lockfile to compare, because {PARTIAL_LISTING}"
                 return did_not_look(why), [listing]
             return not_there(f"Evgraph found no lockfile in the top folder to compare with {sbom}"), [lookup]
+        judge_unread = self._judge_unread(found["unread_lockfiles"], found)
         if not found["locked"] and found["result"] != "did-not-look":
-            unread = listed(found["unread_lockfiles"])
-            return did_not_look(f"{_COULD_NOT}evgraph did not read {unread}"), [lookup]
+            return judge_unread(f"{_COULD_NOT}evgraph did not read {listed(found['unread_lockfiles'])}"), [lookup]
         if not found["read"]:
             return did_not_look(f"{_COULD_NOT}evgraph did not read {_count(found['files'], 'SBOM file')}"), [lookup]
         unread = found["files"] - found["read"]
         rest = f". Evgraph did not read {unread} of {found['files']} SBOM files" if unread else ""
         if any(self._compared(language) or language["not_compared"] for language in found["languages"]):
-            return self._compare(found["languages"], sbom, rest, lookup, listing if is_cut else None)
+            return self._compare(found, sbom, rest, lookup, listing if is_cut else None)
 
         none = (
             f"in {sbom}, evgraph recognized no component with an exact version to compare with "
@@ -143,8 +145,13 @@ class SbomAgreesWithLockfileRule(_ComparisonRule):
             return did_not_look(f"{_COULD_NOT}{PARTIAL_LISTING}, and {none}"), [lookup, listing]
         if found["unread_lockfiles"]:
             names = listed(found["unread_lockfiles"])
-            return did_not_look(f"{_COULD_NOT}evgraph did not read {names}, and {none}"), [lookup]
+            return judge_unread(f"{_COULD_NOT}evgraph did not read {names}, and {none}"), [lookup]
         return (did_not_look(_COULD_NOT + none) if unread else not_there(_NOTHING + none)), [lookup]
+
+    @staticmethod
+    def _judge_unread(names: list[str], found: dict) -> Callable[[str], Answer]:
+        """The reason is that GitHub did not show the lockfiles only if that is so for all of these."""
+        return not_shown if set(names) <= set(found["refused_lockfiles"]) else did_not_look
 
     @staticmethod
     def _compared(language: dict) -> int:
@@ -152,9 +159,13 @@ class SbomAgreesWithLockfileRule(_ComparisonRule):
         return language["agree"] + language["other_version"] + language["not_locked"]
 
     def _compare(
-        self, languages: list[dict], sbom: str, rest: str, lookup: EvidenceNode, cut_listing: EvidenceNode | None
+        self, found: dict, sbom: str, rest: str, lookup: EvidenceNode, cut_listing: EvidenceNode | None
     ) -> Cited:
-        """One sentence for each language. The weakest answer counts: not met, then could not tell, then met."""
+        """One sentence for each language, and one for each with an unread lockfile that evgraph could have compared.
+
+        The weakest answer counts: not met, then could not tell, then met.
+        """
+        languages, unread_languages = found["languages"], found["unread_languages"]
         sentences = []
         differs = is_open = is_hidden = False
         for each in sorted(languages, key=lambda each: not self._compared(each)):  # those not compared stand last
@@ -182,13 +193,33 @@ class SbomAgreesWithLockfileRule(_ComparisonRule):
                 was = "was" if not_compared == 1 else "were"
                 sentence += f". {not_compared} more {was} not compared: {self._why_not_compared(each)}"
             sentences.append(sentence)
+        compared = {each["language"] for each in languages}
+        sentences += [self._unread_sentence(each, sbom, each["language"] in compared) for each in unread_languages]
         statement = ". ".join(sentences) + rest
         if is_hidden:
             return did_not_look(statement), [lookup, cut_listing]
+        if unread_languages and not differs:
+            unread = [name for each in unread_languages for name in each["lockfiles"]]
+            return self._judge_unread(unread, found)(statement), [lookup]
         if rest and not any(self._compared(each) for each in languages):
             return did_not_look(statement), [lookup]
         judge = speaks_against if differs else left_open if is_open else met
         return judge(statement), [lookup]
+
+    @staticmethod
+    def _unread_sentence(language: dict, sbom: str, is_compared: bool) -> str:
+        """What evgraph did not compare, or not with every lockfile, because it did not read one."""
+        names, count, no_version = listed(language["lockfiles"]), language["components"], language["no_version"]
+        component = f"{language['language']} component"
+        if is_compared:
+            another = f"another {language['language']} lockfile in the top folder"
+            return f"Evgraph did not read {names}, {another}, which may have other versions"
+        name = "names" if no_version == 1 else "name"
+        if not count:
+            no_exact = f"{_count(no_version, component)} in {sbom} {name} no exact version"
+            return f"{no_exact}, and evgraph did not read {names}"
+        text = f"Evgraph did not compare {_count(count, component)} in {sbom}, because it did not read {names}"
+        return f"{text}. {no_version} more {name} no exact version" if no_version else text
 
     @staticmethod
     def _why_not_compared(language: dict) -> str:

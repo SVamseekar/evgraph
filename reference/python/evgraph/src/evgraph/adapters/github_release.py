@@ -120,17 +120,22 @@ Hidden comments in documents do not count.
   none if it read no lockfile. "did-not-look" means that it downloads none of them for their size or form, and so read
   no lockfile either. "locked" holds the paths of the lockfiles that were compared, one for each language: go.mod,
   npm-shrinkwrap.json or package-lock.json, Cargo.lock, poetry.lock or uv.lock. If the top folder has both files of a
-  language, only the first of them is compared, in this order, and the other is not named. "unread_lockfiles" holds
-  the names of others in the top folder that evgraph knows and did not read, for any reason. "languages" holds one
-  entry for each language that both have: "language", "lockfile", "lockfiles" for how many of that language the
-  repository has in all folders, and five numbers of components: "agree", "other_version" if the lockfile has the name
-  with other versions only, "not_locked" if it has no entry with the name, "no_version" if the SBOM names no exact
-  version, and "not_compared" if the lockfile does not settle the version: it has the package from a folder or without
-  an exact version, it is the version of a Go module before a replacement, or the lockfile has another version under
-  the name of the project or of a member of its workspace. "examples" names at most 3 of "other_version" and
-  "not_locked", in this order. The project itself, the members of its workspace and Go's standard library are left
-  out, unless the lockfile has the name from elsewhere too. What the SBOM says that it is about is also left out if
-  the lockfile does not have that name. A replaced Go module has the new version under both names.
+  language and evgraph could read both, only the first of them is compared, in this order, and the other is not named.
+  "unread_lockfiles" holds the names of others in the top folder that evgraph knows and did not read, for any reason,
+  and "refused_lockfiles" those of them that GitHub did not show. "unread_languages" holds one entry for each language
+  of the SBOM with a lockfile in the top folder that is of one of these six kinds and was not read, also if another
+  lockfile of the language was compared: "language", "lockfiles" for the names of the unread ones, "components" for
+  how many the SBOM has with an exact version, and "no_version" for how many it has only without one; what the SBOM
+  says that it is about and Go's standard library do not count. "languages" holds one entry for each language that
+  both have: "language", "lockfile", "lockfiles" for how many of that language the repository has in all folders, and
+  five numbers of components: "agree", "other_version" if the lockfile has the name with other versions only,
+  "not_locked" if it has no entry with the name, "no_version" if the SBOM names no exact version, and "not_compared"
+  if the lockfile does not settle the version: it has the package from a folder or without an exact version, it is the
+  version of a Go module before a replacement, or the lockfile has another version under the name of the project or of
+  a member of its workspace. "examples" names at most 3 of "other_version" and "not_locked", in this order. The
+  project itself, the members of its workspace and Go's standard library are left out, unless the lockfile has the
+  name from elsewhere too. What the SBOM says that it is about is also left out if the lockfile does not have that
+  name. A replaced Go module has the new version under both names.
   Cargo.lock does not tell members from other crates in a folder: they are left out in the version that it names, and
   else "not_compared".
 - "code-owner-comparison": who owns the files of the pull requests that somebody approved, by the CODEOWNERS file at the
@@ -377,8 +382,18 @@ def _sbom_attributes(found: SbomComparison) -> dict:
         "read": found.read,
         "locked": sorted(found.locked.values()),
         "unread_lockfiles": [clean_text(name) for name in found.unread_lockfiles],
+        "refused_lockfiles": [clean_text(name) for name in found.refused_lockfiles],
         "languages": [
             _language_attributes(each, found.locked[each.kind], found.lockfiles[each.kind]) for each in found.compared
+        ],
+        "unread_languages": [
+            {
+                "language": _LANGUAGES[each.kind],
+                "lockfiles": list(each.lockfiles),  # fixed names
+                "components": each.components,
+                "no_version": each.no_version,
+            }
+            for each in found.unread_languages
         ],
     }
 

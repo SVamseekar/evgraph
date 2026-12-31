@@ -300,6 +300,22 @@ def test_an_sbom_that_agrees_with_the_lockfile_is_cross_checked(report):
     assert said.endswith("Found and cross-checked. Does not show that the list is complete or correct.")
 
 
+def test_an_unread_lockfile_beside_one_that_agrees_is_only_found(report):
+    def change(routes):
+        fakes.add_files(routes, {
+            "go.mod": "module github.com/o/r\n\nrequire example.org/a v1.0.0\n", "package-lock.json": "<<<<<<< HEAD",
+        })
+        parts = [{"purl": "pkg:golang/example.org/a@v1.0.0"}, {"purl": "pkg:npm/x@2.0.0"}]
+        fakes.add_release_texts(routes, {"r.cdx.json": json.dumps({"bomFormat": "CycloneDX", "components": parts})})
+
+    said = tasks(report(change))["PS.3.2"]
+    assert (
+        "1 of 1 Go component in the SBOM has the version in go.mod. Evgraph did not compare 1 npm component in the "
+        f"SBOM, because it did not read package-lock.json {TODAY}."
+    ) in said
+    assert said.endswith("Found only. Does not show that the list is complete or correct.")
+
+
 def test_an_sbom_that_disagrees_with_the_lockfile_is_only_found(report):
     said = tasks(report(sbom_with("example.org/a@v2.0.0")))["PS.3.2"]
     assert "named like an SBOM: r.cdx.json" in said

@@ -167,7 +167,9 @@ by convention.
   These rules are "not met" when the record disagrees, and also when there is nothing to
   compare. When evgraph did not see all it needed, the finding is inconclusive. That is so
   for `package-site-names-repository` unless the scan was asked to read PyPI and npm, with
-  `--package-sites` or `package_sites=True`. It checks no signature.
+  `--package-sites` or `package_sites=True`. It checks no signature. It is also so for
+  `sbom-agrees-with-lockfile` when no component disagrees, but evgraph did not read a lockfile
+  of a language that the SBOM names components of, even if another lockfile agrees.
 
   The first six rules always answer for a release. When evidence is missing, the
   finding has a `reason`, such as `NOT_THERE` for a release without changes or

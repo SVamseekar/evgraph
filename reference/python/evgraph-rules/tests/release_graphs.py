@@ -90,7 +90,17 @@ def compared_language(language="Rust", lockfile="Cargo.lock", *examples, agree=0
     }
 
 
-def compared_sbom(*languages, files=1, read=1, locked=("Cargo.lock",), unread_lockfiles=(), result=None) -> dict:
+def unread_language(language="npm", *lockfiles, components=0, no_version=0) -> dict:
+    """An entry of "unread_languages" in the lookup "sbom-comparison"."""
+    return {
+        "language": language, "lockfiles": list(lockfiles), "components": components, "no_version": no_version,
+    }
+
+
+def compared_sbom(
+    *languages, files=1, read=1, locked=("Cargo.lock",), unread_lockfiles=(), refused_lockfiles=(),
+    unread_languages=(), result=None,
+) -> dict:
     """The lookup "sbom-comparison"."""
     return {
         "result": result or ("looked" if read == files else "incomplete"),
@@ -98,6 +108,8 @@ def compared_sbom(*languages, files=1, read=1, locked=("Cargo.lock",), unread_lo
         "read": read,
         "locked": list(locked),
         "unread_lockfiles": list(unread_lockfiles),
+        "refused_lockfiles": list(refused_lockfiles),
+        "unread_languages": list(unread_languages),
         "languages": list(languages),
         "as_of": "scan",
     }

@@ -290,14 +290,17 @@ def sboms_of(files, texts, change=None, **options):
 LOCK = {"Cargo.lock": cargo(a="1.0.0", b="2.0.0")}
 LOCK_BLOB = f"/repos/o/r/git/blobs/{blob_id('Cargo.lock')}"
 ONE = {"app.cdx.json": sbom("pkg:cargo/a@1.0.0")}
-NOTHING_COMPARED = {"locked": [], "unread_lockfiles": [], "languages": []}
+NOTHING_COMPARED = {
+    "locked": [], "unread_lockfiles": [], "refused_lockfiles": [], "languages": [], "unread_languages": [],
+}
 
 
 def test_an_sbom_is_compared():
     purls = ("pkg:cargo/a@1.0.0", "pkg:cargo/b@2.1.0", "pkg:cargo/c@1.0.0", "pkg:cargo/d", "pkg:npm/e@1.0.0")
     found, asked = sboms_of({**LOCK, "src/Cargo.lock": "", "docs/yarn.lock": ""}, {"app.cdx.json": sbom(*purls)})
     assert found == {
-        "result": "looked", "files": 1, "read": 1, "locked": ["Cargo.lock"], "unread_lockfiles": [], "languages": [{
+        "result": "looked", "files": 1, "read": 1, "locked": ["Cargo.lock"], "unread_lockfiles": [],
+        "refused_lockfiles": [], "unread_languages": [], "languages": [{
             "language": "Rust", "lockfile": "Cargo.lock", "lockfiles": 2, "agree": 1, "other_version": 1,
             "not_locked": 1, "no_version": 1, "not_compared": 0, "examples": ["b 2.1.0", "c 1.0.0"],
         }], "as_of": "scan",
@@ -344,7 +347,8 @@ def test_other_lockfiles_count_for_this_comparison_only(path):
 
 def test_the_names_of_unread_lockfiles_are_cleaned():
     snapshot = SimpleNamespace(result="incomplete", files=1, read=0, locked={}, lockfiles={}, compared=(),
-                               unread_lockfiles=("jo@example.org", "a\x1b[31mb"))
+                               unread_lockfiles=("jo@example.org", "a\x1b[31mb"), refused_lockfiles=(),
+                               unread_languages=())
     assert _sbom_attributes(snapshot)["unread_lockfiles"] == ["[email removed]", "a[31mb"]
 
 
@@ -369,16 +373,16 @@ def test_no_sbom_or_no_lockfile():
     assert sboms_of({"src/Cargo.lock": ""}, ONE) == ({**nothing, "result": "incomplete", "files": 1}, [])
 
 
-@pytest.mark.parametrize("files, change", [
-    ({"Cargo.lock": "x"}, None),
-    ({"Cargo.lock": "x"}, lambda routes: routes.update({LOCK_BLOB: blob(b"\xff")})),
-    (LOCK, lambda routes: routes.update({LOCK_BLOB: refused(BY_INTEGRATION)})),
-    (LOCK, lambda routes: routes.update({LOCK_BLOB: not_found()})),
+@pytest.mark.parametrize("files, change, refused_files", [
+    ({"Cargo.lock": "x"}, None, []),
+    ({"Cargo.lock": "x"}, lambda routes: routes.update({LOCK_BLOB: blob(b"\xff")}), []),
+    (LOCK, lambda routes: routes.update({LOCK_BLOB: refused(BY_INTEGRATION)}), ["Cargo.lock"]),
+    (LOCK, lambda routes: routes.update({LOCK_BLOB: not_found()}), ["Cargo.lock"]),
 ], ids=["form", "no-text", "403", "404"])
-def test_a_lockfile_that_was_not_read(files, change):
+def test_a_lockfile_that_was_not_read(files, change, refused_files):
     found, asked = sboms_of(files, ONE, change)
     assert found == {"result": "incomplete", "files": 1, "read": 0, **NOTHING_COMPARED,
-                     "unread_lockfiles": ["Cargo.lock"], "as_of": "scan"}
+                     "unread_lockfiles": ["Cargo.lock"], "refused_lockfiles": refused_files, "as_of": "scan"}
     assert asked == [LOCK_BLOB]
 
 
@@ -387,6 +391,77 @@ def test_a_lockfile_that_evgraph_does_not_ask_for():
     for options in ({"links": {"Cargo.lock": "x"}}, {"extra": [entry]}, {"files": {"yarn.lock": ""}}):
         found, asked = sboms_of(options.pop("files", {}), ONE, **options)
         assert (len(found["unread_lockfiles"]), asked) == (1, [])
+
+
+GO = {"go.mod": "module m\nrequire x.org/a v1.0.0"}
+MERGE = '<<<<<<< HEAD\n{"packages": {}}\n>>>>>>> x\n'
+NPM_BLOB = f"/repos/o/r/git/blobs/{blob_id('package-lock.json')}"
+GO_AND_NPM = {"a.cdx.json": sbom("pkg:golang/x.org/a@v1.0.0", "pkg:npm/x@2.0.0", "pkg:npm/X@2.0.0", "pkg:npm/y")}
+UNREAD_NPM = [{"language": "npm", "lockfiles": ["package-lock.json"], "components": 1, "no_version": 1}]
+
+
+@pytest.mark.parametrize("lockfile, options, refused_files", [
+    ({"package-lock.json": MERGE}, {}, []),
+    ({}, {"links": {"package-lock.json": "x"}}, []),
+    ({}, {"extra": [{"path": "package-lock.json", "mode": "100644", "type": "blob", "sha": sha("x"),
+                     "size": 10_000_001}]}, []),
+    ({"package-lock.json": '{"packages": {}}'},
+     {"change": lambda routes: routes.update({NPM_BLOB: refused(BY_INTEGRATION)})}, ["package-lock.json"]),
+], ids=["form", "link", "size", "403"])
+def test_an_unread_lockfile_beside_one_that_agrees_is_recorded(lockfile, options, refused_files):
+    found, _ = sboms_of({**GO, **lockfile}, GO_AND_NPM, **options)
+    assert [(each["language"], each["agree"]) for each in found["languages"]] == [("Go", 1)]
+    assert found["unread_languages"] == UNREAD_NPM
+    assert found["refused_lockfiles"] == refused_files
+
+
+def test_an_unread_lockfile_without_components_of_its_language_changes_nothing():
+    files = {**GO, "package-lock.json": MERGE}
+    for purls, own in (((), None), (("pkg:npm/me@1.0.0",), "pkg:npm/me@1.0.0")):  # the project itself is left out
+        text = json.dumps({
+            "bomFormat": "CycloneDX", "metadata": {"component": {"purl": own}},
+            "components": [{"purl": purl} for purl in ("pkg:golang/x.org/a@v1.0.0", *purls)],
+        })
+        found, _ = sboms_of(files, {"a.cdx.json": text})
+        assert (found["unread_lockfiles"], found["unread_languages"]) == (["package-lock.json"], [])
+
+
+def test_lockfiles_that_evgraph_never_reads_have_no_entry():
+    found, _ = sboms_of({**GO, "yarn.lock": "", "pnpm-lock.yaml": ""}, GO_AND_NPM)
+    assert (found["unread_lockfiles"], found["unread_languages"]) == (["pnpm-lock.yaml", "yarn.lock"], [])
+
+
+NPM_LOCK = json.dumps({"packages": {"node_modules/a": {"version": "1.0.0"}}})
+
+
+@pytest.mark.parametrize("files, purl, language, used, unread", [
+    ({"npm-shrinkwrap.json": MERGE, "package-lock.json": NPM_LOCK}, "pkg:npm/a@1.0.0", "npm", "package-lock.json",
+     "npm-shrinkwrap.json"),
+    ({"poetry.lock": "x", "uv.lock": cargo(a="1.0.0").replace('"registry+x"', '{ registry = "x" }')},
+     "pkg:pypi/a@1.0.0", "Python", "uv.lock", "poetry.lock"),
+    ({"poetry.lock": cargo(a="1.0.0").replace('source = "registry+x"\n', ""), "uv.lock": "x"},
+     "pkg:pypi/a@1.0.0", "Python", "poetry.lock", "uv.lock"),
+])
+def test_the_unread_one_of_two_lockfiles_of_a_language_is_recorded(files, purl, language, used, unread):
+    found, _ = sboms_of(files, {"a.cdx.json": sbom(purl)})
+    assert [(each["lockfile"], each["agree"]) for each in found["languages"]] == [(used, 1)]
+    assert found["unread_languages"] == [
+        {"language": language, "lockfiles": [unread], "components": 1, "no_version": 0}]
+
+
+def test_an_unread_lockfile_beside_one_that_leaves_all_components_out_changes_nothing():
+    """The other lockfile shows that the only npm component is a member of the workspace."""
+    lock = json.dumps({"packages": {"": {"workspaces": ["packages/*"]}, "packages/a": {"name": "a"}}})
+    files = {**GO, "npm-shrinkwrap.json": MERGE, "package-lock.json": lock}
+    found, _ = sboms_of(files, {"a.cdx.json": sbom("pkg:golang/x.org/a@v1.0.0", "pkg:npm/a@1.0.0")})
+    assert found["locked"] == ["go.mod", "package-lock.json"]
+    assert found["unread_languages"] == []
+
+
+def test_two_unread_lockfiles_of_a_language():
+    files = {**GO, "npm-shrinkwrap.json": MERGE, "package-lock.json": MERGE}
+    (language,) = sboms_of(files, GO_AND_NPM)[0]["unread_languages"]
+    assert language["lockfiles"] == ["npm-shrinkwrap.json", "package-lock.json"]
 
 
 @pytest.mark.parametrize("error", [GitHubError("slow down", status=429), GitHubError("could not reach GitHub")])

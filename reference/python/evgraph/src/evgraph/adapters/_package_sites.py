@@ -358,9 +358,12 @@ def _same_python_version(version: str, other: str) -> bool:
     return version == other if key is None else key == _version_key(other)
 
 
-# A number at the start of a word is a version of its own, as in "v2.0.0-py". The one in "py3.10-" names something else.
+# A number at the start of a word is a version of its own, as in "v2.0.0-py". The one in "py3.10-" names something else,
+# unless a "v" stands before it, as in "libv2.0.0-", or the version would go on, as in "foo2.0snapshot".
 _OWN_VERSION = re.compile(
-    r"(?:\A|[^A-Za-z0-9.]|(?<=[A-Za-z])\.)(?:v|version|ver|release|rel|r)?[-_.]?\d", re.IGNORECASE | re.ASCII
+    r"(?:\A|[^A-Za-z0-9.]|(?<=[A-Za-z])\.)(?:v|version|ver|release|rel|r)?[-_.]?\d"
+    r"|v\d+\.\d|\d\.\d+(?!v\Z)[A-Za-z]+\Z",
+    re.IGNORECASE | re.ASCII,
 )
 _ENDS_IN_PRE_RELEASE = re.compile(
     r"(?:\A|[^A-Za-z])(?:alpha|beta|preview|pre|rc|a|b|c|post|rev|r|dev)[-_.]?\Z", re.IGNORECASE | re.ASCII

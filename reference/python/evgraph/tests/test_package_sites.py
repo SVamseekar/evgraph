@@ -1,6 +1,8 @@
 """What PyPI and npm list about a package, which package a release has, and what the client may ask. No network."""
 
+import base64
 import io
+import json
 import urllib.error
 from email.message import Message
 from http.client import IncompleteRead
@@ -348,6 +350,22 @@ def test_the_type_inside_the_statement_counts():
     assert ask(npm, npm_routes("x", entry)).result == "unreadable"
 
 
+def test_a_statement_of_another_type_than_npm_lists_is_unreadable():
+    """Also if all else in it has the form of the type that npm lists."""
+    entry = npm_provenance()
+    envelope = entry["bundle"]["dsseEnvelope"]
+    signed = json.loads(base64.b64decode(envelope["payload"]))
+    signed["predicateType"] = "https://example.org/other"
+    envelope["payload"] = base64.b64encode(json.dumps(signed).encode()).decode()
+    assert ask(npm, npm_routes("x", entry)).result == "unreadable"
+
+
+def test_two_commits_of_the_named_repository_are_unreadable():
+    for commits in ((COMMIT, OTHER_COMMIT), (OTHER_COMMIT, COMMIT)):
+        parts = [{"uri": "git+https://github.com/o/r", "digest": {"gitCommit": commit}} for commit in commits]
+        assert seen(ask(npm, npm_routes("x", npm_provenance(parts=parts)))) == ("unreadable", (), ())
+
+
 def test_provenance_that_is_not_readable_hides_no_other_origin():
     answer = ask(npm, npm_routes("x", npm_provenance(address="https://github.com/a/b"), npm_provenance(address="?")))
     assert (seen(answer), answer.all_read) == (("published", ("a/b",), ()), False)
@@ -410,7 +428,9 @@ def test_the_version_of_a_python_package_can_come_from_the_tag(tag, expected):
     ("1", "v2.0b1", False), ("0", "v1.2.3rc0", False), ("0", "v1.2.3-rc0", False), ("2", "v1.0.0-beta-2", False),
     ("0.0", "v1.2-rc0.0", False), ("1.0", "v2.0.0-py1.0", False), ("1.0", "x2.0-1.0", False), ("2", "x1.0-2", False),
     ("1", "v1.0.0.dev1", False), ("2", "1.0.post2", False), ("1.0", "2.0_1.0", False), ("1.0", "release2.0-1.0", False),
-    ("1.0", "rc-1.0", False), ("1.0", "py3.10rc1.0", False), ("02", "2024-01-02", False),
+    ("1.0", "libv2.0.0-1.0", False), ("1.0", "libV2.0-1.0", False), ("1", "foo2.0snapshot1", False),
+    ("1.0", "foo2.0snapshot1.0", False), ("1.0", "app2.0-1.0", True), ("1.2.3", "apiv2-1.2.3", True),
+    ("1.2.3", "py3.10v1.2.3", True), ("1.0", "rc-1.0", False), ("1.0", "py3.10rc1.0", False), ("02", "2024-01-02", False),
     ("3", "v3", True), ("1.2.3", "py3.10-v1.2.3", True), ("1.2.3", "py3.10-1.2.3", True), ("2.1", "log4j-2.1", True),
     ("1.2.3", "r1.2.3", True), ("1.2.3", "refs/x@1.2.3", True), ("2.0b1", "v2.0b1", True), ("1.0.post2", "v1.0-2", True),
     ("1.2.3+local", "v1.2.3", False), ("2026.1.2", "2026.01.02", True), ("1.2.3", "nightly", False), ("?", "v1.2.3", False),

@@ -5,6 +5,8 @@ classDiagram
   }
   class adapters {
   }
+  class _code_owners {
+  }
   class _comparisons {
   }
   class _documents {
@@ -21,9 +23,13 @@ classDiagram
   }
   class _github_tools {
   }
+  class _package_sites {
+  }
   class _project_files {
   }
   class _records {
+  }
+  class _sbom {
   }
   class _security_tools {
   }
@@ -75,16 +81,22 @@ classDiagram
   evgraph --> packs
   evgraph --> report
   evgraph --> scan
+  _github_comparisons --> _code_owners
   _github_comparisons --> _comparisons
   _github_comparisons --> _documents
   _github_comparisons --> _github_client
   _github_comparisons --> _github_files
   _github_comparisons --> _github_release_data
+  _github_comparisons --> _package_sites
+  _github_comparisons --> _sbom
+  _github_files --> _code_owners
   _github_files --> _documents
   _github_files --> _github_client
   _github_files --> _github_release_data
+  _github_files --> _package_sites
   _github_files --> _project_files
   _github_files --> _records
+  _github_files --> _sbom
   _github_records --> _github_client
   _github_records --> _github_release_data
   _github_records --> _records
@@ -99,6 +111,8 @@ classDiagram
   _github_tools --> _github_release_data
   _github_tools --> _security_tools
   _github_tools --> _workflows
+  _package_sites --> _github_client
+  _package_sites --> _github_release_data
   _workflows --> _security_tools
   github_release --> _github_client
   github_release --> _github_comparisons
@@ -106,6 +120,8 @@ classDiagram
   github_release --> _github_records
   github_release --> _github_release_data
   github_release --> _github_tools
+  github_release --> _package_sites
+  github_release --> _sbom
   github_release --> _security_tools
   framework --> model
   gate --> report
@@ -140,3 +156,4 @@ classDiagram
   scan --> framework
   scan --> packs
   scan --> report
+  _github_release_data ..> _package_sites

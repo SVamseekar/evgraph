@@ -161,7 +161,7 @@ by convention.
   | `coding-standard-tool-ran` | A code analysis tool that a secure coding standard names ran and finished on the released commit |
   | `security-decision-change-merged` | A security decision record links to a pull request of this repository that was merged before the release and changed more than such records |
   | `sbom-agrees-with-lockfile` | The components in the SBOM files on the release have a version that the lockfile in the top folder has |
-  | `code-owner-approved-change` | People whom `CODEOWNERS` names approved the pull requests that changed their files. Files that the author owns are left out |
+  | `code-owner-approved-change` | In a pull request with an approval that counts, or may count, each changed file with owners has an approval by a person whom `CODEOWNERS` names for it. Files that the author owns are left out, and so are pull requests without such an approval |
   | `package-site-names-repository` | PyPI or npm lists provenance for the package of the release that names this repository and no other origin, and on npm no other commit |
 
   These rules are "not met" when the record disagrees, and also when there is nothing to

@@ -29,7 +29,7 @@ and the library can never drift in behavior. A missing approval timestamp stays 
   signatures](https://github.com/SVamseekar/evgraph#settings-and-signatures), and for
   [advisories, handled alerts and dependency
   updates](https://github.com/SVamseekar/evgraph#vulnerabilities-and-updates), and
-  [compares documents, files and code owners with other
+  [compares documents, files, code owners and packages with other
   records](https://github.com/SVamseekar/evgraph#documents-compared-with-records). It
   contacts `api.github.com` and, only with a framework and only for the content of
   checksum and SBOM files, `release-assets.githubusercontent.com`. Other hosts are asked

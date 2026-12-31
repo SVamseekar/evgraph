@@ -100,8 +100,8 @@ A framework report also looks at these places:
   release or at the commit of a scheduled run, or that more than 20 files have a tool and a schedule: evgraph asks
   for the runs of the first 20, and "schedules" has only these.
 
-Seven lookups compare a document or file with a record that its own text did not create. Only documents and files that
-evgraph read are counted and compared; hidden comments do not count.
+Seven lookups compare a document, a file or a package with another record. evgraph compares only what it could read.
+Hidden comments in documents do not count.
 
 - "policy-comparison": whether a security policy asks for reports through GitHub's private reporting. "policies" is
   how many were read, in the repository or in the owner's .github repository. "says" is "named" if one asks for it,

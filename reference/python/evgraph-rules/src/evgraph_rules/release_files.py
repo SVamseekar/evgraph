@@ -105,6 +105,12 @@ class _RepositoryFileRule(_FileRule):
 
 
 class CodeOwnersFileFoundRule(_RepositoryFileRule):
+    """A CODEOWNERS file names at least one owner.
+
+    Owners in lines that GitHub skips are not counted, such as a line whose pattern has a "[" without a backslash. So
+    the number can be smaller than what a reader of the file counts.
+    """
+
     id = "code-owners-file-found"
     name = "Code owners file found"
     kind = "code-owners"

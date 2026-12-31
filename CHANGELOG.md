@@ -42,7 +42,8 @@ form `vX.Y.Z`.
     are names such as `checksums.txt`, `SHA256SUMS`, `sha256.sum` and `*.sha256sum`, and for
     SBOM files names such as `*.spdx.json`, `*.cdx.json`, `*.bom.json`, `*.sbom`,
     `*-sbom.json` and `sbom-*.json`. From the release, evgraph downloads only checksum and
-    SBOM files, to compare them as described below. Code owners are counted, not named.
+    SBOM files, to compare them as described below. The report counts code owners
+    and does not name them as owners.
   - For a threat model, evgraph looks for the commit that last changed its text and
     for an approval of the pull request behind it.
   - If GitHub sends only part of the list of files, or a link or submodule could
@@ -113,8 +114,9 @@ form `vX.Y.Z`.
     Another version is a disagreement only if the repository has one lockfile of that
     language. A match does not show that the SBOM is complete.
   - The owners in the `CODEOWNERS` file of the release, with the approvals of the pull
-    requests that changed their files. If the owner is a team or an email address, the
-    answer is mostly "could not tell".
+    requests that changed their files. Pull requests without an approval that counts, or
+    may count, are left out. If the owner is a team or an email address, the answer is
+    mostly "could not tell".
   - The provenance that PyPI or npm lists for the package of the release, with this
     repository and, for npm, the released commit. Only with the option `--package-sites`.
     Evgraph checks no signature.

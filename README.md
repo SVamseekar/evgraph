@@ -438,7 +438,7 @@ Evgraph also looks for these files:
 
 | File | Where, and what evgraph reads |
 | --- | --- |
-| `CODEOWNERS` | `.github/`, the top folder or `docs/`. Owners are counted, not named. Evgraph also [compares them with approvals](#documents-compared-with-records) |
+| `CODEOWNERS` | `.github/`, the top folder or `docs/`. The report counts the owners and does not name them as owners. Owners in lines that GitHub skips are not counted, such as a line whose pattern has a `[` without a backslash, so the number can be smaller than what you count in the file. Evgraph also [compares them with approvals](#documents-compared-with-records) |
 | Lockfile, such as `uv.lock` or `package-lock.json` | Top folder. Known by its name. Evgraph reads the content of some lockfiles only [to compare an SBOM](#documents-compared-with-records) |
 | Version file, such as `.python-version` or `go.mod` | Top folder. Counts if it names an exact version of a tool |
 | `Makefile`, `CMakeLists.txt`, `meson.build`, `configure.ac` | Top folder. Safety options of the compiler, for C and C++ only |
@@ -668,8 +668,8 @@ a file or a package with another record:
 | Secure coding standard (PW.5.1) | The workflow runs of the released commit | A code analysis tool that the standard names ran and finished | That the rest of the standard is followed, or what the tool found |
 | Security decision record (PW.1.2) | The pull requests of this repository | A pull request that the record links to was merged before the release | That the change does what the record says, or that it went into the released branch |
 | SBOM files on the release (PS.3.2) | The lockfile in the top folder | The components that evgraph compared have a version that the lockfile has | That the SBOM names every component, or that the release was built with this lockfile. If a tool made the SBOM from the lockfile, the match says little |
-| `CODEOWNERS` (PO.2.1) | The approvals of the pull requests in the release | Owners that the file names approved pull requests that changed their files | That GitHub asked for these approvals or required them |
-| Package on PyPI or npm (PS.2.1 and PS.3.2), only with [`--package-sites`](#pypi-and-npm) | This repository; for npm also the released commit | The site lists provenance for the package that names this repository | That the provenance is genuine: evgraph checks no signature |
+| `CODEOWNERS` (PO.2.1) | The approvals of the pull requests in the release | In at least one pull request, each changed file that has owners has an approval by one of them. Files that the author owns are left out | That every pull request was approved, or that GitHub asked for these approvals or required them |
+| Package on PyPI or npm (PS.2.1 and PS.3.2), only with [`--package-sites`](#pypi-and-npm) | This repository; for npm also the released commit | The site lists provenance for the package that names this repository. On PyPI, one file with such provenance is enough, and the report says how many have it | That the provenance is genuine: evgraph checks no signature |
 
 This is a part of a report:
 
@@ -754,16 +754,22 @@ for itself.
     settle, such as a package from a folder.
 - **Code owners.** The `CODEOWNERS` file at the release. A pull request may have been approved
   under an earlier version of it.
-  - An approval counts if it came before the merge, from a second person who can push. Files that
-    the author of the pull request owns are left out. All other files that have owners need an
-    approval by one of them.
-  - A team or an email address as owner gives "could not tell" if no named account among the
-    owners approved: evgraph does not look up the members of a team, and does not link an email
-    address to an account.
-  - Evgraph reads the first 100 files of each pull request and at most 5,000 lines of
-    `CODEOWNERS`. If it cannot read a pattern for certain, such as one that begins with `!`, it
-    cannot tell who owns the files that this line may decide. The same holds for files that it did
-    not compare because the patterns take too long.
+  - An approval counts if it came before the merge, from a second person who can push. It may count
+    if evgraph cannot tell whether it is from a second person, for example because the account no
+    longer exists.
+  - Only pull requests with an approval that counts, or may count, are compared. One without such an
+    approval is left out here; the rule `change-reviewed-by-second-person` reports it.
+  - In those that are compared, files that the author owns are left out. Every other changed file
+    that has owners needs an approval by one of them.
+  - One pull request for which evgraph can tell this is enough for a match, if there is no
+    disagreement in another. The report says for how many it could not tell.
+  - If the owners of a file include a team or an email address, and no named account among them
+    approved, evgraph cannot tell for this file: it does not look up the members of a team, and does
+    not link an email address to an account.
+  - Evgraph reads the first 100 files of a pull request. If `CODEOWNERS` has more than 5,000 lines,
+    evgraph compares none of it. If it cannot read a pattern for certain, such as one that begins
+    with `!`, it cannot tell who owns the files that this line may decide. The same holds for files
+    that it did not compare because the patterns take too long.
 - **Packages.** See [PyPI and npm](#pypi-and-npm).
 
 If a document was found by a heading, evgraph compares only the text below that heading. For a
@@ -776,10 +782,10 @@ with `~~` does not count, and neither do comments: HTML comments and lines such 
 | Answer | When | Plain `--gate` |
 | --- | --- | --- |
 | Match | The record agrees | Passes |
-| Disagreement | Private reporting is switched off. A checksum file states another SHA-256 for at least one file. The linked pull requests were not merged before the release. An SBOM names another version than the only lockfile of that language. In at least one pull request, none of the people who own a changed file gave an approval that counts. Provenance on PyPI or npm names another origin, or on npm another commit | Fails |
-| "Nothing to compare", or no such document found | There is no such document, file, package or provenance, or it says nothing that evgraph can compare | Fails |
+| Disagreement | Private reporting is switched off. A checksum file states another SHA-256 for at least one file. The linked pull requests were not merged before the release. An SBOM names another version than the only lockfile of that language. In at least one pull request with an approval that counts, a changed file that the author does not own has only named accounts as owners, and none of them gave an approval that counts or may count. Provenance on PyPI or npm names another origin, or on npm another commit | Fails |
+| "Nothing to compare", or no such document found | There is no such document, file, package or provenance, or it says nothing that evgraph can compare. For code owners also: no pull request with an approval that counts, or may count, changed a file that has owners and that the author does not own | Fails |
 | Named tool not recognized | The standard names a tool that evgraph did not recognize in the runs of the released commit. This is no disagreement: a standard that names a tool does not say that it runs on every release | Fails |
-| "Could not compare" or "could not tell" | Evgraph did not see everything it needed. For example, GitHub did not show the setting or a pull request, the tool's step failed, a checksum file has only SHA-512 values, the records link to more than 20 numbers, a document that evgraph did not read could be the one that agrees, an SBOM is in XML, the owners are teams, or `--package-sites` was not given | Passes; `--gate --strict` fails |
+| "Could not compare" or "could not tell" | Evgraph did not see everything it needed, or what it saw does not settle the question. For example, GitHub did not show the setting or a pull request, the tool's step failed, a checksum file has only SHA-512 values, the records link to more than 20 numbers, a document that evgraph did not read could be the one that agrees, an SBOM is in XML, the owners are teams, or `--package-sites` was not given | Passes; `--gate --strict` fails |
 
 A disagreement does not say which side is right. It is a line in the report, and the task can
 still say "Found only", because the document itself was found.
@@ -792,10 +798,15 @@ answers of a rule, also a disagreement.
 
 **What evgraph reads for this.** It needs no further permission.
 
-- One request for each checksum file and SBOM file, which GitHub redirects once, one for each
-  of the lockfiles named above in the top folder if there is an SBOM file to compare, and one for
-  each linked number. For code owners, at most one request for every 20 pull requests with an
-  approval. The policy and the standard need no request of their own.
+- One request for each checksum file and SBOM file that evgraph reads, which GitHub redirects once,
+  and one for each linked number that it looks up. The policy and the standard need no request of
+  their own.
+- If there is an SBOM file that evgraph can read, at most one request for each of the lockfiles
+  named above in the top folder. The SBOM files are downloaded only if one of these could be read.
+- For code owners, about one request for every 20 pull requests with an approval.
+- With `--package-sites`, at most two more requests to GitHub, for `pyproject.toml` and
+  `package.json` in the top folder. If evgraph recognizes the package, PyPI gets one request for the
+  version and one for each of its files, up to 20, and npm gets up to two.
 - GitHub keeps the content of release files on another host,
   `release-assets.githubusercontent.com`. Evgraph contacts it only for the content of checksum
   and SBOM files, only in a report by framework, and never sends it the token. If your network
@@ -825,16 +836,24 @@ repository the provenance of the package names. It needs a framework. This is a 
 
 **What is sent.** The name and version of the package go to `pypi.org` or `registry.npmjs.org`, also
 for a private repository. PyPI also gets the names of the files that it listed itself. No GitHub
-token is sent. Without the option, evgraph contacts neither site, and the report says that they were
-not checked.
+token is sent. Without the option, evgraph contacts neither site. The report by the tasks of the
+SSDF then says that they were not checked.
 
 **Which package.** Evgraph takes the name from `pyproject.toml` or `package.json` in the top folder:
 
 - `pyproject.toml` must have a `name` in its `[project]` table. Its version must be that of the
-  release tag. If the file has no version, evgraph takes the one in the tag, but only from a tag
-  such as `v1.2.3` or `NAME-1.2.3`.
-- `package.json` must have a name and the version of the release tag. npm leaves out what stands
-  behind a `+` in a version, and so does evgraph. One that is marked as `private` is left out.
+  release tag; `1.0` and `1.0.0` count as the same. If the file has no version, evgraph takes the
+  one in the tag, but only from a tag such as `v1.2.3` or `NAME-1.2.3`.
+- `package.json` must have a name and the version of the release tag, in full, such as `1.2.3`. npm
+  leaves out what stands behind a `+` in a version, so evgraph asks without it. If the file and the
+  tag both have such a part, the two must be the same. A package that is marked as `private` is left
+  out.
+- The version must be the whole version in the tag: `1` is not that of `v2.0b1`. If another number
+  or a word such as `beta` stands before it, as in `2024-app-1.2.3` or `beta-1.2.3`, evgraph
+  recognizes no version. The package's own name does not matter, nor does a number inside a word, as
+  in `py3.10-1.2.3`.
+- If both files name a package with this version, evgraph asks both sites. One disagreement is then
+  enough for a disagreement.
 
 What to know about the answers:
 
@@ -842,17 +861,22 @@ What to know about the answers:
 - **The name can belong to somebody else.** The file in the top folder is all that evgraph has. If
   your project is not published, a stranger's package can have its name and version, and the report
   then speaks of that package.
-- **If the repository was renamed or moved after the release, the answer is a disagreement.** The
-  provenance still names the old repository.
+- **If the repository was renamed or moved after the package was published, its provenance is a
+  disagreement.** It still names the old repository.
 - **npm's provenance can also name a commit.** It must then be the released one. For PyPI, evgraph
   compares the repository only.
 - **Limits.** Evgraph asks PyPI about at most 20 files of a version, and says so if there are more.
   It does not read a `pyproject.toml` or `package.json` above 512,000 bytes, or an answer of a site
-  above 10 MB. The report then says that evgraph could not tell.
+  above 10 MB.
+- **What evgraph cannot read is never "no provenance".** That is so above these limits, and when a
+  file or an answer has a form that evgraph does not know. The report says that evgraph could not
+  read it or could not tell the package name, unless other provenance of the package already shows
+  a disagreement.
 - **The answer is that of today**, not of the day of the release.
-- **If a site cannot be reached or answers with an error, there is no report.** Run evgraph again
-  later, or leave the option out. "Not found" is no such error: the report then says that the site
-  shows no such version.
+- **If a site cannot be reached, or answers with an error or a redirect, there is no report.** Run
+  evgraph again later, or leave the option out. "Not found" is no such error: the report then says
+  that the site shows no such version or lists no provenance for it, or for how many files on PyPI
+  it does.
 
 #### Permissions in GitHub Actions
 

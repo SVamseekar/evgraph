@@ -518,4 +518,4 @@ def package_of(path: str, text: str, tag: str) -> tuple[str, str] | None:
 
 def ask_site(client: SiteClient, path: str, name: str, version: str) -> SiteAnswer:
     """What the site for this kind of file lists."""
-    return (npm if path == "package.json" else pypi)(client, name, version)
+    return npm(client, name, version) if path == "package.json" else pypi(client, name, version)

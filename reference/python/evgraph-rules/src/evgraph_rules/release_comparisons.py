@@ -1,4 +1,4 @@
-"""The rules that compare a document or file with a record that its own text did not create.
+"""The rules that compare a document, a file or a package with another record.
 
 A disagreement is "not met" without a reason. A tool that a coding standard names and that evgraph did not recognize in
 the runs is no disagreement: that rule answers as the rules about security tools do, "not there".
@@ -172,8 +172,8 @@ class SbomAgreesWithLockfileRule(_ComparisonRule):
                     differs = True
             elif each["not_locked"]:
                 is_open = True
-                that = "that name" if each["not_locked"] == 1 else "those names"
-                sentence += f", and evgraph found no entry with {that} in {each['lockfile']}"
+                whose = "its name" if each["not_locked"] == 1 else "the name of any of them"
+                sentence += f", and in {each['lockfile']}, evgraph found no entry with {whose}"
             is_open = is_open or bool(not_compared and not compared)
             if each["no_version"] and (compared or not_compared):
                 name = "names" if each["no_version"] == 1 else "name"
@@ -299,9 +299,10 @@ def _numbers_of(changes: list[_OwnedChange]) -> str:
 class CodeOwnerApprovedChangeRule(_ComparisonRule):
     """Named owners approved the pull requests that changed their files. Files that the author owns are left out.
 
-    It does not show that GitHub asked for these approvals or required them. The CODEOWNERS file is that of the release,
-    and a pull request may have been approved under an earlier version. The approvals that count are those of the rule
-    change-reviewed-by-second-person.
+    Pull requests without an approval that counts, or may count, are left out too: change-reviewed-by-second-person
+    reports them. It does not show that GitHub asked for the approvals or required them. The CODEOWNERS file is that of
+    the release, and a pull request may have been approved under an earlier version. The approvals that count are those
+    of the rule change-reviewed-by-second-person.
     """
 
     id = "code-owner-approved-change"

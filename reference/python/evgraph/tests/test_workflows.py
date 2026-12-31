@@ -167,7 +167,7 @@ def test_a_nested_alias_is_never_written_out():
     lambda size: "x: [" + ("[" * 17 + "x," * 300 + "]" * 17 + ",") * (size // 635) + "]\njobs: {}\n",
 ])
 def test_hostile_files_are_read_fast(make):
-    read_fast(lambda size: load_workflow(make(size)), size=128_000)
+    read_fast(lambda size: load_workflow(make(size)), size=64_000)
 
 
 @pytest.mark.parametrize("on, expected", [

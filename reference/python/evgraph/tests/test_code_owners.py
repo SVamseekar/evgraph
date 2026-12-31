@@ -21,7 +21,7 @@ from growth import SIZE, read_fast
     ("/*/x @a", "a/x/y", True), ("/*/x @a", "x", False), ("** @a", "a/b", True), ("**/ @a", "a", True), ("**/ @a", "a/b", True), ("/**/ @a", "a", True),
     ("/** @a", "a", True), ("/a/** @a", "a", False), ("a/**/ @a", "a/b", True), ("a/**/ @a", "a/b/c", True), ("a/**/ @a", "a", False),
     ("/a/**/b @a", "a/x/y/b/c", True), ("/a/**/b @a", "a/x/y", False), ("a?c @a", "x/abc", True), ("a?c @a", "ac", False),
-    ("a*b*c @a", "a1b2b3c", True), ("a*b*c @a", "a1b2b3", False), ("Docs/ @a", "docs/a", False), ("*.js @a", ".js", True),
+    ("a*b*c @a", "a1b2b3c", True), ("a*b*c @a", "a1b2b3", False), ("a*a @a", "a", False), ("a*a @a", "aa", True), ("Docs/ @a", "docs/a", False), ("*.js @a", ".js", True),
     ("a** @a", "x/abc", True), ("**/a/** @a", "x/a/b", True), ("**/a/** @a", "x/b", False), ("**/** @a", "a", True),
     # Whether "/*" at the end holds folders depends on the part before it.
     ("**/docs/* @a", "a/docs/x", True), ("**/docs/* @a", "a/docs/x/y", False), ("a/**/* @a", "a/b/c/d", True), ("**/* @a", "a/b", True),
@@ -79,6 +79,13 @@ def test_a_sign_for_one_character_and_a_character_outside_ascii():
     assert owners_by_path(owner_lines("?? @a"), ["é", "éa", "日"]) == {"日": ()}
 
 
+@pytest.mark.parametrize("before", range(9))
+def test_a_file_that_only_one_reading_gives_an_owner_is_left_open(before):
+    """At any line number: "é" has an owner if "?" is a character, and none if it is a byte."""
+    lines = owner_lines("/x @b\n" * before + "? @a")
+    assert owners_by_path(lines, ["é", "e"]) == {"e": ("@a",)}
+
+
 def test_escaped_brackets_and_a_path_with_backslashes():
     lines = owner_lines("* @a\n/x\\[id\\]/ @b")
     found = owners_by_path(lines, ["x[id]/a", "x\\[id\\]/a", "y\\a"])
@@ -96,7 +103,8 @@ def test_too_many_lines():
 
 
 def test_many_globs_and_files():
-    lines = owner_lines("".join(f"*.e{n} @x\n/src/*/*_{n}.go @y\n" for n in range(30)) + "/src/p1/ @z\n")
+    # Few enough globs that a scan of all paths for each path stands out against the time to match them.
+    lines = owner_lines("".join(f"*.e{n} @x\n/src/*/*_{n}.go @y\n" for n in range(5)) + "/src/p1/ @z\n")
 
     def judge(files):
         paths = [f"src/part{n % 4_900}/folder{n}/file{n}.py" for n in range(files)]

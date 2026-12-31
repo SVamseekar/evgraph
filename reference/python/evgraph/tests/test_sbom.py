@@ -538,6 +538,29 @@ def test_go_versions_can_lack_the_letter_and_the_suffix():
     assert compared("golang", ["pkg:golang/x.org/a@1.0.0"], {"x.org/a": {"v1.0.0+incompatible"}})[0].agree == 1
 
 
+def test_names_of_crates_keep_their_case():
+    text = '[[package]]\nname = "Inflector"\nversion = "0.11.4"\nsource = "x"\n'
+    assert against("Cargo.lock", text, "pkg:cargo/Inflector@0.11.4") == (1, 0, 0, 0, 0)
+    assert against("Cargo.lock", text, "pkg:cargo/inflector@0.11.4") == (0, 0, 1, 0, 0)
+
+
+def test_a_go_replace_finds_its_module_in_any_case():
+    text = (
+        "module x.org/me\nrequire github.com/Sirupsen/logrus v1.0.0\n"
+        "replace github.com/Sirupsen/logrus => github.com/sirupsen/logrus v1.9.0"
+    )
+    assert read_lockfile("go.mod", text).versions == {"github.com/sirupsen/logrus": {"v1.9.0"}}
+    purls = ("pkg:golang/github.com/sirupsen/logrus@v1.9.0", "pkg:golang/github.com/sirupsen/logrus@v1.0.0")
+    assert against("go.mod", text, *purls) == (1, 0, 0, 0, 1)
+
+
+def test_a_folder_outside_the_workspace_is_not_the_project():
+    text = package_lock({"": {"name": "me", "workspaces": ["packages/*"]}, "packages/a": {"name": "a"},
+                         "vendor/b": {"name": "b"}})
+    assert read_lockfile("package-lock.json", text).own == {"me", "a"}
+    assert against("package-lock.json", text, "pkg:npm/a@1.0.0", "pkg:npm/b@1.0.0") == (0, 0, 1, 0, 0)
+
+
 def test_scoped_npm_names():
     purls = ["pkg:npm/%40s/x@1.0.0", "pkg:npm/@s/x@0.9.0", "pkg:npm/JSONStream@1.3.5"]
     locked = npm({"node_modules/@s/x": {"version": "1.0.0"}, "node_modules/a/node_modules/@s/x": {"version": "0.9.0"},

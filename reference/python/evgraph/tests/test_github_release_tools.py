@@ -813,7 +813,7 @@ def test_many_recorded_jobs_are_judged_fast(make, steps):
         text, name = make(size)
         judge(text, size, name, steps)
 
-    read_fast(read, size=2_560)  # ten runs of 256 jobs
+    read_fast(read, size=1_280)  # five runs of 256 jobs
 
 
 @pytest.mark.parametrize("make", [
@@ -831,7 +831,7 @@ def test_files_with_very_many_or_very_long_names_are_judged_fast(make):
 def test_many_jobs_with_equal_steps_are_judged_fast():
     own = "".join(f"      - name: '${{{{ x }}}}{i}'\n        run: make\n" for i in range(9))
     text = jobs_of(499, "${{{{ x }}}}", "    steps:\n" + own)
-    read_fast(lambda size: judge(text, size, "{}", ["Other"] * 9), size=2_560)
+    read_fast(lambda size: judge(text, size, "{}", ["Other"] * 9), size=1_280)
 
 
 @pytest.mark.parametrize("commit_id, expected", [

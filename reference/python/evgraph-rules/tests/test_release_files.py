@@ -69,7 +69,7 @@ def check(found, outcome, reason, statement):
     ([], {"unread_places": [".github", "docs"]}, UNKNOWN, DID_NOT,
      "Code owners file: could not tell, because .github and docs are links or submodules "
      "that evgraph did not follow"),
-    ([owners(state="empty", count=0)], {}, NOT_MET, NOT_THERE, 
+    ([owners(state="empty", count=0)], {}, NOT_MET, NOT_THERE,
      "CODEOWNERS exists, but evgraph recognized no owner in it"),
     ([], {"unread_places": ["docs/guide"], "unread_documents": 2}, NOT_MET, NOT_THERE, NO_OWNERS),
 ])

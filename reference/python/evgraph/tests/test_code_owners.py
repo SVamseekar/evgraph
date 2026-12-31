@@ -1,6 +1,6 @@
 """Which owners a CODEOWNERS file gives to a path."""
 
-import time
+import sys
 
 import pytest
 
@@ -142,15 +142,45 @@ def test_thousands_of_lines_and_a_hundred_thousand_files():
     read_fast(judge, 100_000)
 
 
-@pytest.mark.parametrize("pattern", ["z" + "*a" * 47, "*" + "a*" * 40 + "b", "?" * 100, "/s*/" + "*/" * 40 + "x*"])
-def test_hostile_lines_and_files_end_in_time(pattern, monkeypatch):
-    """The time for a step is about the same for all patterns, so MAX_STEPS bounds the time. Here with a tenth of it."""
-    monkeypatch.setattr(_code_owners, "MAX_STEPS", _code_owners.MAX_STEPS // 10)
+HOSTILE = [
+    "z" + "*a" * 47, "*" + "a*" * 40 + "b", "?" * 100, "/s*/" + "*/" * 40 + "x*",
+    # The length and the ends of these fit a name, so that all of the pattern is tried.
+    "*" + "a*" * 20 + "b*.py", "*" + "a?" * 10 + "b*.py", "/**/a*/**/b*/**/*.py",
+]
+
+
+def lines_run(call, most):
+    """How many lines of _code_owners.py the call runs. It fails as soon as there are more than `most`."""
+    ran = 0
+
+    def trace(frame, event, _):
+        nonlocal ran
+        if frame.f_code.co_filename != _code_owners.__file__:
+            return None
+        if event == "line":
+            ran += 1
+            assert ran <= most, "much work that no step counts"
+        return trace
+
+    before = sys.gettrace()
+    sys.settrace(trace)
+    try:
+        call()
+    finally:
+        sys.settrace(before)
+    return ran
+
+
+@pytest.mark.parametrize("pattern", HOSTILE)
+def test_the_limit_of_steps_limits_the_work(pattern, monkeypatch):
+    """MAX_STEPS ends the matching only if every part of it is counted. All of it would be millions of lines here."""
+    limit, for_a_step = 20_000, 15
     lines = owner_lines(f"{pattern} @x\n" * 5_000)
     paths = [f"src/{'a' * 60}/{n}{'a' * 30}.py" for n in range(10_000)]
-    started = time.process_time()
-    owners_by_path(lines, paths)
-    assert time.process_time() - started < 6  # 1 on a common machine
+    monkeypatch.setattr(_code_owners, "MAX_STEPS", 0)
+    to_prepare = lines_run(lambda: owners_by_path(lines, paths), 1_000_000)
+    monkeypatch.setattr(_code_owners, "MAX_STEPS", limit)
+    lines_run(lambda: owners_by_path(lines, paths), to_prepare + for_a_step * limit)
 
 
 def test_beyond_the_limit_of_work_the_rest_is_left_out(monkeypatch):

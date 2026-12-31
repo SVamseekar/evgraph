@@ -579,7 +579,8 @@ def test_hostile_text_is_read_fast(piece):
 def test_hostile_tags_and_paths_are_read_fast(piece):
     read_fast(lambda size: tag_versions([piece * (size // len(piece)) + "!"]))
     longest = (piece * 300)[:299] + "!"  # the longest tag that is compared with the pattern
-    read_fast(lambda size: tag_versions([longest] * (size // len(longest))), size=128_000)
+    size = 128_000 if piece == "1_1" else 512_000  # Python 3.10 needs three seconds for the longest text of these
+    read_fast(lambda size: tag_versions([longest] * (size // len(longest))), size)
     read_fast(lambda size: update_kinds([piece * (size // len(piece)) + "!"]))
 
 

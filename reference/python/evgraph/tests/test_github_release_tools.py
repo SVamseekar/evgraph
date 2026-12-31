@@ -813,7 +813,7 @@ def test_many_recorded_jobs_are_judged_fast(make, steps):
         text, name = make(size)
         judge(text, size, name, steps)
 
-    read_fast(read, size=1_280)  # five runs of 256 jobs
+    read_fast(read, size=2_560)  # ten runs of 256 jobs
 
 
 @pytest.mark.parametrize("make", [

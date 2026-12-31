@@ -107,8 +107,8 @@ class ChecksumFileAgreesWithGitHubRule(_ComparisonRule):
 class SbomAgreesWithLockfileRule(_ComparisonRule):
     """The components in the SBOM files of the release have the versions in the lockfile, for each language compared.
 
-    It is open if evgraph did not read a lockfile that it could have compared with components in the SBOM, also if
-    another one agrees. It does not show that the SBOM names every component, or that the release was built with the
+    It is open if evgraph did not read a lockfile that it could have compared with components in the SBOM, or may not
+    have seen one, also if another one agrees. It does not show that the SBOM names every component, or that the release was built with the
     lockfile.
     """
 
@@ -195,9 +195,11 @@ class SbomAgreesWithLockfileRule(_ComparisonRule):
             sentences.append(sentence)
         compared = {each["language"] for each in languages}
         sentences += [self._unread_sentence(each, sbom, each["language"] in compared) for each in unread_languages]
+        if cut_listing is not None:
+            if not is_hidden:
+                sentences.append(f"Evgraph may not have seen another lockfile, because {PARTIAL_LISTING}")
+            return did_not_look(". ".join(sentences) + rest), [lookup, cut_listing]
         statement = ". ".join(sentences) + rest
-        if is_hidden:
-            return did_not_look(statement), [lookup, cut_listing]
         if unread_languages and not differs:
             unread = [name for each in unread_languages for name in each["lockfiles"]]
             return self._judge_unread(unread, found)(statement), [lookup]

@@ -113,8 +113,8 @@ form `vX.Y.Z`.
     `package-lock.json`, `npm-shrinkwrap.json`, `Cargo.lock`, `uv.lock` and `poetry.lock`.
     Another version is a disagreement only if the repository has one lockfile of that
     language. If one of these lockfiles in the top folder was not read, and the SBOM has
-    components of its language, there is no match, and the report names the file. A
-    match does not show that the SBOM is complete.
+    components of its language, there is no match. There is none either if GitHub sent
+    only part of the list of files. A match does not show that the SBOM is complete.
   - The owners in the `CODEOWNERS` file of the release, with the approvals of the pull
     requests that changed their files. Pull requests without an approval that counts, or
     may count, are left out. If the owner is a team or an email address, the answer is

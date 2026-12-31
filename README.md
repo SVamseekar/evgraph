@@ -746,10 +746,12 @@ for itself.
     compared.
   - If evgraph did not read one of these lockfiles, and the SBOM has components of its language,
     there is no match, also if another lockfile agrees. That can be because of the size or form of
-    the file, because it is a link, or because GitHub did not show it. The report names the file,
-    and the answer is "could not tell", unless there is a disagreement. What the SBOM says that it
-    is about and Go's standard library do not count as such components, nor does what another lockfile
-    shows to be a member of the workspace.
+    the file, because it is a link, or because GitHub did not show it. The report names the file, or
+    some of them if there are many, and the answer is "could not tell", unless there is a
+    disagreement. What the SBOM says that it is about and Go's standard library do not count as such
+    components, nor does what another lockfile shows to be a member of the workspace.
+  - If there is an SBOM file, but GitHub sent only part of the list of files, evgraph may not have
+    seen a lockfile. There is then no match and no disagreement: the answer is "could not tell".
   - Evgraph never reads `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `bun.lockb`, `Pipfile.lock`,
     `pdm.lock`, `pylock.toml` or a file such as `pylock.dev.toml`. Beside a lockfile
     that it compares, such a file only counts as another lockfile of the language.

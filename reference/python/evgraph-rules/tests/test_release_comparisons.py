@@ -266,8 +266,8 @@ SBOMS = [
      "Evgraph did not read 1 of 2 SBOM files"),
     (sbom_graph(python(not_compared=1), RUST), UNKNOWN, None,
      f"{ALL_RUST}. 1 Python component in the SBOM could not be compared: in uv.lock, {ITS_CAUSE}"),
-    # What evgraph did not see does not change what it read.
-    (sbom_graph(RUST, unread_lockfiles=["yarn.lock"], listing=CUT), MET, None, ALL_RUST),
+    # A lockfile of a kind that evgraph never reads does not change what it compared.
+    (sbom_graph(RUST, unread_lockfiles=["yarn.lock"]), MET, None, ALL_RUST),
     # But a lockfile that evgraph could have read is named if the SBOM has components of its language.
     (sbom_graph(RUST, **unread(UNREAD_NPM)), UNKNOWN, DID_NOT, f"{ALL_RUST}. {NPM_3}"),
     (sbom_graph(RUST, **unread(UNREAD_NPM, refused=[NPM_LOCK])), UNKNOWN, NOT_SHOWN, f"{ALL_RUST}. {NPM_3}"),
@@ -312,7 +312,6 @@ SBOMS = [
     (sbom_graph(compared_language("Go", "go.mod", "x.org/a#sub v3.0.0", missing=1)), UNKNOWN, None,
      "0 of 1 Go component in the SBOM has the version in go.mod; "
      "not so: x.org/a#sub v3.0.0, and in go.mod, evgraph found no entry with its name"),
-    (sbom_graph(MISSING, listing=CUT), UNKNOWN, None, MISSING_1),
     # The weakest answer of several languages counts.
     (sbom_graph(RUST, DIFFER), NOT_MET, None, f"{ALL_RUST}. {DIFFER_31}"),
     (sbom_graph(RUST, MISSING), UNKNOWN, None, f"{ALL_RUST}. {MISSING_1}"),
@@ -356,6 +355,27 @@ SBOMS = [
 @pytest.mark.parametrize("graph, outcome, reason, statement", SBOMS)
 def test_sboms(graph, outcome, reason, statement):
     assert answer(SbomAgreesWithLockfileRule, graph) == (outcome, reason, statement)
+
+
+MAY_HIDE = f"Evgraph may not have seen another lockfile, because {WHY_CUT}"
+
+
+@pytest.mark.parametrize("graph, statement", [
+    (sbom_graph(RUST, listing=CUT), f"{ALL_RUST}. {MAY_HIDE}"),
+    (sbom_graph(RUST, listing=CUT, files=2, read=1),
+     f"633 of 633 Rust components in the SBOM have the version in Cargo.lock. {MAY_HIDE}. "
+     "Evgraph did not read 1 of 2 SBOM files"),
+    (sbom_graph(MISSING, listing=CUT), f"{MISSING_1}. {MAY_HIDE}"),
+], ids=["agrees", "sbom-not-read", "no-entry"])
+def test_a_cut_list_of_files_can_hide_a_lockfile(graph, statement):
+    assert answer(SbomAgreesWithLockfileRule, graph) == (UNKNOWN, DID_NOT, statement)
+
+
+def test_a_cut_list_and_a_refused_lockfile_are_no_missing_permission_alone():
+    graph = sbom_graph(RUST, listing=CUT, **unread(UNREAD_NPM, refused=[NPM_LOCK]))
+    outcome, reason, statement = answer(SbomAgreesWithLockfileRule, graph)
+    assert (outcome, reason) == (UNKNOWN, DID_NOT)
+    assert "because it did not read package-lock.json" in statement and statement.endswith(MAY_HIDE)
 
 
 # --- code owners ---
@@ -855,7 +875,7 @@ OWNER_RULE, SITE_RULE = CodeOwnerApprovedChangeRule, PackageSiteNamesRepositoryR
      ["lookup_policy-comparison", "file_security-policy_1"]),
     (POLICY_RULE, policy_graph(compared_policy(**NO_POLICIES)), ["lookup_policy-comparison"]),
     (ChecksumFileAgreesWithGitHubRule, checksum_graph(agree=1), ["lookup_checksum-comparison"]),
-    (SBOM_RULE, sbom_graph(RUST, listing=CUT), ["lookup_sbom-comparison"]),
+    (SBOM_RULE, sbom_graph(RUST, listing=CUT), ["lookup_sbom-comparison", "lookup_files"]),
     (SBOM_RULE, sbom_graph(DIFFER, listing=CUT), ["lookup_sbom-comparison", "lookup_files"]),
     (SBOM_RULE, sbom_graph(listing=CUT), ["lookup_sbom-comparison", "lookup_files"]),
     (SBOM_RULE, sbom_graph(locked=(), listing=CUT), ["lookup_files"]),

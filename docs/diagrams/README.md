@@ -1439,7 +1439,9 @@ classDiagram
     locked : dict[str, str]
     lockfiles : dict[str, int]
     read : int
+    refused_lockfiles : tuple[str, ...]
     result : str
+    unread_languages : tuple[UnreadLanguage, ...]
     unread_lockfiles : tuple[str, ...]
   }
   class Schedule {
@@ -1534,6 +1536,12 @@ classDiagram
     schedules : tuple[Schedule, ...]
     unread_runs : int
     unread_workflows : int
+  }
+  class UnreadLanguage {
+    components : int
+    kind : str
+    lockfiles : tuple[str, ...]
+    no_version : int
   }
   class UpdateInfo {
     bot : str

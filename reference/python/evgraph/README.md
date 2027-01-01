@@ -33,8 +33,8 @@ findings for whoever is reading the output.
 - **`scan_promotion(...)`** — runs a promotion-oriented scan from the same JSON
   trio as `scan()`, or from that trio composed with MLflow model/version
   evidence.
-- **`scan_release(tag, repo=..., since=..., framework=...)`** — *not yet
-  released.* Reads what GitHub recorded about one release: its changes, their
+- **`scan_release(tag, repo=..., since=..., framework=..., package_sites=False)`** — *not
+  yet released.* Reads what GitHub recorded about one release: its changes, their
   reviews and their checks. With a framework it also looks for documents and files
   at the release tag, and for checksum, signature and SBOM files on the release.
   It looks for [known security
@@ -47,9 +47,13 @@ findings for whoever is reading the output.
   dependency updates by Dependabot and Renovate. It never asks for open alerts. It
   [compares](https://github.com/SVamseekar/evgraph#documents-compared-with-records) a
   security policy, checksum files, a secure coding standard and security decision records
-  with GitHub's records. It contacts `api.github.com` and, only with a framework and only
-  for the content of checksum files, `release-assets.githubusercontent.com`, which never
-  gets the token. The
+  with GitHub's records, SBOM files with the lockfile, and `CODEOWNERS` with the approvals.
+  With `package_sites=True`, which needs a framework, it also asks PyPI or npm whether the
+  [provenance of the package](https://github.com/SVamseekar/evgraph#pypi-and-npm) names
+  this repository. It checks no signature. It contacts `api.github.com` and, only with a
+  framework and only for the content of checksum and SBOM files,
+  `release-assets.githubusercontent.com`. It contacts `pypi.org` and `registry.npmjs.org`
+  only with `package_sites=True`. The token goes only to `api.github.com`. The
   [release
   rules](https://github.com/SVamseekar/evgraph/blob/main/reference/python/evgraph-rules/README.md)
   about history, changes and checks always answer; the others answer only with a
@@ -70,8 +74,8 @@ findings for whoever is reading the output.
   the decision. For a report by framework, the gate now also fails by
   default when a document or file was not found, when a rule about security tools,
   settings, signatures, advisories or alerts is not met, or when one that compares
-  documents with GitHub's records is not met, which is so for nearly every
-  release. Leave rules out with `ignore`, or use
+  documents, files, code owners or packages with other records is not met, which is so for
+  nearly every release. Leave rules out with `ignore`, or use
   `framework="none"`.
 - **Adapters** — `Model Card` (JSON: model card + approval + deployment,
   linked into one graph), `dataset manifest` (CSV: one `Dataset` node per

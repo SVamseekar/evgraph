@@ -74,6 +74,69 @@ def compared_checksums(*differ, agree=0, files=1, read=1, release_files=22) -> d
     }
 
 
+def compared_language(language="Rust", lockfile="Cargo.lock", *examples, agree=0, other=0, missing=0, **more) -> dict:
+    """One language of the lookup "sbom-comparison". `other` and `missing` count what `examples` names."""
+    return {
+        "language": language,
+        "lockfile": lockfile,
+        "lockfiles": 1,
+        "agree": agree,
+        "other_version": other,
+        "not_locked": missing,
+        "no_version": 0,
+        "not_compared": 0,
+        "examples": list(examples),
+        **more,
+    }
+
+
+def unread_language(language="npm", *lockfiles, components=0, no_version=0) -> dict:
+    """An entry of "unread_languages" in the lookup "sbom-comparison"."""
+    return {
+        "language": language, "lockfiles": list(lockfiles), "components": components, "no_version": no_version,
+    }
+
+
+def compared_sbom(
+    *languages, files=1, read=1, locked=("Cargo.lock",), unread_lockfiles=(), refused_lockfiles=(),
+    unread_languages=(), result=None,
+) -> dict:
+    """The lookup "sbom-comparison"."""
+    return {
+        "result": result or ("looked" if read == files else "incomplete"),
+        "files": files,
+        "read": read,
+        "locked": list(locked),
+        "unread_lockfiles": list(unread_lockfiles),
+        "refused_lockfiles": list(refused_lockfiles),
+        "unread_languages": list(unread_languages),
+        "languages": list(languages),
+        "as_of": "scan",
+    }
+
+
+def owned_files(*reviewers, teams=False, email_addresses=False, author_is_owner=False) -> dict:
+    """A group of files with the same owners. `reviewers` are the owners who reviewed the pull request."""
+    return {
+        "files": 1,
+        "teams": teams,
+        "email_addresses": email_addresses,
+        "author_is_owner": author_is_owner,
+        "reviewers": list(reviewers),
+    }
+
+
+def owned_pull(number, *groups, files_shown=True, complete=True) -> dict:
+    """One pull request of the lookup "code-owner-comparison"."""
+    is_complete = files_shown and complete
+    return {"number": number, "files_shown": files_shown, "complete": is_complete, "groups": list(groups)}
+
+
+def compared_owners(*pulls, path="CODEOWNERS", result="looked") -> dict:
+    """The lookup "code-owner-comparison"."""
+    return {"result": result, "path": path, "pulls": list(pulls)}
+
+
 def compared_standard(*tools, standards=1, result="looked") -> dict:
     """The lookup "coding-standard-comparison". `tools` are (tool, path) pairs."""
     return {"result": result, "standards": standards, "tools": [list(pair) for pair in tools]}
@@ -85,6 +148,21 @@ def compared_decisions(*, merged=(), not_merged=(), only_record=(), **more) -> d
     found = {state: [list(pair) for pair in changes] for state, changes in pairs.items()}
     linked = len({number for changes in pairs.values() for number, _ in changes})
     return {"result": "looked", "records": 1, "linked": linked, "not_shown": 0, **found, **more}
+
+
+def listed_package(site="PyPI", name="x", version="1.0.0", **more) -> dict:
+    """One package of the lookup "package-sites", with provenance from this repository for its files."""
+    files = 2 if site == "PyPI" else 1
+    commits = [] if site == "PyPI" else ["head"]
+    found = {"result": "published", "repositories": ["o/r"], "other_origins": [], "commits": commits,
+             "files": files, "asked": files, "with_provenance": files, "all_read": True}
+    return {"site": site, "name": name, "version": version, **found, **more}
+
+
+def package_sites(*packages, files=("pyproject.toml",), unread_files=(), **more) -> dict:
+    """The lookup "package-sites"."""
+    found = {"files": list(files), "unread_files": list(unread_files), "packages": list(packages)}
+    return {"result": "incomplete" if unread_files else "looked", **found, **more}
 
 
 def release_graph(

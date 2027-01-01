@@ -74,10 +74,10 @@ def _add_release_parser(subparsers) -> None:
         "release",
         help="Report what GitHub recorded about one release: changes, reviews and checks.",
         description="Report what GitHub recorded about one release: changes, reviews and checks. Reads "
-        "GitHub only. Needs a GitHub token: GH_TOKEN, GITHUB_TOKEN or `gh auth login`. Any GitHub token works "
-        "for a public repository. For a private one, run evgraph in GitHub Actions with read permissions, or use "
-        "`gh auth login`, which can also write. Fine-grained tokens do not work there, because GitHub does not "
-        "let them read checks.",
+        "GitHub only, unless --package-sites is given. Needs a GitHub token: GH_TOKEN, GITHUB_TOKEN or "
+        "`gh auth login`. Any GitHub token works for a public repository. For a private one, run "
+        "evgraph in GitHub Actions with read permissions, or use `gh auth login`, which can also write. "
+        "Fine-grained tokens do not work there, because GitHub does not let them read checks.",
     )
     release_parser.add_argument("tag", nargs="?", help="Release tag (default: the latest release)")
     release_parser.add_argument(
@@ -97,12 +97,20 @@ def _add_release_parser(subparsers) -> None:
         metavar="NAME",
         help="Report by framework: NAME, NAME@VERSION, or none (default: the installed one)",
     )
+    release_parser.add_argument(
+        "--package-sites",
+        action="store_true",
+        help="With a framework, also ask PyPI and npm which repository their provenance names, for the package in "
+        "pyproject.toml or package.json in the top folder. This sends the name and version of the package to "
+        "pypi.org or registry.npmjs.org, also for a private repository. No GitHub token is sent there.",
+    )
     _add_gate_arguments(
         release_parser,
         " With a framework, it also fails when a document or file was not found, or when a rule about security "
-        "tools, settings, signatures, attestations, advisories or handled alerts, or one that compares documents "
-        "or checksum files with GitHub's records, is not met, which is so for nearly every release: leave rules out "
-        "with --ignore RULE_ID, or use --framework none.",
+        "tools, settings, signatures, attestations, advisories or handled alerts, or one that compares documents, "
+        "checksum files, SBOM files, code owners or packages with other records, is not met, which is so for nearly "
+        "every release: leave rules out with --ignore RULE_ID, or use --framework none. With --strict, the rule "
+        "package-site-names-repository also fails if --package-sites is not given.",
     )
     release_parser.add_argument(
         "--ignore",
@@ -190,7 +198,10 @@ def main(argv: list[str] | None = None) -> int:
             pack = load_framework(args.framework)
             if pack is not None and args.format != "text":
                 raise ValueError(FORMAT_MESSAGE)
-            report = scan_release(args.tag, repo=args.repo, since=args.since, framework=pack or "none")
+            report = scan_release(
+                args.tag, repo=args.repo, since=args.since, framework=pack or "none",
+                package_sites=args.package_sites,
+            )
         else:
             parser.error(f"unknown command: {args.command}")
             return 2

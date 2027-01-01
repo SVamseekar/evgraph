@@ -3,6 +3,7 @@
 import hashlib
 import importlib
 import importlib.util
+import json
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -10,14 +11,23 @@ from pathlib import Path
 import pytest
 
 from evgraph import scan_release
+from evgraph.adapters import _package_sites
 
 # `evgraph.scan` is also the name of a function, so the module is looked up by its path.
 scan_module = importlib.import_module("evgraph.scan")
 
-_FAKES = Path(__file__).resolve().parents[2] / "evgraph" / "tests" / "github_fakes.py"
-_SPEC = importlib.util.spec_from_file_location("github_fakes", _FAKES)
-fakes = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(fakes)
+
+def _of_evgraph(name):
+    """A module of stand-ins from the tests of the package evgraph."""
+    path = Path(__file__).resolve().parents[2] / "evgraph" / "tests" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+fakes = _of_evgraph("github_fakes")
+site_fakes = _of_evgraph("site_fakes")
 
 TODAY = "(as of today, not at the release)"
 FILE = ".github/workflows/scan.yml"
@@ -31,6 +41,16 @@ jobs:
 """
 STEPS = ("Run actions/checkout@v7", "Run github/codeql-action/analyze@v4")
 RAN = "CodeQL ran and finished on the released commit."
+NO_SBOM_PROOF = (
+    "Does not show that an SBOM is complete or correct, or that provenance on a package site is genuine."
+)
+NO_ROLE_PROOF = (
+    "Does not show that GitHub asked for the approvals of code owners, or that people know or perform their other roles."
+)
+NO_ORIGIN_PROOF = (
+    "Does not show that a signature or the provenance on a package site is genuine, or who built files whose checksums "
+    "match; a release attestation is not build provenance."
+)
 REQUIRED = "Today, a rule on the branch main requires the check scan; on the released commit, a job of that name"
 
 
@@ -49,14 +69,14 @@ def require(routes, *names):
 def report(monkeypatch):
     """Gives the report of a release with one change, published ten days ago, after changes to GitHub's answers."""
 
-    def build(*changes) -> str:
+    def build(*changes, package_sites=False) -> str:
         routes = fakes.range_routes([fakes.commit("a")])
         published = datetime.now(timezone.utc) - timedelta(days=10)
         routes["/repos/o/r/releases/latest"]["published_at"] = published.strftime("%Y-%m-%dT%H:%M:%SZ")
         for change in changes:
             change(routes)
         monkeypatch.setattr(scan_module, "GitHubClient", lambda token: fakes.FakeClient(routes))
-        return scan_release(repo="o/r", token="t", framework="ssdf").to_text()
+        return scan_release(repo="o/r", token="t", framework="ssdf", package_sites=package_sites).to_text()
 
     return build
 
@@ -269,4 +289,124 @@ def test_each_other_comparison_is_under_its_task(report):
         assert statement in said[task_id], task_id
     assert "Found and cross-checked." in said["PW.5.1"]
     assert "Found and cross-checked." in said["PW.1.2"]
-    assert "Found and cross-checked." in said["PS.2.1"]
+    assert said["PS.2.1"].endswith(f"Found and cross-checked. {NO_ORIGIN_PROOF}")
+
+
+def sbom_with(*components):
+    """An SBOM on the release, and a lockfile that has a 1.0.0."""
+
+    def change(routes):
+        fakes.add_files(routes, {"go.mod": "module github.com/o/r\n\nrequire example.org/a v1.0.0\n"})
+        parts = [{"purl": f"pkg:golang/{component}"} for component in components]
+        fakes.add_release_texts(routes, {"r.cdx.json": json.dumps({"bomFormat": "CycloneDX", "components": parts})})
+
+    return change
+
+
+def test_an_sbom_that_agrees_with_the_lockfile_is_cross_checked(report):
+    said = tasks(report(sbom_with("example.org/a@v1.0.0")))["PS.3.2"]
+    assert f"The release has a file that is named like an SBOM: r.cdx.json {TODAY}." in said
+    assert f"1 of 1 Go component in the SBOM has the version in go.mod {TODAY}." in said
+    assert said.endswith(f"Found and cross-checked. {NO_SBOM_PROOF}")
+
+
+def test_an_unread_lockfile_beside_one_that_agrees_is_only_found(report):
+    def change(routes):
+        fakes.add_files(routes, {
+            "go.mod": "module github.com/o/r\n\nrequire example.org/a v1.0.0\n", "package-lock.json": "<<<<<<< HEAD",
+        })
+        parts = [{"purl": "pkg:golang/example.org/a@v1.0.0"}, {"purl": "pkg:npm/x@2.0.0"}]
+        fakes.add_release_texts(routes, {"r.cdx.json": json.dumps({"bomFormat": "CycloneDX", "components": parts})})
+
+    said = tasks(report(change))["PS.3.2"]
+    assert (
+        "1 of 1 Go component in the SBOM has the version in go.mod. Evgraph did not compare 1 npm component in the "
+        f"SBOM, because it did not read package-lock.json {TODAY}."
+    ) in said
+    assert said.endswith(f"Found only. {NO_SBOM_PROOF}")
+
+
+def test_an_sbom_that_disagrees_with_the_lockfile_is_only_found(report):
+    said = tasks(report(sbom_with("example.org/a@v2.0.0")))["PS.3.2"]
+    assert "named like an SBOM: r.cdx.json" in said
+    assert f"0 of 1 Go component in the SBOM has the version in go.mod; not so: example.org/a v2.0.0 {TODAY}." in said
+    assert said.endswith(f"Found only. {NO_SBOM_PROOF}")
+
+
+def owned_change(owner):
+    """A pull request that bob approved, with one file that CODEOWNERS gives to somebody."""
+
+    def change(routes):
+        fakes.add_files(routes, {"CODEOWNERS": f"* {owner}\n"})
+        fakes.add_pull(routes, 7, ["a"], reviews=[fakes.review(1, "bob")])
+        routes["pullRequest:7"]["files"] = {"totalCount": 1, "nodes": [{"path": "src/a.py"}]}
+
+    return change
+
+
+OWNED = (
+    "For files in 1 pull request with an approval that counts, "
+    "CODEOWNERS names owners but not the author's account."
+)
+
+
+def test_an_approval_by_a_code_owner_is_cross_checked(report):
+    said = tasks(report(owned_change("@bob")))["PO.2.1"]
+    assert f"{OWNED} Evgraph counted approvals by named owners of all these files." in said
+    assert said.endswith(f"Found and cross-checked. {NO_ROLE_PROOF}")
+
+
+def test_an_approval_by_somebody_else_leaves_the_owners_only_found(report):
+    said = tasks(report(owned_change("@dave")))["PO.2.1"]
+    assert f"{OWNED} For some of these files in #7, evgraph counted no approval by a named owner." in said
+    assert said.endswith(f"Found only. {NO_ROLE_PROOF}")
+
+
+def test_a_team_as_code_owner_is_not_cross_checked(report):
+    said = tasks(report(owned_change("@o/team")))["PO.2.1"]
+    assert "in pull request #7: CODEOWNERS names teams, whose members evgraph did not look up." in said
+    assert said.endswith(f"Found only. {NO_ROLE_PROOF}")
+
+
+def package(routes):
+    fakes.add_files(routes, {"pyproject.toml": '[project]\nname = "x"\nversion = "1.1.0"\n'})
+
+
+@pytest.fixture
+def pypi(monkeypatch):
+    """Stands for PyPI, which has x 1.1.0 with provenance that names the given repository."""
+
+    def use(repo):
+        routes = site_fakes.pypi_routes("x", {"x-1.1.0.tar.gz": site_fakes.github(repo)}, "1.1.0")
+        opener = site_fakes.SiteOpener(routes)
+        monkeypatch.setattr(_package_sites, "build_opener", lambda: opener)
+        return opener
+
+    return use
+
+
+def test_package_sites_are_not_asked_by_default(report, pypi):
+    opener = pypi("o/r")
+    said = tasks(report(package))
+    for task_id in ("PS.2.1", "PS.3.2"):
+        assert "PyPI and npm were not checked. The option --package-sites switches this on." in said[task_id]
+        assert "cross-checked" not in said[task_id]
+        assert said[task_id].endswith("Reason: not there; did not look.")
+    assert opener.requests == []
+
+
+def test_provenance_on_a_package_site_is_under_both_tasks(report, pypi):
+    pypi("o/r")
+    said = tasks(report(package, package_sites=True))
+    for task_id in ("PS.2.1", "PS.3.2"):
+        named = "PyPI lists provenance for x 1.1.0 that names this repository, for 1 of 1 file"
+        assert f"{named} {TODAY}." in said[task_id]
+        assert "Found and cross-checked." in said[task_id]
+
+
+def test_provenance_that_names_another_repository_is_not_cross_checked(report, pypi):
+    pypi("a/b")
+    said = tasks(report(package, package_sites=True))
+    for task_id in ("PS.2.1", "PS.3.2"):
+        assert f"PyPI lists provenance for x 1.1.0 that names a/b, not o/r {TODAY}." in said[task_id]
+        assert "cross-checked" not in said[task_id]

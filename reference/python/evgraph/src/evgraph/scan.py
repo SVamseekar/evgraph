@@ -132,6 +132,7 @@ def scan_release(
     since: str | None = None,
     token: str | None = None,
     framework: str | Pack | None = None,
+    package_sites: bool = False,
 ) -> Report:
     """What GitHub recorded about one release: its changes, their reviews and their checks.
 
@@ -143,6 +144,9 @@ def scan_release(
     `framework` ("NAME", "NAME@VERSION" or a Pack) groups the report by the tasks of that framework. It
     defaults to the installed one; "none", or no installed framework, gives the plain report.
 
+    `package_sites` also reads what PyPI and npm list about the package that pyproject.toml or package.json in the
+    top folder names. No token is sent there. It needs a framework.
+
     The report of a private repository contains private information.
     """
     if isinstance(framework, Pack):
@@ -150,6 +154,8 @@ def scan_release(
         check_rules(pack, discover_rules())
     else:
         pack = load_framework(framework)
+    if package_sites and pack is None:
+        raise ValueError("--package-sites needs a framework")
     if repo is not None:
         parts = repo.split("/")
         if len(parts) != 2 or any(not re.fullmatch(r"[A-Za-z0-9._-]+", p) or p in (".", "..") for p in parts):
@@ -160,5 +166,7 @@ def scan_release(
         client = GitHubClient(find_token(token))
     except GitHubError as exc:
         raise AdapterError(ADAPTER_NAME, ADAPTER_VERSION, str(exc)) from exc
-    source = GitHubReleaseSource(repo=repo, tag=tag, since=since, extended=pack is not None)
+    source = GitHubReleaseSource(
+        repo=repo, tag=tag, since=since, extended=pack is not None, package_sites=package_sites
+    )
     return _evaluate_graph(GitHubReleaseAdapter().scan(client, source), pack)

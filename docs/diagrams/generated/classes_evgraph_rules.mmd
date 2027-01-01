@@ -91,6 +91,11 @@ classDiagram
     question : str
     what : str
   }
+  class CodeOwnerApprovedChangeRule {
+    id : str
+    name : str
+    places : tuple
+  }
   class CodeOwnerReviewRequiredByBranchRule {
     id : str
     name : str
@@ -216,6 +221,11 @@ classDiagram
     reasoning_class : STRUCTURAL
     evaluate(graph: EvidenceGraph) list[Finding]
   }
+  class PackageSiteNamesRepositoryRule {
+    id : str
+    name : str
+    places : tuple
+  }
   class PrivateReportingEnabledRule {
     id : str
     name : str
@@ -269,6 +279,11 @@ classDiagram
     id : str
     name : str
     second_place : str
+  }
+  class SbomAgreesWithLockfileRule {
+    id : str
+    name : str
+    places : tuple
   }
   class SbomFileOnReleaseRule {
     id : str
@@ -461,6 +476,12 @@ classDiagram
     and_others(one: str, several: str) str
     links() str
   }
+  class _OwnedChange {
+    by_others : bool
+    causes : tuple[str, ...]
+    is_owned : bool
+    pull : EvidenceNode
+  }
   class _RanOnReleaseRule {
     kinds : frozenset[str]
     what : str
@@ -508,7 +529,10 @@ classDiagram
     evaluate(graph: EvidenceGraph) list[Finding]
   }
   ChecksumFileAgreesWithGitHubRule --|> _ComparisonRule
+  CodeOwnerApprovedChangeRule --|> _ComparisonRule
   CodingStandardToolRanRule --|> _DocumentComparisonRule
+  PackageSiteNamesRepositoryRule --|> _ComparisonRule
+  SbomAgreesWithLockfileRule --|> _ComparisonRule
   SecurityDecisionChangeMergedRule --|> _DocumentComparisonRule
   SecurityPolicyAgreesWithSettingRule --|> _DocumentComparisonRule
   _DocumentComparisonRule --|> _ComparisonRule

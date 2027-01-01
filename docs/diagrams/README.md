@@ -243,6 +243,8 @@ classDiagram
   release_checks --> _release_graph
   release_comparisons --> _release_graph
   release_comparisons --> release_documents
+  release_comparisons --> release_files
+  release_comparisons --> release_reviews
   release_comparisons --> release_tools
   release_design --> _release_graph
   release_design --> release_documents
@@ -355,6 +357,11 @@ classDiagram
     name : str
     question : str
     what : str
+  }
+  class CodeOwnerApprovedChangeRule {
+    id : str
+    name : str
+    places : tuple
   }
   class CodeOwnerReviewRequiredByBranchRule {
     id : str
@@ -481,6 +488,11 @@ classDiagram
     reasoning_class : STRUCTURAL
     evaluate(graph: EvidenceGraph) list[Finding]
   }
+  class PackageSiteNamesRepositoryRule {
+    id : str
+    name : str
+    places : tuple
+  }
   class PrivateReportingEnabledRule {
     id : str
     name : str
@@ -534,6 +546,11 @@ classDiagram
     id : str
     name : str
     second_place : str
+  }
+  class SbomAgreesWithLockfileRule {
+    id : str
+    name : str
+    places : tuple
   }
   class SbomFileOnReleaseRule {
     id : str
@@ -726,6 +743,12 @@ classDiagram
     and_others(one: str, several: str) str
     links() str
   }
+  class _OwnedChange {
+    by_others : bool
+    causes : tuple[str, ...]
+    is_owned : bool
+    pull : EvidenceNode
+  }
   class _RanOnReleaseRule {
     kinds : frozenset[str]
     what : str
@@ -773,7 +796,10 @@ classDiagram
     evaluate(graph: EvidenceGraph) list[Finding]
   }
   ChecksumFileAgreesWithGitHubRule --|> _ComparisonRule
+  CodeOwnerApprovedChangeRule --|> _ComparisonRule
   CodingStandardToolRanRule --|> _DocumentComparisonRule
+  PackageSiteNamesRepositoryRule --|> _ComparisonRule
+  SbomAgreesWithLockfileRule --|> _ComparisonRule
   SecurityDecisionChangeMergedRule --|> _DocumentComparisonRule
   SecurityPolicyAgreesWithSettingRule --|> _DocumentComparisonRule
   _DocumentComparisonRule --|> _ComparisonRule
@@ -842,6 +868,8 @@ classDiagram
   }
   class adapters {
   }
+  class _code_owners {
+  }
   class _comparisons {
   }
   class _documents {
@@ -858,9 +886,13 @@ classDiagram
   }
   class _github_tools {
   }
+  class _package_sites {
+  }
   class _project_files {
   }
   class _records {
+  }
+  class _sbom {
   }
   class _security_tools {
   }
@@ -912,16 +944,22 @@ classDiagram
   evgraph --> packs
   evgraph --> report
   evgraph --> scan
+  _github_comparisons --> _code_owners
   _github_comparisons --> _comparisons
   _github_comparisons --> _documents
   _github_comparisons --> _github_client
   _github_comparisons --> _github_files
   _github_comparisons --> _github_release_data
+  _github_comparisons --> _package_sites
+  _github_comparisons --> _sbom
+  _github_files --> _code_owners
   _github_files --> _documents
   _github_files --> _github_client
   _github_files --> _github_release_data
+  _github_files --> _package_sites
   _github_files --> _project_files
   _github_files --> _records
+  _github_files --> _sbom
   _github_records --> _github_client
   _github_records --> _github_release_data
   _github_records --> _records
@@ -936,6 +974,8 @@ classDiagram
   _github_tools --> _github_release_data
   _github_tools --> _security_tools
   _github_tools --> _workflows
+  _package_sites --> _github_client
+  _package_sites --> _github_release_data
   _workflows --> _security_tools
   github_release --> _github_client
   github_release --> _github_comparisons
@@ -943,6 +983,8 @@ classDiagram
   github_release --> _github_records
   github_release --> _github_release_data
   github_release --> _github_tools
+  github_release --> _package_sites
+  github_release --> _sbom
   github_release --> _security_tools
   framework --> model
   gate --> report
@@ -977,6 +1019,7 @@ classDiagram
   scan --> framework
   scan --> packs
   scan --> report
+  _github_release_data ..> _package_sites
 ```
 
 ### Classes
@@ -1048,6 +1091,11 @@ classDiagram
     differ : tuple[str, ...]
     unknown : int
   }
+  class CodeOwnerComparison {
+    path : str | None
+    pulls : tuple[OwnedPull, ...]
+    result : str
+  }
   class CodingStandardComparison {
     result : str
     standards : int
@@ -1068,9 +1116,12 @@ classDiagram
   }
   class Comparisons {
     checksums
+    code_owners
     coding_standard
     decisions
+    package_sites
     policy
+    sboms
   }
   class DatasetManifestAdapter {
     assumptions : list
@@ -1097,7 +1148,9 @@ classDiagram
     complete : bool
     found : tuple[FoundFile, ...]
     has_c_files : bool
+    lockfiles : tuple[Lockfile, ...]
     owner_policy : str | None
+    package_files : tuple[PackageFile, ...]
     release_files : tuple[ReleaseFile, ...]
     test_folders : tuple[str, ...]
     test_folders_not_followed : tuple[str, ...]
@@ -1153,6 +1206,7 @@ classDiagram
   }
   class GitHubReleaseSource {
     extended : bool
+    package_sites : bool
     repo : str
     since : str | None
     tag : str | None
@@ -1160,6 +1214,18 @@ classDiagram
   class JobNames {
     size : int
     fitting(recorded: str) list[tuple[object, str]]
+  }
+  class Locked {
+    local : frozenset[tuple[str, str]]
+    own : frozenset[str]
+    unclear : frozenset[tuple[str, str | None]]
+    versions : dict[str, set[str]]
+  }
+  class Lockfile {
+    blob : str
+    is_link : bool
+    path : str
+    size : int | None
   }
   class MLflowAdapter {
     assumptions : list
@@ -1209,6 +1275,27 @@ classDiagram
     answer : Optional[Any]
     missing_permission : str | None
   }
+  class OwnedFiles {
+    author_is_owner : bool
+    email_addresses : bool
+    files : int
+    reviewers : tuple[str, ...]
+    teams : bool
+  }
+  class OwnedPull {
+    complete : bool
+    files_shown : bool
+    groups : tuple[OwnedFiles, ...]
+    number : int
+  }
+  class OwnerLine {
+    below : bool
+    has_brackets : bool
+    is_clear : bool
+    itself : bool
+    owners : tuple[str, ...]
+    parts : tuple[str, ...]
+  }
   class Pack {
     framework : str
     name : str
@@ -1218,6 +1305,20 @@ classDiagram
     version : str
   }
   class PackError {
+  }
+  class PackageFile {
+    blob : str
+    is_link : bool
+    path : str
+    size : int | None
+  }
+  class PackageSiteComparison {
+    files : tuple[str, ...]
+    packages : tuple[SiteAnswer, ...]
+    result : str
+    unread_files : tuple[str, ...]
+  }
+  class PackageSiteError {
   }
   class PolicyComparison {
     owner_asked : bool
@@ -1320,6 +1421,29 @@ classDiagram
     strength : EvidenceStrength
     unknown : tuple[Finding, ...]
   }
+  class Sbom {
+    own : frozenset[tuple[str, str]]
+    parts : dict[str, set[tuple[str, str | None]]]
+  }
+  class SbomCompared {
+    agree : int
+    kind : str
+    no_version : int
+    not_compared : int
+    not_locked : tuple[tuple[str, str], ...]
+    other_version : tuple[tuple[str, str], ...]
+  }
+  class SbomComparison {
+    compared : tuple[SbomCompared, ...]
+    files : int
+    locked : dict[str, str]
+    lockfiles : dict[str, int]
+    read : int
+    refused_lockfiles : tuple[str, ...]
+    result : str
+    unread_languages : tuple[UnreadLanguage, ...]
+    unread_lockfiles : tuple[str, ...]
+  }
   class Schedule {
     kind : str
     run_listed : bool | None
@@ -1340,6 +1464,22 @@ classDiagram
     signatures : tuple[tuple[str, str | None], ...]
     tag_rules : tuple[str, ...] | None
     tag_rules_shown : bool
+  }
+  class SiteAnswer {
+    all_read : bool
+    asked : int
+    commits : tuple[str, ...]
+    files : int
+    name : str
+    other_origins : tuple[str, ...]
+    repositories : tuple[str, ...]
+    result : str
+    site : str
+    version : str
+    with_provenance : int
+  }
+  class SiteClient {
+    get(host: str, path: str) Any | None
   }
   class Task {
     changed_on : date | None
@@ -1397,6 +1537,12 @@ classDiagram
     unread_runs : int
     unread_workflows : int
   }
+  class UnreadLanguage {
+    components : int
+    kind : str
+    lockfiles : tuple[str, ...]
+    no_version : int
+  }
   class UpdateInfo {
     bot : str
     incomplete : bool
@@ -1440,6 +1586,45 @@ classDiagram
     is_about_one(finding: Finding) bool
     statement(finding: Finding) str
   }
+  class _Comparison {
+    about : set[str]
+    kind : str
+    local
+    lock
+    unclear
+    unclear_versions
+    versions
+    is_left_out(name: str, version: str | None) bool
+    judge(name: str, version: str) str
+    name(name: str, version: str | None) str
+  }
+  class _Entries {
+    kind : str
+    local : set[tuple[str, str]]
+    own : set[str]
+    unclear : set[tuple[str, str | None]]
+    versions : dict[str, set[str]]
+    add(name: str, version: str | None) None
+    add_own(name: str) None
+    add_unclear(name: str, version: str | None) None
+    locked() Locked
+  }
+  class _Folder {
+    folders : dict[str, _Folder]
+    last : int
+  }
+  class _Form {
+    end : str
+    is_simple : bool
+    shortest : int
+    start : str
+  }
+  class _Index {
+    by_last_name : dict[str, list[tuple[int, OwnerLine]]]
+    exact : dict[str, int]
+    longest_exact : int
+    others : list[tuple[int, OwnerLine]]
+  }
   class _Line {
     clear : bool
     hides : bool
@@ -1452,22 +1637,42 @@ classDiagram
     construct_mapping(node: yaml.MappingNode, deep: bool) dict
     flatten_mapping(node: yaml.MappingNode) None
   }
+  class _Matcher {
+    last_line(path: str) int
+  }
   class _NoRedirect {
     redirect_request() None
   }
+  class _Origin {
+    commit : str | None
+    other : str | None
+    repository : str | None
+  }
   class _Problem {
+  }
+  class _Readings {
+    owners(path: str) tuple[str, ...] | None
   }
   class _Recorded {
     certain : bool
     step : dict | None
     use
   }
+  class _Steps {
+    done : int
+    count(steps: int) None
+  }
+  class _TooManySteps {
+  }
   GitHubNotFound --|> GitHubError
   GitHubRefused --|> GitHubError
   Comparisons --> ChecksumComparison : checksums
+  Comparisons --> CodeOwnerComparison : code_owners
   Comparisons --> CodingStandardComparison : coding_standard
   Comparisons --> DecisionComparison : decisions
+  Comparisons --> PackageSiteComparison : package_sites
   Comparisons --> PolicyComparison : policy
+  Comparisons --> SbomComparison : sboms
   VulnerabilitiesRead --> AlertsRead : alerts
   SettingsRead --> AttestationsRead : attestations
   ReleaseSnapshot --> CommitRange : range
@@ -1482,6 +1687,7 @@ classDiagram
   RuleResult --> RuleLink : link
   TaskResult --> Task : task
   ReleaseSnapshot --o _Builder : snapshot
+  Locked --o _Comparison : lock
 ```
 
 ## `evgraph_cli`

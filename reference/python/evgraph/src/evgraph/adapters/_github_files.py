@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from evgraph.adapters._code_owners import count_owners
 from evgraph.adapters._documents import (
     Match,
     is_searched,
@@ -41,11 +42,12 @@ from evgraph.adapters._project_files import (
     OWNER_FILES,
     VERSION_FILES,
     compiler_options,
-    count_owners,
     exact_versions,
     release_file_kind,
 )
+from evgraph.adapters._package_sites import PACKAGE_FILES
 from evgraph.adapters._records import WORKFLOW_PATH
+from evgraph.adapters._sbom import lockfile_kind
 
 MAX_DOCUMENTS = 2000
 MAX_TEXT_BYTES = 512_000  # GitHub cuts a longer text
@@ -76,7 +78,8 @@ class FoundFile:
     hosts: tuple[str, ...] = ()
     blob: str | None = None
     size: int | None = None  # in bytes, of a document
-    # Of the whole file, for a document that was found and whose kind is in _KEPT_TEXTS. It never enters the graph.
+    # Of the whole file, for a CODEOWNERS file with owners, and for a document that was found and whose kind is in
+    # _KEPT_TEXTS. It never enters the graph.
     text: str | None = field(default=None, repr=False)
 
     @property
@@ -93,6 +96,26 @@ class ReleaseFile:
     id: int
     size: int
     digest: str | None  # as GitHub writes it, "sha256:..."
+
+
+@dataclass(frozen=True)
+class Lockfile:
+    """A file of the repository that names exact versions, known by its name. It was not read."""
+
+    path: str
+    blob: str
+    size: int | None
+    is_link: bool
+
+
+@dataclass(frozen=True)
+class PackageFile:
+    """A file in the top folder that can name the package of the repository. It was not read; see package_texts."""
+
+    path: str
+    blob: str
+    size: int | None
+    is_link: bool
 
 
 @dataclass(frozen=True)
@@ -116,6 +139,8 @@ class FilesRead:
     owner_policy: str | None  # looked or not-allowed; None if it was not needed
     # Path and text of each workflow file that is no link. The text is None if it did not come whole.
     workflows: tuple[tuple[str, str | None], ...] = field(default=(), repr=False)
+    lockfiles: tuple[Lockfile, ...] = ()  # in every folder, go.mod among them
+    package_files: tuple[PackageFile, ...] = ()
     test_folders: tuple[str, ...] = ()  # those in the top folder
     test_folders_not_followed: tuple[str, ...] = ()  # links and submodules there with such a name
 
@@ -260,7 +285,8 @@ def _project_file(entry: dict, kind: str, text: str | None) -> FoundFile | None:
         if not details:
             return None
         state = "found"
-    return FoundFile(kind, path, state, "repository", details=details, blob=entry["sha"])
+    kept = text if kind == "code-owners" and state == "found" else None
+    return FoundFile(kind, path, state, "repository", details=details, blob=entry["sha"], text=kept)
 
 
 def _release_files(
@@ -378,6 +404,16 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
         release_files=release_files,
         owner_policy=owner_policy,
         workflows=tuple((entry["path"], texts.get(entry["path"])) for entry in workflows),
+        lockfiles=tuple(
+            Lockfile(entry["path"], entry["sha"], entry.get("size"), _is_link(entry))
+            for entry in entries
+            if (name := posixpath.basename(entry["path"])) in LOCKFILES or lockfile_kind(name) is not None
+        ),
+        package_files=tuple(
+            PackageFile(entry["path"], entry["sha"], entry.get("size"), _is_link(entry))
+            for entry in entries
+            if entry["path"] in PACKAGE_FILES
+        ),
         test_folders=tuple(sorted(folders & _TEST_FOLDERS)),
         test_folders_not_followed=tuple(
             entry["path"]
@@ -385,6 +421,13 @@ def read_files(client: Any, repo: str, release: ReleaseInfo) -> FilesRead:
             if entry["path"] in _TEST_FOLDERS and (_is_link(entry) or entry["mode"] == _SUBMODULE)
         ),
     )
+
+
+def package_texts(client: Any, repo: str, files: FilesRead) -> dict[str, str | None]:
+    """The text of each package file. None if it is a link or too large, or if it did not come."""
+    entries = [{"path": f.path, "sha": f.blob, "size": f.size} for f in files.package_files if not f.is_link]
+    texts = read_optional(lambda: _read_texts(client, repo, entries), None).answer or {}
+    return {file.path: texts.get(file.path) for file in files.package_files}
 
 
 def _trimmed(text: str) -> str:

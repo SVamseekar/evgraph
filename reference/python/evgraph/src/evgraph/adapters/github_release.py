@@ -2,7 +2,8 @@
 
 Maps one published release to the commits it brought, the pull requests those
 commits were merged through, and the reviews and checks GitHub recorded for
-them. It reads GitHub only, never writes, and raises AdapterError instead of
+them. It reads GitHub, and PyPI and npm only if `package_sites` of the source is
+set. It never writes, and raises AdapterError instead of
 returning a graph built from an incomplete read. If GitHub refuses an optional
 read, the graph is built without it and says so.
 
@@ -99,8 +100,8 @@ A framework report also looks at these places:
   release or at the commit of a scheduled run, or that more than 20 files have a tool and a schedule: evgraph asks
   for the runs of the first 20, and "schedules" has only these.
 
-Four lookups compare a document or file with a record that its own text did not create. Only documents and files that
-evgraph read are counted and compared; hidden comments do not count.
+Seven lookups compare a document, a file or a package with another record. evgraph compares only what it could read.
+Hidden comments in documents do not count.
 
 - "policy-comparison": whether a security policy asks for reports through GitHub's private reporting. "policies" is
   how many were read, in the repository or in the owner's .github repository. "says" is "named" if one asks for it,
@@ -113,6 +114,41 @@ evgraph read are counted and compared; hidden comments do not count.
   downloads at most 30, none above 1 MB. "agree" is the number of release files for which every value stated is the
   recorded one, "differ" the names of those for which one is not. "unknown" counts the names, for each checksum
   file, that are on no file of the release. "release_files" counts all files of the release.
+- "sbom-comparison": the components in the SBOM "files" of the release, all put together, against the versions in the
+  lockfiles in the top folder. "read" counts the files that evgraph could read: CycloneDX, SPDX 2 or Syft, in JSON.
+  "incomplete" means that others were not read: evgraph downloads at most 20, none above 10 MB, 40 MB together, and
+  none if it read no lockfile. "did-not-look" means that it downloads none of them for their size or form, and so read
+  no lockfile either. "locked" holds the paths of the lockfiles that were compared, one for each language: go.mod,
+  npm-shrinkwrap.json or package-lock.json, Cargo.lock, poetry.lock or uv.lock. If the top folder has both files of a
+  language and evgraph could read both, only the first of them is compared, in this order, and the other is not named.
+  "unread_lockfiles" holds the names of others in the top folder that evgraph knows and did not read, for any reason,
+  and "refused_lockfiles" those of them that GitHub did not show. "unread_languages" holds one entry for each language
+  of the SBOM with a lockfile in the top folder that is of one of these six kinds and was not read, also if another
+  lockfile of the language was compared: "language", "lockfiles" for the names of the unread ones, "components" for
+  how many the SBOM has with an exact version, and "no_version" for how many it has only without one; what the SBOM
+  says that it is about and Go's standard library do not count. "languages" holds one entry for each language that
+  both have: "language", "lockfile", "lockfiles" for how many of that language the repository has in all folders, and
+  five numbers of components: "agree", "other_version" if the lockfile has the name with other versions only,
+  "not_locked" if it has no entry with the name, "no_version" if the SBOM names no exact version, and "not_compared"
+  if the lockfile does not settle the version: it has the package from a folder or without an exact version, it is the
+  version of a Go module before a replacement, or the lockfile has another version under the name of the project or of
+  a member of its workspace. "examples" names at most 3 of "other_version" and "not_locked", in this order. The
+  project itself, the members of its workspace and Go's standard library are left out, unless the lockfile has the
+  name from elsewhere too. What the SBOM says that it is about is also left out if the lockfile does not have that
+  name. A replaced Go module has the new version under both names.
+  Cargo.lock does not tell members from other crates in a folder: they are left out in the version that it names, and
+  else "not_compared".
+- "code-owner-comparison": who owns the files of the pull requests that somebody approved, by the CODEOWNERS file at the
+  release. A pull request may have been approved under an earlier version of it. "path" is that of the file, or null.
+  "did-not-look" means that evgraph did not read the file, or that it has more than 5,000 lines. "pulls" holds one
+  entry for each pull request with an approval, whether or not the approval counts, and none if the file names no
+  owner: its "number", "files_shown" for whether GitHub showed its files, "complete" for whether evgraph compared all of
+  them, and "groups", one for each list of owners that some of its files have. A group has the
+  number of these "files", whether "teams" and "email_addresses" are among the owners, whether the one who opened the
+  pull request is ("author_is_owner"), and as "reviewers" those owners who reviewed the pull request in any way. Other
+  owners are not named. Files without an owner are in no group. "incomplete" means that one entry is not "complete": evgraph
+  reads the first 100 files, it stops if the patterns take too much time, and it leaves out a file if GitHub's
+  documentation does not settle whether the line that decides holds it, as for one that begins with "!".
 - "coding-standard-comparison": "tools" holds a code analysis tool of evgraph's list and the path of the secure
   coding standard that names it, for each pair. "standards" is how many were read. "did-not-look" means that one was
   not read, and those that were read name no tool. The runs of the tools are in "security-tools".
@@ -123,6 +159,19 @@ evgraph read are counted and compared; hidden comments do not count.
   numbers for which GitHub showed no pull request or no complete list of its files. An issue, or a number that does
   not exist, is in none of them. "did-not-look" means that a record was not read, and "incomplete" that more than 20
   numbers are linked: evgraph looks up the first 20.
+- "package-sites": what PyPI and npm list about the package of the release. "did-not-look" means that the scan was not
+  asked to read them. Then no request went there, and no file was read for it. "files" holds which of pyproject.toml and
+  package.json are in the top folder, and "unread_files" those of them that evgraph could not read: a link, one that is
+  too large or did not come, or one with a form that evgraph does not read for certain. "incomplete" means that there
+  is such a file, or that GitHub sent only part of the list of files and one of the two is not in it. "packages" holds
+  one entry for each file that names a package with the version of the tag: "site", "name", "version", and as
+  "result" what the site answered. "absent" means that it shows no such version, "no-provenance" that it lists none,
+  "unreadable" that the answer has an unknown form or that all provenance in it is about something else. With
+  "published", "repositories" holds the repositories on GitHub that the provenance names, "other_origins" other origins
+  in words, and "commits" the commits that npm's provenance names. "all_read" is false if evgraph could not read some of
+  the provenance. "files" is how many files the version has on the site, "asked" about how many of them evgraph asked,
+  at most 20, and "with_provenance" for how many of these it read provenance. evgraph checks no signature: these are the
+  words of the sites. "as_of" is there only if a site was asked.
 
 The release is linked by HAS_TOOL_RUN to one ToolRun node per step that names such a tool, in a job that GitHub
 recorded for the released commit. If the recorded steps do not tell which job of the file it was, there is one
@@ -163,7 +212,7 @@ is no severity or no clear version to compare, or neither a record nor a package
 
 The target release then also says whether it is immutable, or null if GitHub did not.
 
-Usernames are recorded; email addresses never are. Code owners are counted, not named.
+Usernames are recorded; email addresses never are. Code owners are counted, and named only if they reviewed.
 The graph of a private repository contains private information.
 """
 
@@ -173,17 +222,19 @@ import re
 import unicodedata
 import uuid
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote
 
 from evgraph.adapters._github_client import GitHubError
-from evgraph.adapters._github_comparisons import Comparisons
+from evgraph.adapters._github_comparisons import Comparisons, SbomComparison
 from evgraph.adapters._github_files import MAX_CHANGES, FilesRead, FoundFile
 from evgraph.adapters._github_records import SettingsRead, VulnerabilitiesRead
 from evgraph.adapters._github_release_data import CheckInfo, ReleaseInfo, ReleaseSnapshot, fetch_release
 from evgraph.adapters._github_tools import ToolRun
+from evgraph.adapters._package_sites import PackageSiteError, SiteAnswer, SiteClient
+from evgraph.adapters._sbom import SbomCompared
 from evgraph.adapters._security_tools import LIST_VERSION
 from evgraph_core import (
     AdapterError,
@@ -249,6 +300,9 @@ ASSUMPTIONS = [
     ),
 ]
 
+_LANGUAGES = {"golang": "Go", "npm": "npm", "cargo": "Rust", "pypi": "Python"}
+_MAX_EXAMPLES = 3
+
 # GitHub deletes what it holds about old workflow runs after some time. For logs its default is 90 days.
 _RUNS_MAY_BE_DELETED = timedelta(days=90)
 
@@ -275,13 +329,15 @@ _UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 class GitHubReleaseSource:
     """Which release to scan. `tag` defaults to the latest one, `since` to the release before it.
 
-    `extended` also records the places a framework report asks about.
+    `extended` also records the places a framework report asks about. With `package_sites` these include
+    PyPI and npm.
     """
 
     repo: str
     tag: str | None = None
     since: str | None = None
     extended: bool = False
+    package_sites: bool = False
 
 
 def _visible(value: str) -> str:
@@ -320,6 +376,60 @@ def _file_attributes(file: FoundFile, as_of: str) -> dict:
     return attributes
 
 
+def _sbom_attributes(found: SbomComparison) -> dict:
+    return {
+        "files": found.files,
+        "read": found.read,
+        "locked": sorted(found.locked.values()),
+        "unread_lockfiles": [clean_text(name) for name in found.unread_lockfiles],
+        "refused_lockfiles": [clean_text(name) for name in found.refused_lockfiles],
+        "languages": [
+            _language_attributes(each, found.locked[each.kind], found.lockfiles[each.kind]) for each in found.compared
+        ],
+        "unread_languages": [
+            {
+                "language": _LANGUAGES[each.kind],
+                "lockfiles": list(each.lockfiles),  # fixed names
+                "components": each.components,
+                "no_version": each.no_version,
+            }
+            for each in found.unread_languages
+        ],
+    }
+
+
+def _package_attributes(answer: SiteAnswer) -> dict:
+    texts = ("repositories", "other_origins", "commits")
+    return {
+        **asdict(answer),
+        "name": clean_text(answer.name),
+        "version": clean_text(answer.version),
+        **{field: [clean_text(value) for value in getattr(answer, field)] for field in texts},
+    }
+
+
+def _shown_name(name: str) -> str:
+    """The whole name on one line, so that it is not cut to its first line and cannot be empty."""
+    return clean_text(" ".join(name.split())) or "[no readable name]"
+
+
+def _language_attributes(compared: SbomCompared, lockfile: str, lockfiles: int) -> dict:
+    return {
+        "language": _LANGUAGES[compared.kind],
+        "lockfile": lockfile,
+        "lockfiles": lockfiles,
+        "agree": compared.agree,
+        "other_version": len(compared.other_version),
+        "not_locked": len(compared.not_locked),
+        "no_version": compared.no_version,
+        "not_compared": compared.not_compared,
+        "examples": [
+            f"{_shown_name(name)} {clean_text(version)}"
+            for name, version in (*compared.other_version, *compared.not_locked)[:_MAX_EXAMPLES]
+        ],
+    }
+
+
 class GitHubReleaseAdapter:
     """APS-Core §3.1 Adapter."""
 
@@ -332,9 +442,10 @@ class GitHubReleaseAdapter:
 
     def scan(self, client: Any, source: GitHubReleaseSource) -> EvidenceGraph:
         """`client` offers get, get_all, graphql and release_file, as GitHubClient does."""
+        sites = SiteClient() if source.package_sites else None
         try:
-            snapshot = fetch_release(client, source.repo, source.tag, source.since, source.extended)
-        except GitHubError as exc:
+            snapshot = fetch_release(client, source.repo, source.tag, source.since, source.extended, sites)
+        except (GitHubError, PackageSiteError) as exc:
             raise AdapterError(self.name, self.version, str(exc)) from exc
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise AdapterError(
@@ -769,6 +880,25 @@ class _Builder:
             "release_files": len(self.snapshot.files.release_files),
             "as_of": self._release_files_as_of(),
         })
+        sboms = found.sboms
+        looked_at("sbom-comparison", f"releases/tag/{quote(release.tag)}", sboms.result, {
+            **_sbom_attributes(sboms),
+            **({} if sboms.result == "did-not-look" else {"as_of": self._release_files_as_of()}),
+        })
+        owners = found.code_owners
+        page = tree if owners.path is None else _file_page(owners.path, release.commit_sha)
+        looked_at("code-owner-comparison", page, owners.result, {
+            "path": owners.path,  # one of three fixed names
+            "pulls": [
+                {
+                    "number": pull.number,
+                    "files_shown": pull.files_shown,
+                    "complete": pull.complete,
+                    "groups": [{**asdict(group), "reviewers": list(group.reviewers)} for group in pull.groups],
+                }
+                for pull in owners.pulls
+            ],
+        })
         looked_at("coding-standard-comparison", tree, standard.result, {
             "standards": standard.standards, "tools": pairs(standard.tools)})
         looked_at("decision-comparison", tree, decisions.result, {
@@ -778,6 +908,13 @@ class _Builder:
             "not_merged": pairs(decisions.not_merged),
             "only_record": pairs(decisions.only_record),
             "not_shown": decisions.not_shown,
+        })
+        sites = found.package_sites
+        looked_at("package-sites", tree, sites.result, {
+            "files": list(sites.files),  # of two fixed names
+            "unread_files": list(sites.unread_files),
+            "packages": [_package_attributes(each) for each in sites.packages],
+            **({"as_of": "scan"} if sites.packages else {}),
         })
 
     def _checks(self, owner_id: str, checks: tuple[CheckInfo, ...], sha: str) -> None:

@@ -24,7 +24,7 @@ It links evgraph rules to these 30 tasks:
 | Task | Rules |
 | --- | --- |
 | PO.1.2 | `security-requirements-found` |
-| PO.2.1 | `code-owner-review-required-by-branch-rule`, `code-owners-file-found` |
+| PO.2.1 | `code-owner-review-required-by-branch-rule`, `code-owners-file-found`, `code-owner-approved-change` |
 | PO.3.1 | `security-check-required-by-branch-rule`, `security-tool-list-found`; related: `security-tool-named-in-workflow` |
 | PO.3.2 | `build-tool-update-merged` |
 | PO.3.3 | `security-tool-ran-on-release` |
@@ -32,9 +32,9 @@ It links evgraph rules to these 30 tasks:
 | PO.4.2 | `required-security-check-ran-on-release` |
 | PO.5.1 | `environment-has-protection-rules` |
 | PS.1.1 | `change-reviewed-by-second-person`, `code-signed-by-person`, `branch-rule-limits-changes`, `tag-rule-limits-changes` |
-| PS.2.1 | `attestation-listed-for-release-files`, `release-immutable`, `checksum-file-on-release`, `signature-file-on-release`, `checksum-file-agrees-with-github` |
+| PS.2.1 | `attestation-listed-for-release-files`, `release-immutable`, `checksum-file-on-release`, `signature-file-on-release`, `checksum-file-agrees-with-github`, `package-site-names-repository` |
 | PS.3.1 | `release-immutable` |
-| PS.3.2 | `provenance-or-sbom-attestation-listed`, `sbom-file-on-release` |
+| PS.3.2 | `provenance-or-sbom-attestation-listed`, `sbom-file-on-release`, `sbom-agrees-with-lockfile`, `package-site-names-repository` |
 | PW.1.1 | `threat-model-found` |
 | PW.1.2 | `security-decision-record-found`, `security-decision-change-merged` |
 | PW.2.1 | `design-document-change-reviewed` |
@@ -67,11 +67,15 @@ What each rule expects is in the
   document or file with such a name, and nothing else confirms it. Its content is not
   judged. RV.2.1 is one of them: evgraph compares advisories with GitHub's reviewed
   database, but that is often filled from the project's own advisory.
-- **3 of the 30 tasks can say "Found and cross-checked"**: PW.1.2, PW.5.1 and RV.1.3.
-  There evgraph compares a document with a record that its own text did not create.
-  The other 21 can show something that GitHub itself recorded. One of them, PS.2.1, also
-  compares checksum files with GitHub's record. A matching checksum shows that the files
-  are those that GitHub recorded, not who built them. The
+- **For 3 of the 30 tasks the strongest answer is "Found and cross-checked"**: PW.1.2,
+  PW.5.1 and RV.1.3. There evgraph compares a document with a record that its own text did
+  not create. The other 21 can show something that GitHub itself recorded.
+- **Three of these 21 also have comparisons**, and can say "Found and cross-checked" when
+  GitHub itself recorded nothing for them. PO.2.1 compares `CODEOWNERS` with the
+  approvals. PS.2.1 compares checksum files with GitHub's record: a match shows that the
+  files are those that GitHub recorded, not who built them. PS.3.2 compares SBOM files
+  with the lockfile. With `--package-sites`, PS.2.1 and PS.3.2 also ask PyPI or npm whether
+  the provenance of the package names this repository; evgraph checks no signature. The
   [main README](https://github.com/SVamseekar/evgraph#documents-compared-with-records)
   says what each comparison does not show.
 - **Only the security tools on evgraph's list are recognized.** That a tool ran and
@@ -82,8 +86,8 @@ What each rule expects is in the
   at all.
 - **Plain `--gate` now also fails when a document or file was not found, when a rule
   about security tools, settings, signatures, advisories or alerts is not met, or when one
-  that compares documents with GitHub's records is not met**, which is
-  so for nearly every release. `--gate --strict` also fails when evgraph could not tell.
+  that compares documents, files, code owners or packages with other records is not met**,
+  which is so for nearly every release. `--gate --strict` also fails when evgraph could not tell.
   Leave rules out with `--ignore RULE`, or use `--framework none`.
 - A report says what evidence was found. It does not say whether a project
   follows the SSDF.

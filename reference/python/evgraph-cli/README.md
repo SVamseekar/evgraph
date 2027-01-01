@@ -29,10 +29,11 @@ and the library can never drift in behavior. A missing approval timestamp stays 
   signatures](https://github.com/SVamseekar/evgraph#settings-and-signatures), and for
   [advisories, handled alerts and dependency
   updates](https://github.com/SVamseekar/evgraph#vulnerabilities-and-updates), and
-  [compares documents and checksum files with GitHub's
+  [compares documents, files, code owners and packages with other
   records](https://github.com/SVamseekar/evgraph#documents-compared-with-records). It
-  reads GitHub only: `api.github.com` and, only with a framework and only for the content
-  of checksum files, `release-assets.githubusercontent.com`, which never gets the token.
+  contacts `api.github.com` and, only with a framework and only for the content of
+  checksum and SBOM files, `release-assets.githubusercontent.com`. Other hosts are asked
+  only with `--package-sites`. The token goes only to `api.github.com`.
   It needs a GitHub token: `GH_TOKEN`, `GITHUB_TOKEN` or
   `gh auth login`. Any GitHub token works for a public repository. For a private one,
   run evgraph in GitHub Actions with read permissions, or use `gh auth login`,
@@ -43,6 +44,13 @@ and the library can never drift in behavior. A missing approval timestamp stays 
   `none` gives the plain report. Without the option, the installed framework is
   used, if there is one. With several installed, you have to choose. A report by
   framework is text only; use `--framework none` for the other formats.
+- **`--package-sites`** (`release` only, with a framework) — also asks PyPI or npm
+  whether the provenance of the package names this repository. The package is the one in
+  `pyproject.toml` or `package.json` in the top folder. This sends its name and version to
+  `pypi.org` or `registry.npmjs.org`, also for a private repository, and never the token.
+  Evgraph checks no signature. If a site cannot be reached, the command ends with exit
+  code `2`. The [main README](https://github.com/SVamseekar/evgraph#pypi-and-npm) has the
+  limits.
 - **`--format {json,markdown,sarif,oscal}`** — selects how the report is
   rendered (default `json`); `sarif` for CI annotations, `markdown` for a
   human-readable review, `oscal` for compliance tooling.
@@ -53,7 +61,7 @@ and the library can never drift in behavior. A missing approval timestamp stays 
   inconclusive evidence. For `evgraph release` with a framework, plain `--gate` now
   also fails when a document or file was not found, when a rule about security
   tools, settings, signatures, advisories or alerts is not met, or when one that compares
-  documents with GitHub's records is not met; see below.
+  documents, files, code owners or packages with other records is not met; see below.
 - **`--ignore RULE_ID`** (`release` only, with `--gate`) — leaves a rule out of
   the gate decision. Repeat it for more rules.
 
@@ -63,11 +71,12 @@ are printed to stderr, each on a line that starts with `evgraph: gate: `.
 
 With a framework, plain `--gate` now also fails when a document or file was not found,
 when a rule about security tools, settings, signatures, advisories or alerts is not
-met, or when one that compares documents with GitHub's records is not met, which is so
-for nearly every release. The rules that compare are not met when the record disagrees,
-and also when there is nothing to compare. A scan step that failed and "could not
-compare" count only with `--gate --strict`. Leave rules out with `--ignore RULE`, or use
-`--framework none`. The ids are in the [list of
+met, or when one that compares documents, files, code owners or packages with other
+records is not met, which is so for nearly every release. The rules that compare are not
+met when the record disagrees, and also when there is nothing to compare. A scan step
+that failed and "could not compare" count only with `--gate --strict`. So does
+`package-site-names-repository` when `--package-sites` is not given. Leave
+rules out with `--ignore RULE`, or use `--framework none`. The ids are in the [list of
 rules](https://github.com/SVamseekar/evgraph/blob/main/reference/python/evgraph-rules/README.md).
 
 A release without changes fails `--gate`, and a first release fails
@@ -85,9 +94,9 @@ returns `0`, even when the report contains unmet evidence expectations. Use
 `--gate --strict` when inconclusive findings should also trip the gate. For
 `evgraph release` with a framework, plain `--gate` now also fails when a document
 or file was not found, when a rule about security tools, settings, signatures,
-advisories or alerts is not met, or when one that compares documents with GitHub's
-records is not met, which is so for nearly every release. Leave rules out with
-`--ignore RULE`, or use `--framework none`.
+advisories or alerts is not met, or when one that compares documents, files, code owners
+or packages with other records is not met, which is so for nearly every release. Leave
+rules out with `--ignore RULE`, or use `--framework none`.
 
 - `0` — the command completed and no requested gate tripped.
 - `1` — `--gate` was requested and gate evaluation tripped.

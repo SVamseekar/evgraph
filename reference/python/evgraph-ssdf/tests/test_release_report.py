@@ -41,6 +41,16 @@ jobs:
 """
 STEPS = ("Run actions/checkout@v7", "Run github/codeql-action/analyze@v4")
 RAN = "CodeQL ran and finished on the released commit."
+NO_SBOM_PROOF = (
+    "Does not show that an SBOM is complete or correct, or that provenance on a package site is genuine."
+)
+NO_ROLE_PROOF = (
+    "Does not show that GitHub asked for the approvals of code owners, or that people know or perform their other roles."
+)
+NO_ORIGIN_PROOF = (
+    "Does not show that a signature or the provenance on a package site is genuine, or who built files whose checksums "
+    "match; a release attestation is not build provenance."
+)
 REQUIRED = "Today, a rule on the branch main requires the check scan; on the released commit, a job of that name"
 
 
@@ -279,7 +289,7 @@ def test_each_other_comparison_is_under_its_task(report):
         assert statement in said[task_id], task_id
     assert "Found and cross-checked." in said["PW.5.1"]
     assert "Found and cross-checked." in said["PW.1.2"]
-    assert "Found and cross-checked." in said["PS.2.1"]
+    assert said["PS.2.1"].endswith(f"Found and cross-checked. {NO_ORIGIN_PROOF}")
 
 
 def sbom_with(*components):
@@ -297,7 +307,7 @@ def test_an_sbom_that_agrees_with_the_lockfile_is_cross_checked(report):
     said = tasks(report(sbom_with("example.org/a@v1.0.0")))["PS.3.2"]
     assert f"The release has a file that is named like an SBOM: r.cdx.json {TODAY}." in said
     assert f"1 of 1 Go component in the SBOM has the version in go.mod {TODAY}." in said
-    assert said.endswith("Found and cross-checked. Does not show that the list is complete or correct.")
+    assert said.endswith(f"Found and cross-checked. {NO_SBOM_PROOF}")
 
 
 def test_an_unread_lockfile_beside_one_that_agrees_is_only_found(report):
@@ -313,14 +323,14 @@ def test_an_unread_lockfile_beside_one_that_agrees_is_only_found(report):
         "1 of 1 Go component in the SBOM has the version in go.mod. Evgraph did not compare 1 npm component in the "
         f"SBOM, because it did not read package-lock.json {TODAY}."
     ) in said
-    assert said.endswith("Found only. Does not show that the list is complete or correct.")
+    assert said.endswith(f"Found only. {NO_SBOM_PROOF}")
 
 
 def test_an_sbom_that_disagrees_with_the_lockfile_is_only_found(report):
     said = tasks(report(sbom_with("example.org/a@v2.0.0")))["PS.3.2"]
     assert "named like an SBOM: r.cdx.json" in said
     assert f"0 of 1 Go component in the SBOM has the version in go.mod; not so: example.org/a v2.0.0 {TODAY}." in said
-    assert said.endswith("Found only. Does not show that the list is complete or correct.")
+    assert said.endswith(f"Found only. {NO_SBOM_PROOF}")
 
 
 def owned_change(owner):
@@ -343,19 +353,19 @@ OWNED = (
 def test_an_approval_by_a_code_owner_is_cross_checked(report):
     said = tasks(report(owned_change("@bob")))["PO.2.1"]
     assert f"{OWNED} Evgraph counted approvals by named owners of all these files." in said
-    assert said.endswith("Found and cross-checked. Does not show that people know or perform their roles.")
+    assert said.endswith(f"Found and cross-checked. {NO_ROLE_PROOF}")
 
 
 def test_an_approval_by_somebody_else_leaves_the_owners_only_found(report):
     said = tasks(report(owned_change("@dave")))["PO.2.1"]
     assert f"{OWNED} For some of these files in #7, evgraph counted no approval by a named owner." in said
-    assert said.endswith("Found only. Does not show that people know or perform their roles.")
+    assert said.endswith(f"Found only. {NO_ROLE_PROOF}")
 
 
 def test_a_team_as_code_owner_is_not_cross_checked(report):
     said = tasks(report(owned_change("@o/team")))["PO.2.1"]
     assert "in pull request #7: CODEOWNERS names teams, whose members evgraph did not look up." in said
-    assert said.endswith("Found only. Does not show that people know or perform their roles.")
+    assert said.endswith(f"Found only. {NO_ROLE_PROOF}")
 
 
 def package(routes):

@@ -395,7 +395,7 @@
           "id": "PO.2.1_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
-          "prose": "that people know or perform their roles"
+          "prose": "that GitHub asked for the approvals of code owners, or that people know or perform their other roles"
          }
         ]
        },
@@ -1607,7 +1607,7 @@
           "id": "PS.2.1_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
-          "prose": "that a signature is valid, or who built files whose checksums match; a release attestation is not build provenance"
+          "prose": "that a signature or the provenance on a package site is genuine, or who built files whose checksums match; a release attestation is not build provenance"
          }
         ]
        }
@@ -1896,7 +1896,7 @@
           "id": "PS.3.2_limit",
           "name": "does-not-show",
           "ns": "https://github.com/SVamseekar/evgraph/ns/oscal",
-          "prose": "that the list is complete or correct"
+          "prose": "that an SBOM is complete or correct, or that provenance on a package site is genuine"
          }
         ]
        }

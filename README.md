@@ -686,8 +686,9 @@ evgraph release v2.108.0 --repo cli/cli --framework ssdf
           None of the 22 files on the release is named like a signature.
           The checksum file states the SHA-256 that GitHub recorded for 21 of 22 release files.
           PyPI and npm were not checked. The option --package-sites switches this on.
-          Recorded by GitHub. Does not show that a signature is valid, or who built files whose
-          checksums match; a release attestation is not build provenance.
+          Recorded by GitHub. Does not show that a signature or the provenance on a package site is
+          genuine, or who built files whose checksums match; a release attestation is not build
+          provenance.
 ...
   RV.1.3  Security policy: .github/SECURITY.md. Links to github.com, pkg.go.dev and 1 more were not
           opened.
@@ -845,7 +846,8 @@ repository the provenance of the package names. It needs a framework. This is a 
           not at the release).
           npm lists provenance for promptpurify 0.0.1 that names this repository and the released
           commit (as of today, not at the release).
-          Recorded by GitHub. Does not show that the list is complete or correct.
+          Recorded by GitHub. Does not show that an SBOM is complete or correct, or that provenance
+          on a package site is genuine.
 ```
 
 **What is sent.** The name and version of the package go to `pypi.org` or `registry.npmjs.org`, also
